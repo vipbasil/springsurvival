@@ -13,6 +13,7 @@
 - Punch tape should be differentiated by physical commitment, scarce media, repair, and machine-specific capability, not by raw binary memorization alone.
 - Program labels should be user-authored on the typewriter: no default label, editable directly from keyboard input.
 - Journal pages should use a fixed structure: index first, subject sections on the left page, paginated recipes on the right page, and clickable related-subject cross-references instead of one flowing mixed text block.
+- Journal UX should prioritize a stable top control row and simpler reading zones over dense two-page packing. The overlay can be larger, should always expose an `INDEX` control, and left-page notes should prefer a single readable text column rather than multiple cramped sub-columns.
 - Journal recipe state is derived live from known subjects: only complete formulas can be copied into blueprints, while partial formulas stay visible with ?? placeholders for unknown requirements.
 - Enemy pages should be researched from occupied cages only; loose enemy cards are not journal research subjects.
 - Cages should behave as persistent containers: empty or occupied, storable without losing the captive, and releasable by double-click when occupied.
@@ -68,3 +69,45 @@
   - machine threats (`surveillance_drone`, `infantry_drone`, `warden`) respond mainly to `HEAT` and `TRACE`
   - biological threats (`wolf_pack`, `grizzly`) respond mainly to `NOISE` and `WASTE`
   - `stalker` responds mainly to `TRACE`
+- Route-scan location generation should not be flat-uniform. `tower` now has a higher base scan weight, and if no currently scanned location card is a tower, `tower` gets an extra pity boost so it does not disappear for long random stretches.
+- Ark operator specialization should affect only:
+  - journal research
+  - cage capture / taming
+  - observability / leak pressure
+  - optionally battle bias
+  It should not directly change crafting recipes or crafting success.
+- The preferred specialization set is now four-domain, not three-domain:
+  - `BIOLOGY / ANIMALS`
+  - `MEDTECH / CHEMISTRY`
+  - `MECHANIC / SALVAGE`
+  - `SECURITY / MILITARY`
+- `BIOLOGY / ANIMALS` should express itself through better tamed dogs, not only research math. A biology/animals operator should produce stronger DOG units on successful wolf taming, with notably higher energy capacity.
+- The preferred operator-class framing is now:
+  - `RANGER`
+  - `MECHANIC`
+  - `SCIENTIST`
+  - `MILITARY`
+- Current live roster implementation now uses 4 Ark operators. The roles map as:
+  - `MIRA` -> `RANGER`
+  - `LERA` -> `MECHANIC`
+  - `DREN` -> `MILITARY`
+  - `VEGA` -> `SCIENTIST`
+- `SCIENTIST` is now a live Ark selection card and uses the approved flattened Vega portrait asset at `assets/cards/operator_vega_flat.png`, sourced from `tmp/ollama_operator_portraits/op_vega_from4412_older_seed4422.png`.
+- `SCIENTIST` should have safe research failure handling: failed research attempts do not cause accident penalties. They can still fail to reveal knowledge, but they should not injure, drain, or collapse the operator.
+- `MILITARY` should start with inherently better combat performance than other operators. Its baseline operator card should have higher attack and defense before equipment.
+- Equipment expansion should not use animal-derived armor or weapon tiers as main progression. No hide/bone animal gear progression beyond existing low-tier survival materials.
+- Do not pursue these rejected equipment directions:
+  - `INSULATED SUIT`
+  - `TACTICAL CLOAK`
+  - `SPEAR`
+  - stronger `BOW` progression
+  - generic `rifle parts`
+- Stronger loot progression should come mainly from machine/military salvage, especially `WARDEN` and other machine-hostile sources.
+- The first stronger card batch should be:
+  - `MANTIS DRONE`
+  - `MACHETE`
+  - `SCRAP VEST`
+  - `SHOCK BATON`
+  - `RIFLE`
+  - `RIOT GEAR`
+- A reusable local skill should exist for adding a Last Spring card end-to-end, so new cards are wired across entities, recipes, runtime, rendering, journal, entry path, and verification instead of being added only to one layer.

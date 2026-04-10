@@ -2,6 +2,37 @@ extends RefCounted
 
 class_name WorkshopEnemyProcesses
 
+static func step_process_cooldowns(
+	states: Array,
+	cooldowns: Dictionary,
+	default_interval: float,
+	delta: float,
+	id_key: String = "enemy_id"
+) -> Dictionary:
+	var next_cooldowns := cooldowns.duplicate(true)
+	var ready_states: Array = []
+	var changed := false
+	for state_variant in states:
+		if typeof(state_variant) != TYPE_DICTIONARY:
+			continue
+		var state: Dictionary = Dictionary(state_variant)
+		var identifier := str(state.get(id_key, ""))
+		if identifier.is_empty():
+			continue
+		var cooldown := float(next_cooldowns.get(identifier, default_interval))
+		cooldown -= delta
+		next_cooldowns[identifier] = cooldown
+		changed = true
+		if cooldown > 0.0:
+			continue
+		next_cooldowns[identifier] = default_interval
+		ready_states.append(state)
+	return {
+		"cooldowns": next_cooldowns,
+		"ready_states": ready_states,
+		"changed": changed,
+	}
+
 static func get_card_interaction_target(
 	cards: Array,
 	enemy_id: String,
@@ -318,4 +349,40 @@ static func get_wander_candidates(
 	return {
 		"candidates": candidates,
 		"cooldowns": next_cooldowns,
+	}
+
+static func build_wander_result(
+	enemy_id: String,
+	current_rect: Rect2,
+	workspace: Rect2,
+	card_size: Vector2,
+	wander_step: float,
+	attempt_count: int,
+	clamp_table_position: Callable,
+	is_clear: Callable,
+	get_landing_target: Callable
+) -> Dictionary:
+	if enemy_id.is_empty():
+		return {"moved": false}
+	var best_position := current_rect.position
+	for _attempt in range(attempt_count):
+		var offset := Vector2(
+			randf_range(-wander_step, wander_step),
+			randf_range(-wander_step, wander_step)
+		)
+		if offset.length() < 20.0:
+			continue
+		var candidate_position := Vector2(clamp_table_position.call(current_rect.position + offset, card_size, workspace))
+		var candidate_rect := Rect2(candidate_position, card_size)
+		if not bool(is_clear.call(enemy_id, candidate_rect)):
+			continue
+		best_position = candidate_position
+		break
+	if best_position == current_rect.position:
+		return {"moved": false}
+	var landed_target: Dictionary = Dictionary(get_landing_target.call(enemy_id, Rect2(best_position, card_size)))
+	return {
+		"moved": true,
+		"position": best_position,
+		"landed_target": landed_target,
 	}

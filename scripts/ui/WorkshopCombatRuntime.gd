@@ -25,6 +25,7 @@ static func build_enemy_fight_outcome(
 	var outcome := {
 		"enemy_id": enemy_id,
 		"enemy_removed": false,
+		"enemy_drop_kind": "",
 		"enemy_drop_id": "",
 		"enemy_drop_name": "",
 		"enemy_drop_rect": Rect2(fight_info.get("rect", Rect2())),
@@ -34,6 +35,7 @@ static func build_enemy_fight_outcome(
 	if bool(result.get("defeated", false)):
 		var drop_card: Dictionary = Dictionary(result.get("drop_card", {}))
 		outcome["enemy_removed"] = true
+		outcome["enemy_drop_kind"] = str(drop_card.get("kind", ""))
 		outcome["enemy_drop_id"] = str(drop_card.get("id", ""))
 		outcome["enemy_drop_name"] = str(drop_card.get("display_name", "Material"))
 		outcome["enemy_message"] = "%s defeated" % str(result.get("enemy_name", "Hostile"))

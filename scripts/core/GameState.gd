@@ -8,6 +8,7 @@ const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
 const JournalCrossrefsData = preload("res://scripts/data/JournalCrossrefs.gd")
+const StateTableCardRegistryData = preload("res://scripts/data/StateTableCardRegistry.gd")
 
 const RECIPE_CATALOG_PATH := "res://resources/instructions/recipes.json"
 const ENEMY_LOOT_CATALOG_PATH := "res://resources/instructions/enemy_loot.json"
@@ -58,15 +59,17 @@ const RESEARCH_MACHINE_TYPES := ["bench", "route", "charge", "trash"]
 const START_BOT_TYPES := ["spider", "butterfly"]
 const RESEARCH_TAPE_TYPES := ["programmed", "blank"]
 const RESEARCH_RESOURCE_TYPES: Array[String] = []
-const RESEARCH_EQUIPMENT_TYPES := ["knife", "bow", "plate_mail", "hide_cloak", "tool_kit"]
+const RESEARCH_EQUIPMENT_TYPES := ["knife", "bow", "plate_mail", "hide_cloak", "tool_kit", "machete", "scrap_vest", "shock_baton", "rifle", "riot_gear"]
 const RESEARCH_CRAFTED_TYPES := ["tool_chest", "brood_cage", "archive_shelf"]
 const RESEARCH_MECHANISM_TYPES := ["tank", "leak_detector"]
 const START_OPERATOR_PROFILES := [
 	{
 		"id": "lera",
 		"name": "OP. LERA",
-		"focus": "MECH / ARCHIVE",
-		"summary": "Balanced mechanic with a cleaner start on paper, tapes, and workshop handling.",
+		"focus": "MECHANIC / SALVAGE",
+		"summary": "Machine-biased operator with stronger technical research and lower leak pressure from machine work.",
+		"specialization": "mechanic",
+		"signature": "better machine research, lower machine heat/trace",
 		"starting_equipment": "tool_kit",
 		"extra_materials": [{"type": "paper", "quantity": 1}],
 		"known_subjects": ["material_paper"],
@@ -74,8 +77,10 @@ const START_OPERATOR_PROFILES := [
 	{
 		"id": "mira",
 		"name": "OP. MIRA",
-		"focus": "BIO / SURVEY",
-		"summary": "Stealth-biased surveyor with better early biomass and substrate intuition.",
+		"focus": "RANGER / ANIMALS",
+		"summary": "Field-biased ranger with better biology research, stronger tamed dogs, and lower trace outside.",
+		"specialization": "ranger",
+		"signature": "better taming, stronger dogs, lower trace/noise",
 		"starting_equipment": "hide_cloak",
 		"extra_materials": [{"type": "biomass", "quantity": 1}, {"type": "fiber", "quantity": 1}],
 		"known_subjects": ["material_mushrooms"],
@@ -83,11 +88,24 @@ const START_OPERATOR_PROFILES := [
 	{
 		"id": "dren",
 		"name": "OP. DREN",
-		"focus": "SALVAGE / SECURITY",
-		"summary": "Harder salvage start with better metal handling and rough hostile containment prep.",
+		"focus": "MILITARY / SECURITY",
+		"summary": "Combat-biased operator with stronger baseline attack and armor plus better hostile capture handling.",
+		"specialization": "military",
+		"signature": "better base combat and hostile capture odds",
 		"starting_equipment": "knife",
 		"extra_materials": [{"type": "metal", "quantity": 1}],
 		"known_subjects": ["material_metal", "structure_tool_chest", "structure_brood_cage"],
+	},
+	{
+		"id": "vega",
+		"name": "OP. VEGA",
+		"focus": "SCIENTIST / MEDTECH",
+		"summary": "Research-biased scientist with safer failed experiments and stronger medtech discovery.",
+		"specialization": "scientist",
+		"signature": "research failures cause no accident penalties",
+		"starting_equipment": "",
+		"extra_materials": [{"type": "growth_medium", "quantity": 1}, {"type": "paper", "quantity": 1}],
+		"known_subjects": ["material_medicine", "material_growth_medium"],
 	},
 ]
 const STARTER_DISCOVERED_SUBJECT_KEYS := ["location_field", "location_pond", "material_fiber", "material_biomass"]
@@ -322,6 +340,18 @@ const DRONE_TYPE_DEFS := {
 		"programming_text": "Use movement and scan loops, then write a clean return path. This frame is for discovery, not hauling or fighting.",
 		"scan_mode": "wide_scan",
 	},
+	"mantis": {
+		"display_name": "Mantis drone",
+		"title": "MANTIS DRONE",
+		"short_label": "mantis",
+		"attack": 5,
+		"action_commands": ["mov", "rot", "scn", "atk"],
+		"description": "Assault chassis with dedicated strike limbs.",
+		"role_text": "Interception, direct combat, pressure on hostile cards, and heavy short-range engagement.",
+		"limits_text": "No pickup or drop. Built for attack pressure, not logistics. Needs careful power use because it contributes little utility outside combat.",
+		"programming_text": "Write simple approach and return paths. This frame is strongest when pointed at threats rather than long salvage loops.",
+		"scan_mode": "direct",
+	},
 }
 const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die"]
 const STACKABLE_CRAFT_RESULT_SPECS := {
@@ -362,6 +392,31 @@ const EQUIPMENT_TYPE_SPECS := {
 		"display_name": "Tool Kit",
 		"stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 3},
 	},
+	"machete": {
+		"type": "machete",
+		"display_name": "Machete",
+		"stats": {"attack": 2, "armor": 0, "stealth": 0, "utility": 0},
+	},
+	"scrap_vest": {
+		"type": "scrap_vest",
+		"display_name": "Scrap Vest",
+		"stats": {"attack": 0, "armor": 2, "stealth": -1, "utility": 0},
+	},
+	"shock_baton": {
+		"type": "shock_baton",
+		"display_name": "Shock Baton",
+		"stats": {"attack": 3, "armor": 0, "stealth": 0, "utility": 0},
+	},
+	"rifle": {
+		"type": "rifle",
+		"display_name": "Rifle",
+		"stats": {"attack": 5, "armor": -1, "stealth": 0, "utility": 0},
+	},
+	"riot_gear": {
+		"type": "riot_gear",
+		"display_name": "Riot Gear",
+		"stats": {"attack": 0, "armor": 4, "stealth": -2, "utility": 0},
+	},
 }
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
@@ -397,7 +452,11 @@ func is_run_active() -> bool:
 	return int(operator_state.get("hp", 0)) > 0 and str(operator_state.get("status", "active")) != "dead"
 
 func get_operator_state() -> Dictionary:
-	return operator_state.duplicate(true)
+	var state := operator_state.duplicate(true)
+	state["specialization"] = get_operator_specialization()
+	state["equipment_totals"] = get_operator_equipment_totals()
+	state["combat_totals"] = get_operator_combat_totals()
+	return state
 
 func get_start_operator_profiles() -> Array:
 	return START_OPERATOR_PROFILES.duplicate(true)
@@ -463,11 +522,14 @@ func _apply_operator_profile_defaults() -> void:
 		operator_state["display_name"] = str(profile.get("name", "OPERATOR"))
 	if str(operator_state.get("focus", "")).strip_edges().is_empty():
 		operator_state["focus"] = str(profile.get("focus", ""))
+	if str(operator_state.get("specialization", "")).strip_edges().is_empty():
+		operator_state["specialization"] = str(profile.get("specialization", ""))
 
 func _apply_start_operator_profile(profile: Dictionary) -> void:
 	operator_state["profile_id"] = str(profile.get("id", ""))
 	operator_state["display_name"] = str(profile.get("name", "OPERATOR"))
 	operator_state["focus"] = str(profile.get("focus", ""))
+	operator_state["specialization"] = str(profile.get("specialization", ""))
 	operator_state["equipment_slots"] = _default_equipment_slots()
 	var equipment_type := str(profile.get("starting_equipment", "")).strip_edges().to_lower()
 	if not equipment_type.is_empty():
@@ -1223,7 +1285,7 @@ func get_equipment_cards() -> Array:
 	return equipment_cards.duplicate(true)
 
 func get_state_table_cards(kind: String) -> Array:
-	match kind:
+	match StateTableCardRegistryData.normalize_kind(kind):
 		"location":
 			return get_location_cards()
 		"enemy":
@@ -1236,7 +1298,7 @@ func get_state_table_cards(kind: String) -> Array:
 			return get_blueprint_cards()
 		"mechanism":
 			return get_mechanism_cards()
-		"structure", "crafted":
+		"structure":
 			return get_structure_cards()
 		"equipment":
 			return get_equipment_cards()
@@ -1244,13 +1306,7 @@ func get_state_table_cards(kind: String) -> Array:
 			return []
 
 func get_state_table_card_layout_key(kind: String, card_id: String) -> String:
-	if card_id.is_empty():
-		return ""
-	match kind:
-		"location", "enemy", "dog", "material", "blueprint", "mechanism", "structure", "crafted", "equipment":
-			return "%s_%s" % [kind, card_id]
-		_:
-			return ""
+	return StateTableCardRegistryData.get_layout_key(kind, card_id)
 
 func get_journal_entries() -> Array:
 	return journal_entries.duplicate(true)
@@ -1461,6 +1517,96 @@ func forget_equipment_card(card_id: String) -> bool:
 
 func get_operator_equipment_totals() -> Dictionary:
 	return _sum_equipment_slot_totals(Array(operator_state.get("equipment_slots", [])))
+
+func get_operator_specialization() -> String:
+	var explicit_specialization := str(operator_state.get("specialization", "")).strip_edges().to_lower()
+	if not explicit_specialization.is_empty():
+		return explicit_specialization
+	var profile := _get_start_operator_profile(str(operator_state.get("profile_id", "")))
+	return str(profile.get("specialization", "")).strip_edges().to_lower()
+
+func get_operator_combat_totals() -> Dictionary:
+	var totals := get_operator_equipment_totals()
+	var specialization := get_operator_specialization()
+	if specialization == "military":
+		totals["attack"] = int(totals.get("attack", 0)) + 1
+		totals["armor"] = int(totals.get("armor", 0)) + 1
+	return totals
+
+func adjust_shelter_leak_updates_for_operator(updates: Dictionary) -> Dictionary:
+	var adjusted := Dictionary(updates).duplicate(true)
+	match get_operator_specialization():
+		"ranger":
+			if adjusted.has("trace"):
+				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.80
+			if adjusted.has("noise"):
+				adjusted["noise"] = float(adjusted.get("noise", 0.0)) * 0.90
+		"mechanic":
+			if adjusted.has("heat"):
+				adjusted["heat"] = float(adjusted.get("heat", 0.0)) * 0.85
+			if adjusted.has("trace"):
+				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.90
+		"military":
+			if adjusted.has("trace"):
+				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.92
+	return adjusted
+
+func _get_operator_research_bonus(subject_kind: String, subject_type: String) -> float:
+	var specialization := get_operator_specialization()
+	match specialization:
+		"ranger":
+			if _is_ranger_research_subject(subject_kind, subject_type):
+				return 0.16
+		"mechanic":
+			if _is_mechanic_research_subject(subject_kind, subject_type):
+				return 0.16
+		"military":
+			if _is_military_research_subject(subject_kind, subject_type):
+				return 0.14
+		"scientist":
+			if _is_scientist_research_subject(subject_kind, subject_type):
+				return 0.16
+	return 0.0
+
+func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> bool:
+	if subject_kind == "material":
+		return subject_type in ["biomass", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "bone_meal", "hide", "bone"]
+	if subject_kind == "enemy":
+		return subject_type in ["wolf_pack", "grizzly"]
+	if subject_kind == "location":
+		return subject_type in ["field", "pond", "nest"]
+	if subject_kind == "structure":
+		return subject_type == "brood_cage"
+	return false
+
+func _is_mechanic_research_subject(subject_kind: String, subject_type: String) -> bool:
+	if subject_kind in ["machine", "mechanism", "drone"]:
+		return true
+	if subject_kind == "material":
+		return subject_type in ["metal", "spring", "power_unit", "paper"]
+	if subject_kind == "enemy":
+		return subject_type in ["surveillance_drone", "infantry_drone", "warden"]
+	if subject_kind == "location":
+		return subject_type in ["facility", "tower", "surveillance_zone", "ruin"]
+	if subject_kind == "structure":
+		return subject_type in ["tool_chest", "archive_shelf"]
+	return false
+
+func _is_military_research_subject(subject_kind: String, subject_type: String) -> bool:
+	if subject_kind == "enemy":
+		return true
+	if subject_kind == "equipment":
+		return subject_type in ["knife", "bow", "plate_mail", "hide_cloak", "machete", "scrap_vest", "shock_baton", "rifle", "riot_gear"]
+	if subject_kind == "location":
+		return subject_type in ["tower", "surveillance_zone", "facility"]
+	return false
+
+func _is_scientist_research_subject(subject_kind: String, subject_type: String) -> bool:
+	if subject_kind == "material":
+		return subject_type in ["medicine", "growth_medium", "bacteria", "bone_meal", "biomass", "mushrooms", "algae", "mealworms"]
+	if subject_kind == "mechanism":
+		return subject_type in ["tank", "leak_detector"]
+	return false
 
 func get_bot_equipment_totals(bot_index: int) -> Dictionary:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
@@ -2043,6 +2189,8 @@ func resolve_enemy_cage_capture(cage_id: String, enemy_id: String) -> Dictionary
 	var enemy_hp := maxi(int(enemy_card.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(enemy_card.get("attack", 1)), 1)
 	var success_chance := clampf(0.52 + float(operator_energy) * 0.04 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.05, 0.12, 0.92)
+	if get_operator_specialization() == "military":
+		success_chance = clampf(success_chance + 0.15, 0.12, 0.96)
 	if randf() <= success_chance:
 		var capture_result := capture_enemy_in_cage(cage_id, enemy_id)
 		capture_result["success"] = true
@@ -2085,6 +2233,8 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 	var enemy_hp := maxi(int(captive_enemy.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(captive_enemy.get("attack", 1)), 1)
 	var success_chance := clampf(0.36 + float(operator_energy) * 0.03 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.04, 0.18, 0.84)
+	if get_operator_specialization() == "ranger":
+		success_chance = clampf(success_chance + 0.20, 0.18, 0.94)
 	var quantity := maxi(int(material_card.get("quantity", 0)), 0) - 1
 	var removed_material := false
 	if quantity <= 0:
@@ -2095,10 +2245,17 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 	if randf() <= success_chance:
 		cage_card["captive_enemy"] = {}
 		crafted_cards[cage_index] = cage_card
-		var dog_card := _add_dog_card({
+		var dog_entry := {
 			"display_name": "DOG",
 			"source_enemy_type": "wolf_pack",
-		})
+		}
+		if get_operator_specialization() == "ranger":
+			dog_entry["max_energy"] = 10
+			dog_entry["energy"] = 10
+			dog_entry["max_hp"] = DOG_MAX_HP + 1
+			dog_entry["hp"] = DOG_MAX_HP + 1
+			dog_entry["base_attack"] = DOG_BASE_ATTACK + 1
+		var dog_card := _add_dog_card(dog_entry)
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
 		return {
@@ -2351,6 +2508,14 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 		EventBus.outside_world_changed.emit()
 		created_equipment["kind"] = "equipment"
 		return created_equipment.duplicate(true)
+	if result_kind == "drone":
+		var created_drone := _add_bot_loadout_entry(str(crafted_result_spec.get("type", _result_name_to_type(result_name).replace("_drone", ""))))
+		if created_drone.is_empty():
+			return {}
+		blueprint_cards.remove_at(blueprint_index)
+		save_programmed_cartridges()
+		EventBus.outside_world_changed.emit()
+		return created_drone.duplicate(true)
 	var created_kind := "structure"
 	var created_id_prefix := "structure"
 	if result_kind == "mechanism":
@@ -2419,6 +2584,7 @@ func resolve_journal_research(subject: Dictionary) -> Dictionary:
 	var success := false
 	var failure_penalty := {}
 	var chance := 0.42 if Array(entry.get("recipes", [])).is_empty() else 0.32
+	chance = clampf(chance + _get_operator_research_bonus(str(subject_def.get("subject_kind", "")), str(subject_def.get("subject_type", ""))), 0.05, 0.95)
 	if not undiscovered.is_empty() and randf() <= chance:
 		discovered_recipe = Dictionary(undiscovered[randi() % undiscovered.size()]).duplicate(true)
 		discovered_recipe["unread"] = true
@@ -2429,7 +2595,9 @@ func resolve_journal_research(subject: Dictionary) -> Dictionary:
 		success = true
 	elif created_entry:
 		entry["unread"] = true
-	if not success:
+	if not success and get_operator_specialization() == "scientist":
+		failure_penalty = {}
+	elif not success:
 		failure_penalty = _apply_operator_research_penalty(randi_range(1, 2), 1 if randf() < 0.45 else 0)
 	entry["recipe_ids"] = _get_related_recipe_ids(subject_key)
 	journal_entries[entry_index] = entry
@@ -2472,7 +2640,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 	var dog_participants: Array = []
 	var dead_dog_indices: Array = []
 	if use_operator and is_run_active():
-		var operator_totals := get_operator_equipment_totals()
+		var operator_totals := get_operator_combat_totals()
 		operator_attack = 2 + int(operator_totals.get("attack", 0))
 		total_attack += operator_attack
 	for bot_index_variant in bot_indices:
@@ -2518,7 +2686,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 		return {}
 	enemy_hp -= maxi(total_attack - enemy_armor, 0)
 	if use_operator and is_run_active():
-		operator_damage = maxi(enemy_attack - int(get_operator_equipment_totals().get("armor", 0)), 0)
+		operator_damage = maxi(enemy_attack - int(get_operator_combat_totals().get("armor", 0)), 0)
 		_apply_operator_loss(operator_damage)
 	for bot_index in combat_participants:
 		var bot_state: Dictionary = bot_loadouts[bot_index]
@@ -2700,6 +2868,7 @@ func load_programmed_cartridges():
 		operator_state["profile_id"] = str(saved_operator_state.get("profile_id", ""))
 		operator_state["display_name"] = str(saved_operator_state.get("display_name", ""))
 		operator_state["focus"] = str(saved_operator_state.get("focus", ""))
+		operator_state["specialization"] = str(saved_operator_state.get("specialization", ""))
 		operator_state["equipment_slots"] = _normalize_equipment_slots(Array(saved_operator_state.get("equipment_slots", [])))
 		_apply_operator_profile_defaults()
 
@@ -2842,6 +3011,7 @@ func _initialize_operator_state():
 		"profile_id": "",
 		"display_name": "OPERATOR",
 		"focus": "",
+		"specialization": "",
 		"equipment_slots": _default_equipment_slots(),
 	}
 
@@ -2949,20 +3119,31 @@ func _initialize_outside_objects():
 	]
 
 func _build_random_operator_location_card() -> Dictionary:
-	var location_types := [
-		"cache",
-		"crater",
-		"tower",
-		"surveillance_zone",
-		"facility",
-		"pond",
-		"bunker",
-		"field",
-		"dump",
-		"nest",
-		"ruin",
+	var location_entries := [
+		{"type": "cache", "weight": 10},
+		{"type": "crater", "weight": 8},
+		{"type": "tower", "weight": 16},
+		{"type": "surveillance_zone", "weight": 12},
+		{"type": "facility", "weight": 10},
+		{"type": "pond", "weight": 8},
+		{"type": "bunker", "weight": 8},
+		{"type": "field", "weight": 9},
+		{"type": "dump", "weight": 8},
+		{"type": "nest", "weight": 7},
+		{"type": "ruin", "weight": 9},
 	]
-	var location_type := str(location_types[randi() % location_types.size()])
+	var has_tower := false
+	for location_card in location_cards:
+		if str(location_card.get("type", "")).strip_edges().to_lower() == "tower":
+			has_tower = true
+			break
+	if not has_tower:
+		for entry in location_entries:
+			if str(entry.get("type", "")) == "tower":
+				entry["weight"] = int(entry.get("weight", 0)) + 10
+				break
+	var location_entry := _roll_weighted_material_drop_entry(location_entries)
+	var location_type := str(location_entry.get("type", "field"))
 	var position := _generate_random_location_position()
 	var location_id := "loc_%d_%d_%d" % [int(Time.get_unix_time_from_system()), int(position.x), int(position.y)]
 	return {
@@ -2997,6 +3178,17 @@ func _build_enemy_drop_card(enemy_type: String) -> Dictionary:
 			"quantity": CHARGE_MACHINE_TRANSFER_UNITS,
 			"source_enemy_type": enemy_type,
 		}
+	if drop_kind == "equipment":
+		var equipment_type := str(drop_entry.get("type", ""))
+		var equipment_card := _add_equipment_card({
+			"type": equipment_type,
+			"display_name": _get_equipment_display_name(equipment_type),
+		})
+		if equipment_card.is_empty():
+			return {}
+		equipment_card["kind"] = "equipment"
+		equipment_card["source_enemy_type"] = enemy_type
+		return equipment_card
 	var material_type := str(drop_entry.get("type", ""))
 	var quantity_min := maxi(int(drop_entry.get("quantity_min", 1)), 1)
 	var quantity_max := maxi(int(drop_entry.get("quantity_max", quantity_min)), quantity_min)
@@ -3881,6 +4073,18 @@ func get_bot_drone_type(bot_index: int) -> String:
 
 func get_bot_display_name(bot_index: int) -> String:
 	return _bot_display_name(bot_index)
+
+func _add_bot_loadout_entry(drone_type: String) -> Dictionary:
+	var next_index := bot_loadouts.size()
+	var bot_entry := _default_bot_state(next_index, drone_type)
+	bot_loadouts.append(bot_entry)
+	_refresh_bot_predictions()
+	return {
+		"kind": "drone",
+		"bot_index": next_index,
+		"drone_type": str(bot_entry.get("drone_type", _normalize_drone_type(drone_type))),
+		"display_name": _bot_display_name(next_index),
+	}
 
 func _serialize_outside_objects() -> Array:
 	var data: Array = []
@@ -5352,6 +5556,46 @@ func _get_equipment_research_definition(equipment_type: String) -> Dictionary:
 				"description": "Field repair and build bundle. Grants UTILITY +3 per copy when equipped.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"machete":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "MACHETE",
+				"description": "Heavy field blade. Grants ATTACK +2 per copy when equipped.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"scrap_vest":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "SCRAP VEST",
+				"description": "Salvaged plate carrier. Grants ARMOR +2 and STEALTH -1 per copy when equipped.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"shock_baton":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "SHOCK BATON",
+				"description": "Powered enforcement weapon. Grants ATTACK +3 per copy when equipped.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"rifle":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "RIFLE",
+				"description": "High-tier military firearm. Grants ATTACK +5 and ARMOR -1 per copy when equipped.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"riot_gear":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "RIOT GEAR",
+				"description": "Heavy enforcement armor. Grants ARMOR +4 and STEALTH -2 per copy when equipped.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		_:
 			return {}
 
@@ -5433,6 +5677,15 @@ func _get_craft_result_spec(result_name: String) -> Dictionary:
 		var spec: Dictionary = Dictionary(STACKABLE_CRAFT_RESULT_SPECS[normalized]).duplicate(true)
 		spec["kind"] = "material"
 		return spec
+	if _is_drone_result_name(normalized):
+		var drone_type := _result_name_to_type(normalized).replace("_drone", "")
+		var drone_spec := get_drone_type_definition(drone_type)
+		if not drone_spec.is_empty():
+			return {
+				"kind": "drone",
+				"type": drone_type,
+				"display_name": str(drone_spec.get("display_name", normalized.replace("_", " ").capitalize())),
+			}
 	if _is_equipment_result_name(normalized):
 		var equipment_type := _result_name_to_type(normalized)
 		var equipment_spec := _get_equipment_type_spec(equipment_type)
@@ -5778,6 +6031,10 @@ func _get_equipment_display_name(equipment_type: String) -> String:
 
 func _is_equipment_result_name(result_name: String) -> bool:
 	return not _get_equipment_type_spec(_result_name_to_type(result_name)).is_empty()
+
+func _is_drone_result_name(result_name: String) -> bool:
+	var normalized_type := _result_name_to_type(result_name).replace("_drone", "")
+	return DRONE_TYPE_DEFS.has(normalized_type)
 
 func _find_equipment_card_index(card_id: String) -> int:
 	if card_id.is_empty():

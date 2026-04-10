@@ -6,6 +6,13 @@ const WorkshopTableControllerData := preload("res://scripts/ui/WorkshopTableCont
 const WorkshopEnemyProcessesData := preload("res://scripts/ui/WorkshopEnemyProcesses.gd")
 const WorkshopStorageRuntimeData := preload("res://scripts/ui/WorkshopStorageRuntime.gd")
 const WorkshopCombatRuntimeData := preload("res://scripts/ui/WorkshopCombatRuntime.gd")
+const WorkshopStateTableRuntimeData := preload("res://scripts/ui/WorkshopStateTableRuntime.gd")
+const WorkshopDragDropRuntimeData := preload("res://scripts/ui/WorkshopDragDropRuntime.gd")
+const WorkshopUnitInteractionsRuntimeData := preload("res://scripts/ui/WorkshopUnitInteractionsRuntime.gd")
+const WorkshopUnitRuntimeData := preload("res://scripts/ui/WorkshopUnitRuntime.gd")
+const WorkshopTableCardDataRuntimeData := preload("res://scripts/ui/WorkshopTableCardDataRuntime.gd")
+const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
+const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
 const PROGRAMMING_SCENE_PATH := "res://scenes/main/ProgrammingMain.tscn"
 const MACHINE_CAPACITY := 48.0
 const OUTSIDE_STEP_INTERVAL := 0.55
@@ -74,6 +81,7 @@ const OPERATOR_ID_PHOTO := preload("res://assets/cards/operator_id_photo.svg")
 const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.svg")
 const OPERATOR_MIRA_PHOTO := preload("res://assets/cards/operator_mira.svg")
 const OPERATOR_DREN_PHOTO := preload("res://assets/cards/operator_dren.svg")
+const OPERATOR_VEGA_PHOTO_PATH := "res://assets/cards/operator_vega.svg"
 const BOT_ROUTE_COLORS := [
 	Color(0.82, 0.67, 0.28),
 	Color(0.60, 0.76, 0.63),
@@ -102,6 +110,7 @@ var _enemy_wander_cooldowns := {}
 var _bot_recovery_process := {}
 var _enemy_cage_capture_process := {}
 var _dog_taming_process := {}
+var _operator_vega_photo_cache: Texture2D = null
 var _selected_bot_index := 0
 var _drag_candidate := {}
 var _active_drag := {}
@@ -141,6 +150,7 @@ var _journal_recipe_prev_rect := Rect2()
 var _journal_recipe_next_rect := Rect2()
 var _journal_prev_rect := Rect2()
 var _journal_next_rect := Rect2()
+var _journal_index_rect := Rect2()
 var _journal_close_rect := Rect2()
 var _journal_recipe_page_index := 0
 var _journal_viewed_subject_key := ""
@@ -170,7 +180,7 @@ var _location_nest_texture: Texture2D
 var _location_ruin_texture: Texture2D
 
 func _get_state_table_position_store(kind: String) -> Dictionary:
-	match kind:
+	match StateTableCardRegistryData.normalize_kind(kind):
 		"location":
 			return _table_location_positions
 		"enemy":
@@ -183,7 +193,7 @@ func _get_state_table_position_store(kind: String) -> Dictionary:
 			return _table_blueprint_positions
 		"mechanism":
 			return _table_mechanism_positions
-		"structure", "crafted":
+		"structure":
 			return _table_structure_positions
 		"equipment":
 			return _table_equipment_positions
@@ -191,7 +201,7 @@ func _get_state_table_position_store(kind: String) -> Dictionary:
 			return {}
 
 func _get_default_state_table_card_position(kind: String, visible_index: int, workspace: Rect2) -> Vector2:
-	match kind:
+	match StateTableCardRegistryData.normalize_kind(kind):
 		"location":
 			return workspace.position + Vector2(520.0 + float(visible_index) * 18.0, workspace.end.y - 220.0 + absf(float(visible_index) - 1.5) * 6.0)
 		"enemy":
@@ -204,7 +214,7 @@ func _get_default_state_table_card_position(kind: String, visible_index: int, wo
 			return workspace.position + Vector2(508.0 + float(visible_index) * 18.0, workspace.end.y - 232.0 + absf(float(visible_index) - 1.5) * 6.0)
 		"mechanism":
 			return workspace.position + Vector2(600.0 + float(visible_index) * 18.0, workspace.end.y - 210.0 + absf(float(visible_index) - 1.5) * 6.0)
-		"structure", "crafted":
+		"structure":
 			return workspace.position + Vector2(600.0 + float(visible_index) * 18.0, workspace.end.y - 210.0 + absf(float(visible_index) - 1.5) * 6.0)
 		"equipment":
 			return workspace.position + Vector2(720.0 + float(visible_index) * 16.0, workspace.end.y - 212.0 + absf(float(visible_index) - 1.5) * 6.0)
@@ -235,6 +245,7 @@ func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 
 func _append_state_table_visual_cards(cards: Array, kind: String, rect: Rect2) -> void:
 	var store := _get_state_table_position_store(kind)
+	var id_field := StateTableCardRegistryData.get_id_field(kind)
 	for card_data in GameState.get_state_table_cards(kind):
 		var card_id := str(card_data.get("id", ""))
 		if card_id.is_empty() or _is_dragging_table_card(kind, card_id):
@@ -242,12 +253,13 @@ func _append_state_table_visual_cards(cards: Array, kind: String, rect: Rect2) -
 		var card_pos := Vector2(store.get(card_id, rect.position))
 		card_pos += _get_card_feedback_offset(kind, card_id)
 		var visual_card := {
-			"kind": kind,
+			"kind": StateTableCardRegistryData.normalize_kind(kind),
 			"rect": Rect2(card_pos, CARD_SIZE),
 			"card_data": card_data,
 			"z": card_pos.y + CARD_SIZE.y,
 		}
-		visual_card["%s_id" % kind] = card_id
+		if not id_field.is_empty():
+			visual_card[id_field] = card_id
 		cards.append(visual_card)
 
 func _set_state_table_card_position(kind: String, card_id: String, position: Vector2) -> void:
@@ -258,6 +270,14 @@ func _set_state_table_card_position(kind: String, card_id: String, position: Vec
 	var layout_key := GameState.get_state_table_card_layout_key(kind, card_id)
 	if not layout_key.is_empty():
 		GameState.set_workshop_card_position(layout_key, position)
+
+func _remove_state_table_card_from_table(kind: String, card_id: String) -> void:
+	if card_id.is_empty():
+		return
+	_get_state_table_position_store(kind).erase(card_id)
+	var layout_key := GameState.get_state_table_card_layout_key(kind, card_id)
+	if not layout_key.is_empty():
+		GameState.clear_workshop_card_position(layout_key)
 
 func _forget_state_table_card(kind: String, card_id: String) -> bool:
 	if card_id.is_empty():
@@ -474,10 +494,10 @@ func _tick_charge_machine(delta: float):
 	var charge_result := GameState.charge_bot_with_operator_effort(target_bot, GameState.CHARGE_MACHINE_TRANSFER_UNITS, 1)
 	if bool(charge_result.get("ok", false)):
 		if int(charge_result.get("charged", 0)) > 0:
-			GameState.add_shelter_leaks({
+			GameState.add_shelter_leaks(GameState.adjust_shelter_leak_updates_for_operator({
 				"heat": 5.0,
 				"noise": 2.0,
-			})
+			}))
 		_trigger_research_card_feedback("bot", target_bot)
 		EventBus.log_message.emit("%s +%d power, operator -%d energy" % [_bot_display_name(target_bot), int(charge_result.get("charged", 0)), int(charge_result.get("operator_energy_cost", 0))])
 	queue_redraw()
@@ -581,6 +601,13 @@ func _tick_blueprint_crafting(delta: float):
 		EventBus.log_message.emit("%s crafted" % str(crafted_card.get("display_name", crafted_card.get("result", "Equipment"))))
 		queue_redraw()
 		return
+	if crafted_kind == "drone":
+		var bot_index := int(crafted_card.get("bot_index", -1))
+		if bot_index != -1:
+			_place_table_card(_table_drone_positions, bot_index, Rect2(craft_state.get("machine_rect", Rect2())).position, CARD_SIZE)
+			EventBus.log_message.emit("%s crafted" % str(crafted_card.get("display_name", "Drone")))
+			queue_redraw()
+			return
 	if crafted_kind == "mechanism" and not crafted_id.is_empty():
 		_place_generated_mechanism_card(crafted_id, Rect2(craft_state.get("machine_rect", Rect2())))
 		EventBus.log_message.emit("%s crafted" % str(crafted_card.get("display_name", crafted_card.get("result", "Mechanism"))))
@@ -608,10 +635,10 @@ func _tick_tank_process(delta: float):
 		EventBus.log_message.emit("Tank cycle started: %s" % str(start_result.get("display_name", "Bioprocess")))
 		queue_redraw()
 	if started_cycles:
-		GameState.add_shelter_leaks({
+		GameState.add_shelter_leaks(GameState.adjust_shelter_leak_updates_for_operator({
 			"heat": 2.0,
 			"waste": 3.0,
-		})
+		}))
 	var completions := GameState.tick_tank_processes()
 	for completion_variant in completions:
 		if typeof(completion_variant) != TYPE_DICTIONARY:
@@ -624,10 +651,10 @@ func _tick_tank_process(delta: float):
 			continue
 		var tank_rect := Rect2(_table_mechanism_positions.get(tank_id, Vector2.ZERO), CARD_SIZE)
 		_place_generated_material_card(material_id, tank_rect)
-		GameState.add_shelter_leaks({
+		GameState.add_shelter_leaks(GameState.adjust_shelter_leak_updates_for_operator({
 			"heat": 1.0,
 			"waste": 4.0,
-		})
+		}))
 		if not tank_id.is_empty():
 			_trigger_research_card_feedback("mechanism", tank_id)
 		EventBus.log_message.emit("Tank output ready: %s" % str(created_material.get("display_name", created_material.get("type", "Resource"))))
@@ -660,12 +687,9 @@ func _tick_enemy_cage_capture(delta: float):
 		EventBus.log_message.emit(str(result.get("message", "Capture failed")))
 		return
 	if bool(result.get("success", false)):
-		_table_enemy_positions.erase(enemy_id)
+		_remove_state_table_card_from_table("enemy", enemy_id)
 		_enemy_card_interaction_cooldowns.erase(enemy_id)
 		_enemy_wander_cooldowns.erase(enemy_id)
-		var enemy_layout_key := GameState.get_state_table_card_layout_key("enemy", enemy_id)
-		if not enemy_layout_key.is_empty():
-			GameState.clear_workshop_card_position(enemy_layout_key)
 		_trigger_research_card_feedback("structure", cage_id)
 		_trigger_research_card_feedback("enemy", enemy_id)
 		_floating_announcements.append({
@@ -676,10 +700,7 @@ func _tick_enemy_cage_capture(delta: float):
 			"duration": DISCOVERY_BANNER_DURATION,
 		})
 	else:
-		_table_structure_positions.erase(cage_id)
-		var cage_layout_key := GameState.get_state_table_card_layout_key("structure", cage_id)
-		if not cage_layout_key.is_empty():
-			GameState.clear_workshop_card_position(cage_layout_key)
+		_remove_state_table_card_from_table("structure", cage_id)
 		_trigger_research_failure_card_feedback("enemy", enemy_id)
 		_floating_announcements.append({
 			"position": capture_rect.get_center() + Vector2(0.0, -28.0),
@@ -717,10 +738,7 @@ func _tick_dog_taming(delta: float):
 		EventBus.log_message.emit(str(result.get("message", "Taming failed")))
 		return
 	if bool(result.get("removed_material", false)):
-		_table_material_positions.erase(material_id)
-		var material_layout_key := GameState.get_state_table_card_layout_key("material", material_id)
-		if not material_layout_key.is_empty():
-			GameState.clear_workshop_card_position(material_layout_key)
+		_remove_state_table_card_from_table("material", material_id)
 	if bool(result.get("success", false)):
 		var dog_card := Dictionary(result.get("dog_card", {}))
 		var dog_id := str(dog_card.get("id", ""))
@@ -772,10 +790,10 @@ func _tick_bot_recovery(delta: float):
 			"encounter_rolls": 0,
 			"retrieval_from_active": bool(candidate.get("retrieval_from_active", false)),
 		}
-		GameState.add_shelter_leaks({
+		GameState.add_shelter_leaks(GameState.adjust_shelter_leak_updates_for_operator({
 			"trace": 6.0,
 			"noise": 2.0,
-		})
+		}))
 		EventBus.log_message.emit("%s started: %s" % ["Retrieval" if bool(_bot_recovery_process.get("retrieval_from_active", false)) else "Recovery", _bot_display_name(bot_index)])
 		queue_redraw()
 	var remaining_cooldown := maxf(float(_bot_recovery_process.get("cooldown", 0.0)) - delta, 0.0)
@@ -839,17 +857,20 @@ func _tick_enemy_fights(delta: float):
 		return
 	var rect := _rect_in_root(map_region)
 	_ensure_table_layout(rect)
-	for fight_info in _get_enemy_fight_states(rect):
+	var step_result: Dictionary = WorkshopEnemyProcessesData.step_process_cooldowns(
+		_get_enemy_fight_states(rect),
+		_enemy_fight_cooldowns,
+		ENEMY_FIGHT_INTERVAL,
+		delta
+	)
+	_enemy_fight_cooldowns = Dictionary(step_result.get("cooldowns", _enemy_fight_cooldowns)).duplicate(true)
+	if bool(step_result.get("changed", false)):
+		queue_redraw()
+	for fight_info_variant in Array(step_result.get("ready_states", [])):
+		var fight_info: Dictionary = Dictionary(fight_info_variant)
 		var enemy_id := str(fight_info.get("enemy_id", ""))
 		if enemy_id.is_empty():
 			continue
-		var cooldown := float(_enemy_fight_cooldowns.get(enemy_id, ENEMY_FIGHT_INTERVAL))
-		cooldown -= delta
-		_enemy_fight_cooldowns[enemy_id] = cooldown
-		queue_redraw()
-		if cooldown > 0.0:
-			continue
-		_enemy_fight_cooldowns[enemy_id] = ENEMY_FIGHT_INTERVAL
 		var result: Dictionary = GameState.resolve_enemy_fight(
 			enemy_id,
 			bool(fight_info.get("use_operator", false)),
@@ -858,7 +879,7 @@ func _tick_enemy_fights(delta: float):
 		)
 		if result.is_empty():
 			continue
-		var leak_updates := WorkshopCombatRuntimeData.build_enemy_fight_leak_updates(result, fight_info)
+		var leak_updates := GameState.adjust_shelter_leak_updates_for_operator(WorkshopCombatRuntimeData.build_enemy_fight_leak_updates(result, fight_info))
 		GameState.add_shelter_leaks(leak_updates)
 		_emit_enemy_fight_feedback(enemy_id, fight_info, result)
 		var fight_outcome: Dictionary = WorkshopCombatRuntimeData.build_enemy_fight_outcome(
@@ -872,13 +893,17 @@ func _tick_enemy_fights(delta: float):
 		)
 		if bool(fight_outcome.get("enemy_removed", false)):
 			var drop_id := str(fight_outcome.get("enemy_drop_id", ""))
+			var drop_kind := str(fight_outcome.get("enemy_drop_kind", ""))
 			_table_enemy_positions.erase(enemy_id)
 			_enemy_fight_cooldowns.erase(enemy_id)
 			_enemy_card_interaction_cooldowns.erase(enemy_id)
 			_enemy_wander_cooldowns.erase(enemy_id)
 			EventBus.log_message.emit(str(fight_outcome.get("enemy_message", "%s defeated" % str(result.get("enemy_name", "Hostile")))))
 			if not drop_id.is_empty():
-				_place_generated_material_card(drop_id, Rect2(fight_outcome.get("enemy_drop_rect", Rect2())))
+				if drop_kind == "equipment":
+					_place_generated_equipment_card(drop_id, Rect2(fight_outcome.get("enemy_drop_rect", Rect2())))
+				else:
+					_place_generated_material_card(drop_id, Rect2(fight_outcome.get("enemy_drop_rect", Rect2())))
 				EventBus.log_message.emit("%s dropped" % str(fight_outcome.get("enemy_drop_name", "Material")))
 		else:
 			EventBus.log_message.emit(str(fight_outcome.get("enemy_message", "%s fought back" % str(result.get("enemy_name", "Hostile")))))
@@ -900,18 +925,17 @@ func _tick_enemy_card_interactions(delta: float):
 		return
 	var rect := _rect_in_root(map_region)
 	_ensure_table_layout(rect)
-	for interaction_info in _get_enemy_card_interaction_states(rect):
-		var enemy_id := str(interaction_info.get("enemy_id", ""))
-		if enemy_id.is_empty():
-			continue
-		var cooldown := float(_enemy_card_interaction_cooldowns.get(enemy_id, ENEMY_CARD_INTERACTION_INTERVAL))
-		cooldown -= delta
-		_enemy_card_interaction_cooldowns[enemy_id] = cooldown
+	var step_result: Dictionary = WorkshopEnemyProcessesData.step_process_cooldowns(
+		_get_enemy_card_interaction_states(rect),
+		_enemy_card_interaction_cooldowns,
+		ENEMY_CARD_INTERACTION_INTERVAL,
+		delta
+	)
+	_enemy_card_interaction_cooldowns = Dictionary(step_result.get("cooldowns", _enemy_card_interaction_cooldowns)).duplicate(true)
+	if bool(step_result.get("changed", false)):
 		queue_redraw()
-		if cooldown > 0.0:
-			continue
-		_enemy_card_interaction_cooldowns[enemy_id] = ENEMY_CARD_INTERACTION_INTERVAL
-		_resolve_enemy_card_interaction(interaction_info)
+	for interaction_info_variant in Array(step_result.get("ready_states", [])):
+		_resolve_enemy_card_interaction(Dictionary(interaction_info_variant))
 
 func _resolve_enemy_card_interaction(interaction_info: Dictionary) -> void:
 	var result: Dictionary = WorkshopCombatRuntimeData.resolve_enemy_card_interaction(
@@ -952,7 +976,7 @@ func _get_enemy_card_interaction_states(rect: Rect2) -> Array:
 		ENEMY_CARD_INTERACTION_INTERVAL,
 		Callable(self, "_is_card_locked_by_active_process"),
 		Callable(self, "_is_dragging_table_card"),
-		Callable(self, "_get_enemy_card_interaction_target")
+		Callable(self, "_get_enemy_card_interaction_target").bind(rect)
 	)
 	_enemy_card_interaction_cooldowns = Dictionary(result.get("cooldowns", _enemy_card_interaction_cooldowns)).duplicate(true)
 	return Array(result.get("states", []))
@@ -984,42 +1008,39 @@ func _tick_enemy_wander(delta: float):
 	var rect := _rect_in_root(map_region)
 	_ensure_table_layout(rect)
 	var workspace := _get_table_workspace_rect(rect)
-	for candidate_variant in _get_enemy_wander_candidates(rect):
-		if typeof(candidate_variant) != TYPE_DICTIONARY:
-			continue
-		var candidate: Dictionary = candidate_variant
-		var enemy_id := str(candidate.get("enemy_id", ""))
-		if enemy_id.is_empty():
-			continue
-		var cooldown := float(_enemy_wander_cooldowns.get(enemy_id, ENEMY_WANDER_INTERVAL))
-		cooldown -= delta
-		_enemy_wander_cooldowns[enemy_id] = cooldown
+	var step_result: Dictionary = WorkshopEnemyProcessesData.step_process_cooldowns(
+		_get_enemy_wander_candidates(rect),
+		_enemy_wander_cooldowns,
+		ENEMY_WANDER_INTERVAL,
+		delta
+	)
+	_enemy_wander_cooldowns = Dictionary(step_result.get("cooldowns", _enemy_wander_cooldowns)).duplicate(true)
+	if bool(step_result.get("changed", false)):
 		queue_redraw()
-		if cooldown > 0.0:
-			continue
-		_enemy_wander_cooldowns[enemy_id] = ENEMY_WANDER_INTERVAL
-		_attempt_enemy_wander(enemy_id, Rect2(candidate.get("rect", Rect2())), workspace, rect)
+	for candidate_variant in Array(step_result.get("ready_states", [])):
+		var candidate: Dictionary = Dictionary(candidate_variant)
+		_attempt_enemy_wander(str(candidate.get("enemy_id", "")), Rect2(candidate.get("rect", Rect2())), workspace, rect)
 
 func _attempt_enemy_wander(enemy_id: String, current_rect: Rect2, workspace: Rect2, rect: Rect2) -> void:
-	if enemy_id.is_empty():
+	var wander_result: Dictionary = WorkshopEnemyProcessesData.build_wander_result(
+		enemy_id,
+		current_rect,
+		workspace,
+		CARD_SIZE,
+		ENEMY_WANDER_STEP,
+		24,
+		Callable(self, "_clamp_table_position"),
+		func(candidate_enemy_id: String, candidate_rect: Rect2) -> bool:
+			return _enemy_wander_position_is_clear(candidate_enemy_id, candidate_rect, rect),
+		Callable(self, "_get_enemy_card_interaction_target").bind(rect)
+	)
+	if not bool(wander_result.get("moved", false)):
 		return
-	var best_position := current_rect.position
-	for _attempt in range(24):
-		var offset := Vector2(randf_range(-ENEMY_WANDER_STEP, ENEMY_WANDER_STEP), randf_range(-ENEMY_WANDER_STEP, ENEMY_WANDER_STEP))
-		if offset.length() < 20.0:
-			continue
-		var candidate_position := _clamp_table_position(current_rect.position + offset, CARD_SIZE, workspace)
-		var candidate_rect := Rect2(candidate_position, CARD_SIZE)
-		if not _enemy_wander_position_is_clear(enemy_id, candidate_rect, rect):
-			continue
-		best_position = candidate_position
-		break
-	if best_position == current_rect.position:
-		return
+	var best_position := Vector2(wander_result.get("position", current_rect.position))
 	_set_state_table_card_position("enemy", enemy_id, best_position)
 	_trigger_jump_feedback("enemy", enemy_id)
 	_trigger_enemy_landing_unit_feedback(Rect2(best_position, CARD_SIZE), rect)
-	var landed_target := _get_enemy_card_interaction_target(enemy_id, Rect2(best_position, CARD_SIZE), rect)
+	var landed_target := Dictionary(wander_result.get("landed_target", {}))
 	if not landed_target.is_empty():
 		var landed_kind := str(landed_target.get("target_kind", ""))
 		var landed_target_id = landed_target.get("target_id", null)
@@ -1327,19 +1348,16 @@ func _get_card_feedback_offset(kind: String, identifier) -> Vector2:
 	return offset
 
 func _get_table_card_center(kind: String, identifier) -> Vector2:
-	match kind:
-		"operator":
-			return Rect2(_table_operator_position, CARD_SIZE).get_center()
-		"bot":
-			return Rect2(Vector2(_table_drone_positions.get(int(identifier), Vector2.ZERO)), CARD_SIZE).get_center()
-		"dog":
-			return Rect2(Vector2(_table_dog_positions.get(str(identifier), Vector2.ZERO)), CARD_SIZE).get_center()
-		"enemy":
-			return Rect2(Vector2(_table_enemy_positions.get(str(identifier), Vector2.ZERO)), CARD_SIZE).get_center()
-		"material":
-			return Rect2(Vector2(_table_material_positions.get(str(identifier), Vector2.ZERO)), CARD_SIZE).get_center()
-		_:
-			return Vector2.ZERO
+	return WorkshopUnitRuntimeData.get_table_card_center(
+		kind,
+		identifier,
+		_table_operator_position,
+		_table_drone_positions,
+		_table_dog_positions,
+		_table_enemy_positions,
+		_table_material_positions,
+		CARD_SIZE
+	)
 
 func _is_charge_machine_operating() -> bool:
 	if not GameState.is_run_active():
@@ -1352,22 +1370,13 @@ func _is_charge_machine_operating() -> bool:
 
 func _get_charge_machine_target_bot_index(rect: Rect2) -> int:
 	_ensure_table_layout(rect)
-	var charge_rect := Rect2(_table_charge_position, CARD_SIZE)
-	for slot_variant in _get_table_drone_data(rect):
-		var slot: Dictionary = slot_variant
-		if not bool(slot.get("available_in_workshop", false)):
-			continue
-		if not _has_meaningful_overlap(charge_rect, Rect2(slot.get("rect", Rect2())), 0.30):
-			continue
-		var bot_index := int(slot.get("index", -1))
-		if bot_index == -1:
-			continue
-		var power_charge := int(slot.get("power_charge", 0))
-		var max_power_charge := int(slot.get("max_power_charge", GameState.BOT_POWER_CAPACITY))
-		if power_charge >= max_power_charge:
-			continue
-		return bot_index
-	return -1
+	return WorkshopUnitRuntimeData.get_charge_machine_target_bot_index(
+		_get_table_drone_data(rect),
+		_table_charge_position,
+		CARD_SIZE,
+		GameState.BOT_POWER_CAPACITY,
+		Callable(self, "_has_meaningful_overlap")
+	)
 
 func _is_route_scan_operating() -> bool:
 	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
@@ -1383,31 +1392,18 @@ func _is_journal_research_operating() -> bool:
 
 func _get_active_bot_recovery_candidate(rect: Rect2) -> Dictionary:
 	_ensure_table_layout(rect)
-	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
-	for slot in _get_table_drone_data(rect):
-		var bot_index := int(slot.get("index", -1))
-		if bot_index == -1:
-			continue
-		if bool(slot.get("available_in_workshop", false)):
-			continue
-		if not GameState.can_operator_retrieve_bot(bot_index):
-			continue
-		var drone_rect := Rect2(slot.get("rect", Rect2()))
-		if not _has_meaningful_overlap(drone_rect, operator_rect, 0.30):
-			continue
-		var distance := GameState.get_bot_recovery_distance(bot_index)
-		return {
-			"bot_index": bot_index,
-			"rect": drone_rect,
-			"distance": distance,
-			"energy_cost": GameState.get_bot_recovery_energy_cost(bot_index),
-			"duration": _get_bot_recovery_duration(distance),
-			"retrieval_from_active": str(slot.get("outside_status", "cabinet")) == "active",
-		}
-	return {}
+	return WorkshopUnitRuntimeData.get_active_bot_recovery_candidate(
+		_table_operator_position,
+		_get_table_drone_data(rect),
+		Callable(self, "_has_meaningful_overlap"),
+		Callable(GameState, "can_operator_retrieve_bot"),
+		Callable(GameState, "get_bot_recovery_distance"),
+		Callable(GameState, "get_bot_recovery_energy_cost"),
+		Callable(self, "_get_bot_recovery_duration")
+	)
 
 func _get_bot_recovery_duration(distance: int) -> float:
-	return BOT_RECOVERY_BASE_INTERVAL + float(maxi(distance, 1)) * BOT_RECOVERY_PER_TILE_INTERVAL
+	return WorkshopUnitRuntimeData.get_bot_recovery_duration(distance, BOT_RECOVERY_BASE_INTERVAL, BOT_RECOVERY_PER_TILE_INTERVAL)
 
 func _get_journal_research_subject(rect: Rect2) -> Dictionary:
 	_ensure_table_layout(rect)
@@ -1503,6 +1499,7 @@ func _get_active_blueprint_craft_state(rect: Rect2) -> Dictionary:
 		{"token": "TRASH", "rect": Rect2(_table_trash_position, CARD_SIZE)},
 	]
 	var visual_cards := _get_table_visual_cards(rect)
+	var candidate_states: Array = []
 	for machine_spec_variant in machine_specs:
 		var machine_spec: Dictionary = machine_spec_variant
 		var machine_rect := Rect2(machine_spec.get("rect", Rect2()))
@@ -1522,7 +1519,8 @@ func _get_active_blueprint_craft_state(rect: Rect2) -> Dictionary:
 				continue
 			var craft_state := _build_blueprint_craft_state(Dictionary(card_info.get("card_data", {})), overlapping_cards, operator_present, str(machine_spec.get("token", "")), machine_rect)
 			if not craft_state.is_empty():
-				return craft_state
+				craft_state["blueprint_z"] = float(Rect2(card_info.get("rect", Rect2())).end.y)
+				candidate_states.append(craft_state)
 	for blueprint_info in visual_cards:
 		if str(blueprint_info.get("kind", "")) != "blueprint":
 			continue
@@ -1537,8 +1535,12 @@ func _get_active_blueprint_craft_state(rect: Rect2) -> Dictionary:
 			overlapping_cards.append(card_info)
 		var blueprint_craft_state := _build_blueprint_craft_state(Dictionary(blueprint_info.get("card_data", {})), overlapping_cards, operator_present, "", blueprint_rect)
 		if not blueprint_craft_state.is_empty():
-			return blueprint_craft_state
-	return {}
+			blueprint_craft_state["blueprint_z"] = float(blueprint_rect.end.y)
+			candidate_states.append(blueprint_craft_state)
+	if candidate_states.is_empty():
+		return {}
+	candidate_states.sort_custom(func(a: Dictionary, b: Dictionary): return float(a.get("blueprint_z", 0.0)) > float(b.get("blueprint_z", 0.0)))
+	return Dictionary(candidate_states[0]).duplicate(true)
 
 func _get_active_tank_process_state(rect: Rect2) -> Dictionary:
 	return {}
@@ -2048,6 +2050,11 @@ func _get_operator_profile_photo(profile_id: String) -> Texture2D:
 			return OPERATOR_MIRA_PHOTO
 		"dren":
 			return OPERATOR_DREN_PHOTO
+		"vega":
+			if _operator_vega_photo_cache == null:
+				_operator_vega_photo_cache = WorkshopArtData.load_svg_texture(OPERATOR_VEGA_PHOTO_PATH)
+			if _operator_vega_photo_cache != null:
+				return _operator_vega_photo_cache
 	return OPERATOR_ID_PHOTO
 
 func _get_current_operator_photo() -> Texture2D:
@@ -2055,12 +2062,14 @@ func _get_current_operator_photo() -> Texture2D:
 	return _get_operator_profile_photo(str(operator_state.get("profile_id", "")))
 
 func _build_operator_profile_preview_state(profile: Dictionary) -> Dictionary:
+	var specialization := str(profile.get("specialization", "")).strip_edges().to_lower()
 	var state := {
 		"energy": GameState.OPERATOR_MAX_ENERGY,
 		"max_energy": GameState.OPERATOR_MAX_ENERGY,
 		"hp": GameState.OPERATOR_MAX_HP,
 		"max_hp": GameState.OPERATOR_MAX_HP,
 		"status": "active",
+		"specialization": specialization,
 		"equipment_slots": [
 			{"slot_index": 0, "item_type": "", "display_name": ""},
 			{"slot_index": 1, "item_type": "", "display_name": ""},
@@ -2090,6 +2099,11 @@ func _build_operator_profile_preview_state(profile: Dictionary) -> Dictionary:
 		"tool_kit":
 			totals["utility"] = 3
 	state["equipment_totals"] = totals
+	var combat_totals := totals.duplicate(true)
+	if specialization == "military":
+		combat_totals["attack"] = int(combat_totals.get("attack", 0)) + 1
+		combat_totals["armor"] = int(combat_totals.get("armor", 0)) + 1
+	state["combat_totals"] = combat_totals
 	return state
 
 func _draw_operator_selection_overlay() -> void:
@@ -2144,6 +2158,9 @@ func _build_operator_profile_starter_text(profile: Dictionary) -> String:
 		if quantity <= 0 or item_type.is_empty():
 			continue
 		extras.append("+%d %s" % [quantity, item_type.replace("_", " ").to_upper()])
+	var signature := str(profile.get("signature", "")).strip_edges()
+	if not signature.is_empty():
+		extras.append(signature)
 	return ". ".join(extras)
 
 func _handle_operator_selection_click(root_point: Vector2) -> void:
@@ -2176,70 +2193,77 @@ func _is_valid_drop_target(root_point: Vector2) -> bool:
 
 func _complete_cartridge_drag(drop_root: Vector2):
 	var cartridge_id := str(_active_drag.get("cartridge_id", ""))
-	if cartridge_id.is_empty():
-		return
 	var drop_rect := _get_drop_rect(drop_root)
-	var target_bot := _get_drop_drone_index_for_rect(drop_rect)
-	if target_bot != -1:
-		_selected_bot_index = target_bot
-		if GameState.load_cartridge_into_bot(target_bot, cartridge_id):
+	var cartridge_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_cartridge_drop(
+		cartridge_id,
+		_active_drag,
+		drop_rect,
+		_get_drop_drone_index_for_rect(drop_rect),
+		_is_rect_in_tape_hand(drop_rect),
+		_is_rect_in_recycle_zone(drop_rect),
+		_is_rect_in_table_workspace(drop_rect),
+		Callable(GameState, "load_cartridge_into_bot"),
+		Callable(GameState, "unload_bot_cartridge"),
+		Callable(GameState, "recycle_programmed_cartridge")
+	)
+	if not bool(cartridge_drop_result.get("handled", false)):
+		return
+	match str(cartridge_drop_result.get("action", "")):
+		"loaded":
+			var target_bot := int(cartridge_drop_result.get("target_bot", -1))
+			_selected_bot_index = target_bot
 			EventBus.log_message.emit("%s loaded" % _bot_display_name(target_bot))
 			return
-	if _is_rect_in_tape_hand(drop_rect) and str(_active_drag.get("source", "")) == "bot":
-		var source_bot := int(_active_drag.get("bot_index", -1))
-		if GameState.unload_bot_cartridge(source_bot):
+		"unloaded":
+			var source_bot := int(cartridge_drop_result.get("source_bot", -1))
 			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE)
 			EventBus.log_message.emit("%s unloaded" % _bot_display_name(source_bot))
 			return
-	if _is_rect_in_recycle_zone(drop_rect):
-		if str(_active_drag.get("source", "")) == "bot":
-			var source_bot := int(_active_drag.get("bot_index", -1))
-			if GameState.unload_bot_cartridge(source_bot) and GameState.recycle_programmed_cartridge(cartridge_id):
-				EventBus.log_message.emit("Tape card recycled into blank stock")
-				return
-		elif str(_active_drag.get("source", "")) == "table":
-			if GameState.recycle_programmed_cartridge(cartridge_id):
-				EventBus.log_message.emit("Tape card recycled into blank stock")
-				return
-	if _is_rect_in_table_workspace(drop_rect):
-		_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE)
-		return
+		"recycled":
+			EventBus.log_message.emit("Tape card recycled into blank stock")
+			return
+		"table_place":
+			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE)
+			return
 
 func _complete_bot_drag(drop_root: Vector2):
 	var bot_index := int(_active_drag.get("bot_index", -1))
 	var drop_rect := _get_drop_rect(drop_root)
-	var target_location := _get_drop_location_target_for_rect(drop_rect)
-	if not target_location.is_empty():
-		_selected_bot_index = bot_index
-		var location_id := str(target_location.get("location_id", ""))
-		var location_card: Dictionary = target_location.get("card_data", {})
-		var location_title := str(location_card.get("type", "site")).replace("_", " ").to_upper()
-		var blocker := GameState.get_bot_launch_blocker(bot_index)
-		if blocker.is_empty():
-			if GameState.launch_bot_to_location(bot_index, location_id):
-				_trigger_location_target_feedback(location_id)
-				EventBus.log_message.emit("%s dispatched to %s" % [_bot_display_name(bot_index), location_title])
-		else:
-			EventBus.log_message.emit("%s" % blocker)
+	var bot_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_bot_drop(
+		bot_index,
+		drop_rect,
+		_get_drop_location_target_for_rect(drop_rect),
+		_is_rect_in_route_machine(drop_rect),
+		_is_rect_in_table_workspace(drop_rect),
+		Callable(GameState, "get_bot_launch_blocker"),
+		Callable(GameState, "launch_bot_to_location"),
+		Callable(GameState, "can_recover_bot"),
+		Callable(GameState, "launch_bot")
+	)
+	if not bool(bot_drop_result.get("handled", false)):
 		return
-	if _is_rect_in_route_machine(drop_rect):
-		_selected_bot_index = bot_index
-		if GameState.can_recover_bot(bot_index):
-			EventBus.log_message.emit("Place operator on the empty drone card to attempt recovery")
+	_selected_bot_index = bot_index
+	match str(bot_drop_result.get("action", "")):
+		"dispatch_location":
+			var location_id := str(bot_drop_result.get("location_id", ""))
+			_trigger_location_target_feedback(location_id)
+			EventBus.log_message.emit("%s dispatched to %s" % [_bot_display_name(bot_index), str(Dictionary(_get_drop_location_target_for_rect(drop_rect).get("card_data", {})).get("type", "site")).replace("_", " ").to_upper()])
 			return
-		var blocker: String = GameState.get_bot_launch_blocker(bot_index)
-		if blocker.is_empty():
-			if GameState.launch_bot(bot_index):
-				EventBus.log_message.emit("%s launched" % _bot_display_name(bot_index))
-		else:
-			EventBus.log_message.emit("%s" % blocker)
-		return
-	if not _is_rect_in_table_workspace(drop_rect):
-		return
-	_place_table_card(_table_drone_positions, bot_index, drop_root, CARD_SIZE)
+		"recover_prompt", "blocked":
+			EventBus.log_message.emit(str(bot_drop_result.get("message", "")))
+			return
+		"launched":
+			EventBus.log_message.emit("%s launched" % _bot_display_name(bot_index))
+			return
+		"table_place":
+			_place_table_card(_table_drone_positions, bot_index, drop_root, CARD_SIZE)
 
 func _complete_blank_drag(drop_root: Vector2):
-	if not _is_rect_in_table_workspace(_get_drop_rect(drop_root)):
+	var blank_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_blank_drop(
+		_is_rect_in_table_workspace(_get_drop_rect(drop_root)),
+		int(_active_drag.get("blank_index", -1))
+	)
+	if not bool(blank_drop_result.get("handled", false)):
 		return
 	var blank_index := int(_active_drag.get("blank_index", -1))
 	_place_table_card(_table_blank_positions, blank_index, drop_root, CARD_SIZE)
@@ -2255,235 +2279,155 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 		return
 	if kind == "equipment":
 		var equipment_id := str(_active_drag.get("equipment_id", ""))
-		if equipment_id.is_empty():
-			return
-		if _has_meaningful_overlap(Rect2(_table_operator_position, CARD_SIZE), drop_rect, 0.30):
-			var operator_totals_before := GameState.get_operator_equipment_totals()
-			var operator_equip_result: Dictionary = GameState.equip_equipment_on_operator(equipment_id)
-			if bool(operator_equip_result.get("ok", false)):
-				_table_equipment_positions.erase(equipment_id)
-				var equipped_layout_key := GameState.get_state_table_card_layout_key("equipment", equipment_id)
-				if not equipped_layout_key.is_empty():
-					GameState.clear_workshop_card_position(equipped_layout_key)
-				_emit_equipment_total_feedback("operator", 0, operator_totals_before, GameState.get_operator_equipment_totals())
-			EventBus.log_message.emit(str(operator_equip_result.get("message", "Equipment handled")))
-			return
-		for drone_slot in _get_table_drone_data(_rect_in_root(map_region)):
-			if not bool(drone_slot.get("available_in_workshop", false)):
-				continue
-			if not _has_meaningful_overlap(Rect2(drone_slot.get("rect", Rect2())), drop_rect, 0.30):
-				continue
-			var bot_index := int(drone_slot.get("index", -1))
-			var bot_totals_before := GameState.get_bot_equipment_totals(bot_index)
-			var bot_equip_result: Dictionary = GameState.equip_equipment_on_bot(equipment_id, int(drone_slot.get("index", -1)))
-			if bool(bot_equip_result.get("ok", false)):
-				_table_equipment_positions.erase(equipment_id)
-				var equipped_bot_layout_key := GameState.get_state_table_card_layout_key("equipment", equipment_id)
-				if not equipped_bot_layout_key.is_empty():
-					GameState.clear_workshop_card_position(equipped_bot_layout_key)
-				_emit_equipment_total_feedback("bot", bot_index, bot_totals_before, GameState.get_bot_equipment_totals(bot_index))
-			EventBus.log_message.emit(str(bot_equip_result.get("message", "Equipment handled")))
-			return
-		for dog_slot_variant in _get_table_dog_data(_rect_in_root(map_region)):
-			var dog_slot: Dictionary = dog_slot_variant
-			if not _has_meaningful_overlap(Rect2(dog_slot.get("rect", Rect2())), drop_rect, 0.30):
-				continue
-			var dog_id := str(dog_slot.get("dog_id", ""))
-			var dog_totals_before := GameState.get_dog_combat_totals(dog_id)
-			var dog_equip_result: Dictionary = GameState.equip_equipment_on_dog(equipment_id, dog_id)
-			if bool(dog_equip_result.get("ok", false)):
-				_table_equipment_positions.erase(equipment_id)
-				var equipped_dog_layout_key := GameState.get_state_table_card_layout_key("equipment", equipment_id)
-				if not equipped_dog_layout_key.is_empty():
-					GameState.clear_workshop_card_position(equipped_dog_layout_key)
-				_emit_equipment_total_feedback("dog", dog_id, dog_totals_before, GameState.get_dog_combat_totals(dog_id))
-			EventBus.log_message.emit(str(dog_equip_result.get("message", "Equipment handled")))
+		var equipment_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_equipment_drop(
+			equipment_id,
+			drop_rect,
+			Rect2(_table_operator_position, CARD_SIZE),
+			_get_table_drone_data(_rect_in_root(map_region)),
+			_get_table_dog_data(_rect_in_root(map_region)),
+			Callable(self, "_has_meaningful_overlap"),
+			Callable(GameState, "get_operator_equipment_totals"),
+			Callable(GameState, "equip_equipment_on_operator"),
+			Callable(GameState, "get_bot_equipment_totals"),
+			Callable(GameState, "equip_equipment_on_bot"),
+			Callable(GameState, "get_dog_combat_totals"),
+			Callable(GameState, "equip_equipment_on_dog")
+		)
+		if bool(equipment_drop_result.get("handled", false)):
+			if bool(equipment_drop_result.get("ok", false)):
+				_remove_state_table_card_from_table("equipment", equipment_id)
+				var target_kind := str(equipment_drop_result.get("target_kind", ""))
+				var target_id = equipment_drop_result.get("target_id", null)
+				var before_totals: Dictionary = Dictionary(equipment_drop_result.get("before_totals", {}))
+				match target_kind:
+					"operator":
+						_emit_equipment_total_feedback("operator", 0, before_totals, GameState.get_operator_equipment_totals())
+					"bot":
+						_emit_equipment_total_feedback("bot", int(target_id), before_totals, GameState.get_bot_equipment_totals(int(target_id)))
+					"dog":
+						_emit_equipment_total_feedback("dog", str(target_id), before_totals, GameState.get_dog_combat_totals(str(target_id)))
+			EventBus.log_message.emit(str(equipment_drop_result.get("message", "Equipment handled")))
 			return
 	if kind == "enemy":
 		var enemy_id := str(_active_drag.get("enemy_id", ""))
-		var cage_target := _get_enemy_cage_target(drop_rect, enemy_id)
-		if not cage_target.is_empty() and not enemy_id.is_empty():
-			if not _enemy_cage_capture_process.is_empty():
-				EventBus.log_message.emit("Capture already in progress")
+		var enemy_capture_result: Dictionary = WorkshopDragDropRuntimeData.handle_enemy_capture_start(
+			enemy_id,
+			Dictionary(_active_drag.get("card_data", {})),
+			_get_enemy_cage_target(drop_rect, enemy_id),
+			not _enemy_cage_capture_process.is_empty()
+		)
+		if bool(enemy_capture_result.get("handled", false)):
+			if not bool(enemy_capture_result.get("ok", false)):
+				EventBus.log_message.emit(str(enemy_capture_result.get("message", "Capture already in progress")))
 				return
-			var cage_id := str(cage_target.get("structure_id", ""))
-			var cage_rect := Rect2(cage_target.get("rect", Rect2()))
+			var cage_id := str(enemy_capture_result.get("cage_id", ""))
+			var cage_rect := Rect2(enemy_capture_result.get("cage_rect", Rect2()))
 			_set_state_table_card_position("enemy", enemy_id, cage_rect.position)
-			var enemy_card: Dictionary = Dictionary(_active_drag.get("card_data", {})).duplicate(true)
-			_start_enemy_cage_capture_process(cage_id, enemy_id, cage_rect, enemy_card)
+			_start_enemy_cage_capture_process(cage_id, enemy_id, cage_rect, Dictionary(enemy_capture_result.get("enemy_card", {})))
 			return
 	if kind == "structure":
 		var crafted_id := str(_active_drag.get("structure_id", ""))
-		if not crafted_id.is_empty() and GameState.is_enemy_cage_crafted_card(crafted_id) and not GameState.is_enemy_cage_occupied(crafted_id):
-			var enemy_target := _get_capture_enemy_target(drop_rect, crafted_id)
-			if not enemy_target.is_empty():
-				if not _enemy_cage_capture_process.is_empty():
-					EventBus.log_message.emit("Capture already in progress")
-					return
-				var enemy_id := str(enemy_target.get("enemy_id", ""))
-				var enemy_rect := Rect2(enemy_target.get("rect", Rect2()))
-				_set_state_table_card_position("structure", crafted_id, enemy_rect.position)
-				var enemy_card: Dictionary = Dictionary(enemy_target.get("card_data", {})).duplicate(true)
-				_start_enemy_cage_capture_process(crafted_id, enemy_id, enemy_rect, enemy_card)
+		var structure_capture_result: Dictionary = WorkshopDragDropRuntimeData.handle_empty_cage_capture_start(
+			crafted_id,
+			_get_capture_enemy_target(drop_rect, crafted_id),
+			GameState.is_enemy_cage_crafted_card(crafted_id),
+			GameState.is_enemy_cage_occupied(crafted_id),
+			not _enemy_cage_capture_process.is_empty()
+		)
+		if bool(structure_capture_result.get("handled", false)):
+			if not bool(structure_capture_result.get("ok", false)):
+				EventBus.log_message.emit(str(structure_capture_result.get("message", "Capture already in progress")))
 				return
+			var enemy_id := str(structure_capture_result.get("enemy_id", ""))
+			var enemy_rect := Rect2(structure_capture_result.get("enemy_rect", Rect2()))
+			_set_state_table_card_position("structure", crafted_id, enemy_rect.position)
+			_start_enemy_cage_capture_process(crafted_id, enemy_id, enemy_rect, Dictionary(structure_capture_result.get("enemy_card", {})))
+			return
 	if kind == "material":
 		var material_id := str(_active_drag.get("material_id", ""))
 		var material_card: Dictionary = Dictionary(_active_drag.get("card_data", {})).duplicate(true)
-		for drone_slot in _get_table_drone_data(_rect_in_root(map_region)):
-			if not bool(drone_slot.get("available_in_workshop", false)):
-				continue
-			if not _has_meaningful_overlap(Rect2(drone_slot.get("rect", Rect2())), drop_rect, 0.30):
-				continue
-			var bot_index := int(drone_slot.get("index", -1))
-			if bot_index == -1:
-				continue
-			var bot_material_result: Dictionary = GameState.use_material_card_on_bot(material_id, bot_index)
-			if bool(bot_material_result.get("ok", false)) and bool(bot_material_result.get("removed", false)):
-				_table_material_positions.erase(material_id)
-				var bot_material_key := GameState.get_state_table_card_layout_key("material", material_id)
-				if not bot_material_key.is_empty():
-					GameState.clear_workshop_card_position(bot_material_key)
-			if bool(bot_material_result.get("ok", false)):
-				_trigger_research_card_feedback("bot", bot_index)
-				EventBus.log_message.emit("%s +%d power" % [_bot_display_name(bot_index), int(bot_material_result.get("charged", 0))])
-				return
-			if str(material_card.get("type", "")) == "power_unit":
-				EventBus.log_message.emit(str(bot_material_result.get("message", "Drone charge failed")))
-				return
-		var tank_target := _get_tank_target(drop_rect)
-		if not tank_target.is_empty() and not material_id.is_empty():
-			var loaded_tank_id := str(tank_target.get("mechanism_id", ""))
-			var tank_load_result := GameState.insert_card_into_tank(loaded_tank_id, "material", material_id)
-			if bool(tank_load_result.get("ok", false)):
-				_table_material_positions.erase(material_id)
-				var tank_material_key := GameState.get_state_table_card_layout_key("material", material_id)
-				if not tank_material_key.is_empty():
-					GameState.clear_workshop_card_position(tank_material_key)
-				EventBus.log_message.emit(str(tank_load_result.get("message", "Tank loaded")))
-				return
-		if str(material_card.get("type", "")) == "bone":
-			var taming_target := _get_wolf_taming_cage_target(drop_rect)
-			if not taming_target.is_empty():
-				if not _dog_taming_process.is_empty():
-					EventBus.log_message.emit("Taming already in progress")
+		var material_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_material_drop(
+			material_id,
+			material_card,
+			drop_rect,
+			Rect2(_table_operator_position, CARD_SIZE),
+			_get_table_drone_data(_rect_in_root(map_region)),
+			_get_table_dog_data(_rect_in_root(map_region)),
+			_get_tank_target(drop_rect),
+			_get_wolf_taming_cage_target(drop_rect),
+			not _dog_taming_process.is_empty(),
+			Callable(self, "_has_meaningful_overlap"),
+			Callable(GameState, "use_material_card_on_bot"),
+			Callable(GameState, "insert_card_into_tank"),
+			Callable(GameState, "use_material_card_on_operator"),
+			Callable(GameState, "use_material_card_on_dog")
+		)
+		if bool(material_drop_result.get("handled", false)):
+			if str(material_drop_result.get("action", "")) == "tame":
+				if not bool(material_drop_result.get("ok", false)):
+					EventBus.log_message.emit(str(material_drop_result.get("message", "Taming already in progress")))
 					return
-				var taming_cage_id := str(taming_target.get("structure_id", ""))
-				var taming_cage_rect := Rect2(taming_target.get("rect", Rect2()))
+				var taming_cage_id := str(material_drop_result.get("taming_cage_id", ""))
+				var taming_cage_rect := Rect2(material_drop_result.get("taming_cage_rect", Rect2()))
 				_set_state_table_card_position("material", material_id, taming_cage_rect.position)
 				_start_dog_taming_process(taming_cage_id, material_id, taming_cage_rect)
 				return
+			if bool(material_drop_result.get("ok", false)) and bool(material_drop_result.get("removed", false)):
+				_remove_state_table_card_from_table("material", material_id)
+			var material_action := str(material_drop_result.get("action", ""))
+			if str(material_drop_result.get("target_kind", "")) == "bot" and bool(material_drop_result.get("ok", false)):
+				var bot_index := int(material_drop_result.get("target_id", -1))
+				_trigger_research_card_feedback("bot", bot_index)
+				EventBus.log_message.emit("%s +%d power" % [_bot_display_name(bot_index), int(material_drop_result.get("charged", 0))])
+				return
+			if str(material_drop_result.get("material_type", "")) == "power_unit" and not bool(material_drop_result.get("ok", false)):
+				EventBus.log_message.emit(str(material_drop_result.get("message", "Drone charge failed")))
+				return
+			if bool(material_drop_result.get("ok", false)) or material_action in ["tank", "operator", "dog"]:
+				EventBus.log_message.emit(str(material_drop_result.get("message", "Supply used")))
+				return
 	if kind == "blueprint":
 		var blueprint_id := str(_active_drag.get("blueprint_id", ""))
-		var blueprint_tank_target := _get_tank_target(drop_rect)
-		if not blueprint_tank_target.is_empty() and not blueprint_id.is_empty():
-			var blueprint_tank_id := str(blueprint_tank_target.get("mechanism_id", ""))
-			var blueprint_tank_result := GameState.insert_card_into_tank(blueprint_tank_id, "blueprint", blueprint_id)
-			if bool(blueprint_tank_result.get("ok", false)):
-				_table_blueprint_positions.erase(blueprint_id)
-				var blueprint_tank_key := GameState.get_state_table_card_layout_key("blueprint", blueprint_id)
-				if not blueprint_tank_key.is_empty():
-					GameState.clear_workshop_card_position(blueprint_tank_key)
-				EventBus.log_message.emit(str(blueprint_tank_result.get("message", "Tank loaded")))
-				return
-	if kind == "structure" and _has_meaningful_overlap(Rect2(_table_operator_position, CARD_SIZE), drop_rect, 0.30):
-		var edible_crafted_id := str(_active_drag.get("structure_id", ""))
-		if edible_crafted_id.is_empty():
+		var blueprint_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_blueprint_drop(
+			blueprint_id,
+			_get_tank_target(drop_rect),
+			Callable(GameState, "insert_card_into_tank")
+		)
+		if bool(blueprint_drop_result.get("handled", false)):
+			if bool(blueprint_drop_result.get("ok", false)):
+				_remove_state_table_card_from_table("blueprint", blueprint_id)
+			EventBus.log_message.emit(str(blueprint_drop_result.get("message", "Tank loaded")))
 			return
-		var use_result: Dictionary = GameState.use_crafted_card_on_operator(edible_crafted_id)
-		if bool(use_result.get("ok", false)):
-			_table_structure_positions.erase(edible_crafted_id)
-		EventBus.log_message.emit(str(use_result.get("message", "Operator supply used")))
-		return
 	if kind == "structure":
-		var dog_supply_crafted_id := str(_active_drag.get("structure_id", ""))
-		for dog_slot_variant in _get_table_dog_data(_rect_in_root(map_region)):
-			var dog_slot: Dictionary = dog_slot_variant
-			if not _has_meaningful_overlap(Rect2(dog_slot.get("rect", Rect2())), drop_rect, 0.30):
-				continue
-			var dog_id := str(dog_slot.get("dog_id", ""))
-			if dog_supply_crafted_id.is_empty() or dog_id.is_empty():
-				continue
-			var dog_crafted_result: Dictionary = GameState.use_crafted_card_on_dog(dog_supply_crafted_id, dog_id)
-			if bool(dog_crafted_result.get("ok", false)):
-				_table_structure_positions.erase(dog_supply_crafted_id)
-				var dog_crafted_key := GameState.get_state_table_card_layout_key("structure", dog_supply_crafted_id)
-				if not dog_crafted_key.is_empty():
-					GameState.clear_workshop_card_position(dog_crafted_key)
-				EventBus.log_message.emit(str(dog_crafted_result.get("message", "Dog supply used")))
-				return
-	if kind == "material" and _has_meaningful_overlap(Rect2(_table_operator_position, CARD_SIZE), drop_rect, 0.30):
-		var consumable_material_id := str(_active_drag.get("material_id", ""))
-		if consumable_material_id.is_empty():
+		var structure_id := str(_active_drag.get("structure_id", ""))
+		var structure_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_structure_drop(
+			structure_id,
+			drop_rect,
+			Rect2(_table_operator_position, CARD_SIZE),
+			_get_table_dog_data(_rect_in_root(map_region)),
+			Callable(self, "_has_meaningful_overlap"),
+			Callable(GameState, "use_crafted_card_on_operator"),
+			Callable(GameState, "use_crafted_card_on_dog")
+		)
+		if bool(structure_drop_result.get("handled", false)):
+			if bool(structure_drop_result.get("removed", false)):
+				_remove_state_table_card_from_table("structure", structure_id)
+			EventBus.log_message.emit(str(structure_drop_result.get("message", "Supply used")))
 			return
-		var material_use_result: Dictionary = GameState.use_material_card_on_operator(consumable_material_id)
-		if bool(material_use_result.get("ok", false)) and bool(material_use_result.get("removed", false)):
-			_table_material_positions.erase(consumable_material_id)
-		if bool(material_use_result.get("ok", false)):
-			EventBus.log_message.emit(str(material_use_result.get("message", "Operator supply used")))
-			return
-	if kind == "material":
-		var dog_material_id := str(_active_drag.get("material_id", ""))
-		for dog_slot_variant in _get_table_dog_data(_rect_in_root(map_region)):
-			var dog_slot: Dictionary = dog_slot_variant
-			if not _has_meaningful_overlap(Rect2(dog_slot.get("rect", Rect2())), drop_rect, 0.30):
-				continue
-			var dog_id := str(dog_slot.get("dog_id", ""))
-			if dog_id.is_empty():
-				continue
-			var dog_use_result: Dictionary = GameState.use_material_card_on_dog(dog_material_id, dog_id)
-			if bool(dog_use_result.get("ok", false)) and bool(dog_use_result.get("removed", false)):
-				_table_material_positions.erase(dog_material_id)
-				var dog_material_key := GameState.get_state_table_card_layout_key("material", dog_material_id)
-				if not dog_material_key.is_empty():
-					GameState.clear_workshop_card_position(dog_material_key)
-			if bool(dog_use_result.get("ok", false)):
-				EventBus.log_message.emit(str(dog_use_result.get("message", "Dog supply used")))
-				return
 	if kind in ["location", "dog", "material", "blueprint", "mechanism", "structure", "equipment"]:
 		var storage_target := _get_storage_target(kind, drop_rect)
 		if not storage_target.is_empty():
-			var storage_id := str(storage_target.get("structure_id", ""))
 			var source_card_id := str(_active_drag.get("%s_id" % kind, ""))
-			if not storage_id.is_empty() and not source_card_id.is_empty():
-				var storage_result := GameState.store_card_in_crafted_storage(storage_id, kind, source_card_id)
-				if bool(storage_result.get("ok", false)):
-					if kind == "location":
-						_table_location_positions.erase(source_card_id)
-						var stored_location_key := GameState.get_state_table_card_layout_key("location", source_card_id)
-						if not stored_location_key.is_empty():
-							GameState.clear_workshop_card_position(stored_location_key)
-					elif kind == "dog":
-						_table_dog_positions.erase(source_card_id)
-						var stored_dog_key := GameState.get_state_table_card_layout_key("dog", source_card_id)
-						if not stored_dog_key.is_empty():
-							GameState.clear_workshop_card_position(stored_dog_key)
-					elif kind == "material":
-						_table_material_positions.erase(source_card_id)
-						var stored_material_key := GameState.get_state_table_card_layout_key("material", source_card_id)
-						if not stored_material_key.is_empty():
-							GameState.clear_workshop_card_position(stored_material_key)
-					elif kind == "mechanism":
-						_table_mechanism_positions.erase(source_card_id)
-						var stored_mechanism_key := GameState.get_state_table_card_layout_key("mechanism", source_card_id)
-						if not stored_mechanism_key.is_empty():
-							GameState.clear_workshop_card_position(stored_mechanism_key)
-					elif kind == "structure":
-						_table_structure_positions.erase(source_card_id)
-						var stored_crafted_key := GameState.get_state_table_card_layout_key("structure", source_card_id)
-						if not stored_crafted_key.is_empty():
-							GameState.clear_workshop_card_position(stored_crafted_key)
-					elif kind == "blueprint":
-						_table_blueprint_positions.erase(source_card_id)
-						var stored_blueprint_key := GameState.get_state_table_card_layout_key("blueprint", source_card_id)
-						if not stored_blueprint_key.is_empty():
-							GameState.clear_workshop_card_position(stored_blueprint_key)
-					elif kind == "equipment":
-						_table_equipment_positions.erase(source_card_id)
-						var stored_equipment_key := GameState.get_state_table_card_layout_key("equipment", source_card_id)
-						if not stored_equipment_key.is_empty():
-							GameState.clear_workshop_card_position(stored_equipment_key)
-					EventBus.log_message.emit(str(storage_result.get("message", "Stored")))
-					return
+			var storage_result: Dictionary = WorkshopDragDropRuntimeData.handle_state_card_storage_drop(
+				kind,
+				source_card_id,
+				storage_target,
+				Callable(GameState, "store_card_in_crafted_storage"),
+				Callable(self, "_remove_state_table_card_from_table")
+			)
+			if bool(storage_result.get("handled", false)):
+				EventBus.log_message.emit(str(storage_result.get("message", "Stored")))
+				return
 	if not _is_rect_in_table_workspace(_get_drop_rect(drop_root)):
 		return
 	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
@@ -2493,35 +2437,29 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 		GameState.set_workshop_card_position("operator_card", clamped)
 	elif kind in ["location", "enemy", "material", "blueprint", "mechanism", "structure", "dog", "equipment"]:
 		var state_card_id := str(_active_drag.get("%s_id" % kind, ""))
-		if state_card_id.is_empty():
+		var workspace_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_state_card_workspace_drop(
+			kind,
+			state_card_id,
+			Dictionary(_active_drag.get("card_data", {})),
+			_get_material_card_by_id(state_card_id),
+			clamped,
+			card_size,
+			Callable(self, "_get_material_merge_target"),
+			Callable(GameState, "merge_material_cards"),
+			Callable(self, "_remove_state_table_card_from_table"),
+			Callable(self, "_set_state_table_card_position")
+		)
+		if bool(workspace_drop_result.get("merged", false)):
+			var merged: Dictionary = Dictionary(workspace_drop_result.get("merged_card", {}))
+			var target_material_id := str(workspace_drop_result.get("target_material_id", ""))
+			_trigger_merge_feedback("material", target_material_id, int(workspace_drop_result.get("added_quantity", 0)))
+			EventBus.log_message.emit("%s merged to %dx" % [
+				str(merged.get("type", "resource")).capitalize(),
+				int(merged.get("quantity", 0)),
+			])
 			return
-		if kind == "material":
-			var material_card: Dictionary = Dictionary(_active_drag.get("card_data", {})).duplicate(true)
-			var live_material_card := _get_material_card_by_id(state_card_id)
-			if material_card.is_empty() and not live_material_card.is_empty():
-				material_card = live_material_card.duplicate(true)
-			var source_material_type := str(material_card.get("type", ""))
-			if source_material_type.is_empty():
-				source_material_type = str(live_material_card.get("type", ""))
-			var added_quantity := maxi(int(material_card.get("quantity", 0)), 0)
-			if added_quantity <= 0:
-				added_quantity = maxi(int(live_material_card.get("quantity", 0)), 0)
-			var merge_target := _get_material_merge_target(state_card_id, source_material_type, Rect2(clamped, card_size))
-			if not merge_target.is_empty():
-				var target_material_id := str(merge_target.get("material_id", ""))
-				var merged := GameState.merge_material_cards(state_card_id, target_material_id)
-				if not merged.is_empty():
-					_table_material_positions.erase(state_card_id)
-					var merged_layout_key := GameState.get_state_table_card_layout_key("material", state_card_id)
-					if not merged_layout_key.is_empty():
-						GameState.clear_workshop_card_position(merged_layout_key)
-					_trigger_merge_feedback("material", target_material_id, added_quantity)
-					EventBus.log_message.emit("%s merged to %dx" % [
-						str(merged.get("type", "resource")).capitalize(),
-						int(merged.get("quantity", 0)),
-					])
-					return
-		_set_state_table_card_position(kind, state_card_id, clamped)
+		if bool(workspace_drop_result.get("handled", false)):
+			return
 	elif kind == "trash":
 		_table_trash_position = clamped
 		GameState.set_workshop_card_position("trash_card", clamped)
@@ -2602,28 +2540,19 @@ func _get_material_merge_target(source_material_id: String, source_type: String,
 	return {}
 
 func _get_drop_location_target_for_rect(drop_rect: Rect2) -> Dictionary:
-	var table_rect := _rect_in_root(map_region)
-	for card_info in _get_table_visual_cards(table_rect):
-		if str(card_info.get("kind", "")) != "location":
-			continue
-		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), drop_rect, 0.30):
-			return card_info
-	return {}
+	return WorkshopUnitInteractionsRuntimeData.get_drop_location_target(
+		_get_table_visual_cards(_rect_in_root(map_region)),
+		drop_rect,
+		Callable(self, "_has_meaningful_overlap")
+	)
 
 func _get_drop_drone_index_for_rect(drop_rect: Rect2) -> int:
-	var slots := _get_table_drone_data(_rect_in_root(map_region))
-	var best_index := -1
-	var best_area := 0.0
-	var min_overlap := CARD_SIZE.x * CARD_SIZE.y * DROP_OVERLAP_RATIO
-	for slot in slots:
-		if not bool(slot["available_in_workshop"]):
-			continue
-		var overlap := Rect2(slot["rect"]).intersection(drop_rect)
-		var overlap_area := overlap.size.x * overlap.size.y
-		if overlap_area >= min_overlap and overlap_area > best_area:
-			best_area = overlap_area
-			best_index = int(slot["index"])
-	return best_index
+	return WorkshopUnitInteractionsRuntimeData.get_drop_drone_index(
+		_get_table_drone_data(_rect_in_root(map_region)),
+		drop_rect,
+		CARD_SIZE,
+		DROP_OVERLAP_RATIO
+	)
 
 func _get_wolf_taming_cage_target(drop_rect: Rect2) -> Dictionary:
 	var table_rect := _rect_in_root(map_region)
@@ -2700,34 +2629,7 @@ func _place_table_card(store: Dictionary, key, drop_root: Vector2, card_size: Ve
 	elif store == _table_structure_positions:
 		_set_state_table_card_position("structure", str(key), clamped)
 
-func _place_generated_location_card(location_id: String, route_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		route_rect.position + Vector2(route_rect.size.x + 12.0, 12.0),
-		CARD_SIZE,
-		workspace
-	)
-	_set_state_table_card_position("location", location_id, generated_position)
-
-func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		route_rect.position + Vector2(route_rect.size.x + 12.0, route_rect.size.y - 28.0),
-		CARD_SIZE,
-		workspace
-	)
-	_set_state_table_card_position("enemy", enemy_id, generated_position)
-
-func _place_generated_material_card(material_id: String, source_rect: Rect2):
-	if material_id.is_empty():
-		return
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 12.0),
-		CARD_SIZE,
-		workspace
-	)
-	var generated_rect := Rect2(generated_position, CARD_SIZE)
+func _try_autostack_generated_material(_kind: String, material_id: String, generated_rect: Rect2) -> bool:
 	var live_material_card := _get_material_card_by_id(material_id)
 	var material_type := str(live_material_card.get("type", ""))
 	var generated_quantity := maxi(int(live_material_card.get("quantity", 0)), 0)
@@ -2736,58 +2638,99 @@ func _place_generated_material_card(material_id: String, source_rect: Rect2):
 		var target_material_id := str(merge_target.get("material_id", ""))
 		var merged := GameState.merge_material_cards(material_id, target_material_id)
 		if not merged.is_empty():
-			_table_material_positions.erase(material_id)
-			var merged_layout_key := GameState.get_state_table_card_layout_key("material", material_id)
-			if not merged_layout_key.is_empty():
-				GameState.clear_workshop_card_position(merged_layout_key)
+			_remove_state_table_card_from_table("material", material_id)
 			_trigger_merge_feedback("material", target_material_id, generated_quantity)
-			return
-	_set_state_table_card_position("material", material_id, generated_position)
+			return true
+	return false
+
+func _place_generated_location_card(location_id: String, route_rect: Rect2):
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"location",
+		location_id,
+		route_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
+		CARD_SIZE,
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
+	)
+
+func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"enemy",
+		enemy_id,
+		route_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
+		CARD_SIZE,
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
+	)
+
+func _place_generated_material_card(material_id: String, source_rect: Rect2):
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"material",
+		material_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
+		CARD_SIZE,
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position"),
+		Callable(self, "_try_autostack_generated_material")
+	)
 
 func _place_generated_blueprint_card(blueprint_id: String, source_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 32.0),
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"blueprint",
+		blueprint_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
-		workspace
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
 	)
-	_set_state_table_card_position("blueprint", blueprint_id, generated_position)
 
 func _place_generated_structure_card(crafted_id: String, source_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 18.0),
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"structure",
+		crafted_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
-		workspace
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
 	)
-	_set_state_table_card_position("structure", crafted_id, generated_position)
 
 func _place_generated_mechanism_card(mechanism_id: String, source_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 18.0),
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"mechanism",
+		mechanism_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
-		workspace
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
 	)
-	_set_state_table_card_position("mechanism", mechanism_id, generated_position)
 
 func _place_generated_equipment_card(equipment_id: String, source_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 18.0),
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"equipment",
+		equipment_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
-		workspace
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
 	)
-	_set_state_table_card_position("equipment", equipment_id, generated_position)
 
 func _place_generated_dog_card(dog_id: String, source_rect: Rect2):
-	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var generated_position := _clamp_table_position(
-		source_rect.position + Vector2(source_rect.size.x + 12.0, 18.0),
+	WorkshopStateTableRuntimeData.place_generated_state_card(
+		"dog",
+		dog_id,
+		source_rect,
+		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
-		workspace
+		Callable(self, "_clamp_table_position"),
+		Callable(self, "_set_state_table_card_position")
 	)
-	_set_state_table_card_position("dog", dog_id, generated_position)
 
 func _place_withdrawn_storage_card(withdrawn: Dictionary, source_rect: Rect2) -> void:
 	WorkshopStorageRuntimeData.place_withdrawn_storage_card(
@@ -2819,21 +2762,7 @@ func _get_equipment_slot_rects_for_card(card_rect: Rect2) -> Array:
 	return slot_rects
 
 func _get_occupied_equipment_slot_hit(root_point: Vector2, slots: Array, slot_rects: Array) -> Dictionary:
-	for slot_index in range(mini(slots.size(), slot_rects.size())):
-		var slot_rect: Rect2 = slot_rects[slot_index]
-		if not slot_rect.has_point(root_point):
-			continue
-		if typeof(slots[slot_index]) != TYPE_DICTIONARY:
-			continue
-		var slot_data: Dictionary = slots[slot_index]
-		if str(slot_data.get("item_type", "")).is_empty():
-			return {}
-		return {
-			"slot_index": slot_index,
-			"slot_rect": slot_rect,
-			"slot_data": slot_data,
-		}
-	return {}
+	return WorkshopUnitInteractionsRuntimeData.get_occupied_equipment_slot_hit(root_point, slots, slot_rects)
 
 func _get_operator_equipment_slot_hit(root_point: Vector2) -> Dictionary:
 	return _get_occupied_equipment_slot_hit(
@@ -2843,84 +2772,54 @@ func _get_operator_equipment_slot_hit(root_point: Vector2) -> Dictionary:
 	)
 
 func _get_drone_equipment_slot_hit(root_point: Vector2, drone_data: Array) -> Dictionary:
-	for drone_slot_variant in drone_data:
-		var drone_slot: Dictionary = drone_slot_variant
-		if not bool(drone_slot.get("available_in_workshop", false)):
-			continue
-		var hit := _get_occupied_equipment_slot_hit(
-			root_point,
-			Array(drone_slot.get("equipment_slots", [])),
-			Array(drone_slot.get("equipment_slot_rects", []))
-		)
-		if hit.is_empty():
-			continue
-		hit["bot_index"] = int(drone_slot.get("index", -1))
-		hit["card_rect"] = Rect2(drone_slot.get("rect", Rect2()))
-		return hit
-	return {}
+	return WorkshopUnitInteractionsRuntimeData.get_drone_equipment_slot_hit(root_point, drone_data)
 
 func _get_dog_equipment_slot_hit(root_point: Vector2, dog_data: Array) -> Dictionary:
-	for dog_slot_variant in dog_data:
-		var dog_slot: Dictionary = dog_slot_variant
-		var hit := _get_occupied_equipment_slot_hit(
-			root_point,
-			Array(dog_slot.get("equipment_slots", [])),
-			Array(dog_slot.get("equipment_slot_rects", []))
-		)
-		if hit.is_empty():
-			continue
-		hit["dog_id"] = str(dog_slot.get("dog_id", ""))
-		hit["card_rect"] = Rect2(dog_slot.get("rect", Rect2()))
-		return hit
-	return {}
+	return WorkshopUnitInteractionsRuntimeData.get_dog_equipment_slot_hit(root_point, dog_data)
 
 func _has_occupied_equipment_slot_at_point(root_point: Vector2, drone_data: Array, dog_data: Array = []) -> bool:
-	if not _get_operator_equipment_slot_hit(root_point).is_empty():
-		return true
-	if not _get_drone_equipment_slot_hit(root_point, drone_data).is_empty():
-		return true
-	return not _get_dog_equipment_slot_hit(root_point, dog_data).is_empty()
+	return WorkshopUnitInteractionsRuntimeData.has_occupied_equipment_slot_at_point(
+		root_point,
+		Array(GameState.operator_state.get("equipment_slots", [])),
+		_get_equipment_slot_rects_for_card(Rect2(_table_operator_position, CARD_SIZE)),
+		drone_data,
+		dog_data
+	)
 
 func _try_extract_equipment_at_point(root_point: Vector2, drone_data: Array, dog_data: Array = []) -> bool:
-	var operator_hit := _get_operator_equipment_slot_hit(root_point)
-	if not operator_hit.is_empty():
-		var operator_totals_before := GameState.get_operator_equipment_totals()
-		var operator_result: Dictionary = GameState.unequip_equipment_on_operator(int(operator_hit.get("slot_index", -1)))
-		if bool(operator_result.get("ok", false)):
-			var operator_card := Dictionary(operator_result.get("equipment_card", {}))
-			var operator_equipment_id := str(operator_card.get("id", ""))
-			if not operator_equipment_id.is_empty():
-				_place_generated_equipment_card(operator_equipment_id, Rect2(_table_operator_position, CARD_SIZE))
-			_emit_equipment_total_feedback("operator", 0, operator_totals_before, GameState.get_operator_equipment_totals())
-		EventBus.log_message.emit(str(operator_result.get("message", "Equipment handled")))
-		return true
-	var drone_hit := _get_drone_equipment_slot_hit(root_point, drone_data)
-	if not drone_hit.is_empty():
-		var bot_index := int(drone_hit.get("bot_index", -1))
-		var bot_totals_before := GameState.get_bot_equipment_totals(bot_index)
-		var drone_result: Dictionary = GameState.unequip_equipment_on_bot(bot_index, int(drone_hit.get("slot_index", -1)))
-		if bool(drone_result.get("ok", false)):
-			var drone_card := Dictionary(drone_result.get("equipment_card", {}))
-			var drone_equipment_id := str(drone_card.get("id", ""))
-			if not drone_equipment_id.is_empty():
-				_place_generated_equipment_card(drone_equipment_id, Rect2(drone_hit.get("card_rect", Rect2())))
-			_emit_equipment_total_feedback("bot", bot_index, bot_totals_before, GameState.get_bot_equipment_totals(bot_index))
-		EventBus.log_message.emit(str(drone_result.get("message", "Equipment handled")))
-		if bool(drone_result.get("ok", false)):
-			return true
-	var dog_hit := _get_dog_equipment_slot_hit(root_point, dog_data)
-	if dog_hit.is_empty():
+	var extraction_result: Dictionary = WorkshopUnitInteractionsRuntimeData.extract_equipment_at_point(
+		root_point,
+		Array(GameState.operator_state.get("equipment_slots", [])),
+		_get_equipment_slot_rects_for_card(Rect2(_table_operator_position, CARD_SIZE)),
+		drone_data,
+		dog_data,
+		Callable(GameState, "get_operator_equipment_totals"),
+		Callable(GameState, "unequip_equipment_on_operator"),
+		Callable(GameState, "get_bot_equipment_totals"),
+		Callable(GameState, "unequip_equipment_on_bot"),
+		Callable(GameState, "get_dog_combat_totals"),
+		Callable(GameState, "unequip_equipment_on_dog")
+	)
+	if not bool(extraction_result.get("handled", false)):
 		return false
-	var dog_id := str(dog_hit.get("dog_id", ""))
-	var dog_totals_before := GameState.get_dog_combat_totals(dog_id)
-	var dog_result: Dictionary = GameState.unequip_equipment_on_dog(dog_id, int(dog_hit.get("slot_index", -1)))
-	if bool(dog_result.get("ok", false)):
-		var dog_card := Dictionary(dog_result.get("equipment_card", {}))
-		var dog_equipment_id := str(dog_card.get("id", ""))
-		if not dog_equipment_id.is_empty():
-			_place_generated_equipment_card(dog_equipment_id, Rect2(dog_hit.get("card_rect", Rect2())))
-		_emit_equipment_total_feedback("dog", dog_id, dog_totals_before, GameState.get_dog_combat_totals(dog_id))
-	EventBus.log_message.emit(str(dog_result.get("message", "Equipment handled")))
+	var target_kind := str(extraction_result.get("target_kind", ""))
+	var target_id = extraction_result.get("target_id", null)
+	var before_totals: Dictionary = Dictionary(extraction_result.get("before_totals", {}))
+	var action_result: Dictionary = Dictionary(extraction_result.get("result", {}))
+	if bool(action_result.get("ok", false)):
+		var equipment_card := Dictionary(action_result.get("equipment_card", {}))
+		var equipment_id := str(equipment_card.get("id", ""))
+		if not equipment_id.is_empty():
+			var source_rect := Rect2(_table_operator_position, CARD_SIZE) if target_kind == "operator" else Rect2(extraction_result.get("card_rect", Rect2()))
+			_place_generated_equipment_card(equipment_id, source_rect)
+		match target_kind:
+			"operator":
+				_emit_equipment_total_feedback("operator", 0, before_totals, GameState.get_operator_equipment_totals())
+			"bot":
+				_emit_equipment_total_feedback("bot", int(target_id), before_totals, GameState.get_bot_equipment_totals(int(target_id)))
+			"dog":
+				_emit_equipment_total_feedback("dog", str(target_id), before_totals, GameState.get_dog_combat_totals(str(target_id)))
+	EventBus.log_message.emit(str(action_result.get("message", "Equipment handled")))
 	return true
 
 func _complete_machine_card_drag(kind: String, drop_root: Vector2, card_size: Vector2):
@@ -3370,7 +3269,11 @@ func _draw_run_end_overlay():
 	draw_string(ThemeDB.fallback_font, Vector2(plaque_rect.position.x, plaque_rect.position.y + 20.0), "RUN ENDED", HORIZONTAL_ALIGNMENT_CENTER, plaque_rect.size.x, FONT_SIZE_BANNER, TEXT)
 
 func _get_journal_overlay_rect() -> Rect2:
-	return Rect2(Vector2(size.x * 0.5 - 320.0, size.y * 0.5 - 220.0), Vector2(640.0, 440.0))
+	var overlay_size := Vector2(
+		clampf(size.x - 80.0, 680.0, 860.0),
+		clampf(size.y - 72.0, 480.0, 620.0)
+	)
+	return Rect2(size * 0.5 - overlay_size * 0.5, overlay_size)
 
 func _get_bot_log_overlay_rect() -> Rect2:
 	return Rect2(Vector2(size.x * 0.5 - 320.0, size.y * 0.5 - 220.0), Vector2(640.0, 440.0))
@@ -3402,6 +3305,12 @@ func _handle_journal_modal_click(root_point: Vector2):
 	if _journal_next_rect.has_point(root_point):
 		_commit_current_journal_page_read()
 		_journal_page_index = mini(_journal_page_index + 1, maxi(_get_journal_display_entries().size() - 1, 0))
+		_journal_recipe_page_index = 0
+		_journal_viewed_subject_key = _get_current_journal_subject_key()
+		return
+	if _journal_index_rect.has_point(root_point):
+		_commit_current_journal_page_read()
+		_journal_page_index = 0
 		_journal_recipe_page_index = 0
 		_journal_viewed_subject_key = _get_current_journal_subject_key()
 		return
@@ -3498,6 +3407,7 @@ func _draw_journal_overlay():
 	_journal_recipe_next_rect = Rect2()
 	_journal_prev_rect = Rect2()
 	_journal_next_rect = Rect2()
+	_journal_index_rect = Rect2()
 	_journal_close_rect = Rect2()
 	var overlay_rect := Rect2(Vector2.ZERO, size)
 	var page_rect := _get_journal_overlay_rect()
@@ -3505,13 +3415,30 @@ func _draw_journal_overlay():
 	draw_rect(page_rect, TAPE)
 	draw_rect(page_rect.grow(-6.0), Color(0.90, 0.84, 0.71))
 	draw_rect(page_rect, PANEL_BORDER, false, 2.0)
+	var entries := _get_journal_display_entries()
 	var spine_x := page_rect.position.x + page_rect.size.x * 0.5
-	draw_line(Vector2(spine_x, page_rect.position.y + 18.0), Vector2(spine_x, page_rect.end.y - 18.0), Color(0.67, 0.57, 0.35), 2.0)
+	var controls_top := page_rect.position.y + 12.0
+	var controls_bottom := page_rect.position.y + 38.0
+	draw_line(Vector2(page_rect.position.x + 16.0, controls_bottom), Vector2(page_rect.end.x - 16.0, controls_bottom), Color(0.67, 0.57, 0.35), 1.0)
+	draw_line(Vector2(spine_x, controls_bottom + 10.0), Vector2(spine_x, page_rect.end.y - 18.0), Color(0.67, 0.57, 0.35), 2.0)
+	if _journal_page_index > 0:
+		_journal_prev_rect = Rect2(Vector2(page_rect.position.x + 18.0, controls_top), Vector2(28.0, 18.0))
+		draw_rect(_journal_prev_rect, Color(0.79, 0.72, 0.56))
+		draw_rect(_journal_prev_rect, PANEL_BORDER, false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(_journal_prev_rect.position.x, _journal_prev_rect.position.y + 14.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _journal_prev_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
+	_journal_index_rect = Rect2(Vector2(page_rect.position.x + 54.0, controls_top), Vector2(44.0, 18.0))
+	draw_rect(_journal_index_rect, Color(0.79, 0.72, 0.56) if _journal_page_index != 0 else Color(0.73, 0.68, 0.56))
+	draw_rect(_journal_index_rect, PANEL_BORDER, false, 1.0)
+	draw_string(ThemeDB.fallback_font, Vector2(_journal_index_rect.position.x, _journal_index_rect.position.y + 13.0), "INDEX", HORIZONTAL_ALIGNMENT_CENTER, _journal_index_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
+	if _journal_page_index < maxi(entries.size() - 1, 0):
+		_journal_next_rect = Rect2(Vector2(page_rect.end.x - 80.0, controls_top), Vector2(28.0, 18.0))
+		draw_rect(_journal_next_rect, Color(0.79, 0.72, 0.56))
+		draw_rect(_journal_next_rect, PANEL_BORDER, false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(_journal_next_rect.position.x, _journal_next_rect.position.y + 14.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _journal_next_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
 	_journal_close_rect = Rect2(Vector2(page_rect.end.x - 34.0, page_rect.position.y + 12.0), Vector2(20.0, 20.0))
 	draw_rect(_journal_close_rect, Color(0.42, 0.18, 0.16))
 	draw_rect(_journal_close_rect.grow(-1.0), Color(0.31, 0.14, 0.13))
 	_draw_outlined_text(_journal_close_rect.position + Vector2(0.0, 15.0), "X", HORIZONTAL_ALIGNMENT_CENTER, _journal_close_rect.size.x, FONT_SIZE_BANNER, TEXT, Color(0.12, 0.08, 0.06))
-	var entries := _get_journal_display_entries()
 	if entries.is_empty():
 		_draw_outlined_text(Vector2(page_rect.position.x + 32.0, page_rect.position.y + 42.0), "JOURNAL", HORIZONTAL_ALIGNMENT_LEFT, 180.0, FONT_SIZE_BANNER, STEEL_DARK, Color(0.95, 0.92, 0.84))
 		var empty_lines := _wrap_journal_text("No research notes yet. Place the operator and another card on the journal to start a research attempt.", page_rect.size.x - 64.0, FONT_SIZE_VALUE, 4)
@@ -3521,109 +3448,54 @@ func _draw_journal_overlay():
 	_journal_page_index = clampi(_journal_page_index, 0, entries.size() - 1)
 	var entry: Dictionary = entries[_journal_page_index]
 	var entry_locked := bool(entry.get("locked", false))
-	var left_page := Rect2(page_rect.position + Vector2(20.0, 26.0), Vector2(page_rect.size.x * 0.5 - 32.0, page_rect.size.y - 52.0))
-	var right_page := Rect2(Vector2(spine_x + 12.0, page_rect.position.y + 26.0), Vector2(page_rect.size.x * 0.5 - 32.0, page_rect.size.y - 52.0))
+	var left_page := Rect2(page_rect.position + Vector2(20.0, 48.0), Vector2(page_rect.size.x * 0.5 - 32.0, page_rect.size.y - 72.0))
+	var right_page := Rect2(Vector2(spine_x + 12.0, page_rect.position.y + 48.0), Vector2(page_rect.size.x * 0.5 - 32.0, page_rect.size.y - 72.0))
 	if str(entry.get("subject_kind", "")) == "index":
 		_draw_journal_index_page(page_rect, left_page, right_page, entry)
-		if _journal_page_index > 0:
-			_journal_prev_rect = Rect2(Vector2(page_rect.position.x + 16.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-			draw_rect(_journal_prev_rect, Color(0.79, 0.72, 0.56))
-			draw_rect(_journal_prev_rect, PANEL_BORDER, false, 1.0)
-			draw_string(ThemeDB.fallback_font, Vector2(_journal_prev_rect.position.x, _journal_prev_rect.position.y + 14.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _journal_prev_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-		if _journal_page_index < entries.size() - 1:
-			_journal_next_rect = Rect2(Vector2(page_rect.end.x - 56.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-			draw_rect(_journal_next_rect, Color(0.79, 0.72, 0.56))
-			draw_rect(_journal_next_rect, PANEL_BORDER, false, 1.0)
-			draw_string(ThemeDB.fallback_font, Vector2(_journal_next_rect.position.x, _journal_next_rect.position.y + 14.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _journal_next_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
 		draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [_journal_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
 		return
 	_draw_outlined_text(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
 	if bool(entry.get("unread", false)) and not entry_locked:
 		_draw_unread_badge(Rect2(Vector2(left_page.end.x - 24.0, left_page.position.y - 4.0), Vector2(18.0, 18.0)))
 	_draw_outlined_text(Vector2(right_page.position.x, right_page.position.y + 4.0), "LOCKED NOTES" if entry_locked else "RECIPES", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
-	var preview_rect := Rect2(left_page.position + Vector2(8.0, 28.0), Vector2(132.0, 164.0))
+	var preview_rect := Rect2(Vector2(left_page.position.x + left_page.size.x * 0.5 - 78.0, left_page.position.y + 28.0), Vector2(156.0, 188.0))
 	if entry_locked:
 		_draw_locked_journal_entry_preview(preview_rect, entry)
 	else:
 		_draw_journal_entry_preview(preview_rect, entry)
 	_draw_journal_entry_sections(left_page, preview_rect, entry)
 	_draw_journal_recipe_panel(page_rect, right_page, entry)
-	if _journal_page_index > 0:
-		_journal_prev_rect = Rect2(Vector2(page_rect.position.x + 16.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-		draw_rect(_journal_prev_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_journal_prev_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_journal_prev_rect.position.x, _journal_prev_rect.position.y + 14.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _journal_prev_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-	if _journal_page_index < entries.size() - 1:
-		_journal_next_rect = Rect2(Vector2(page_rect.end.x - 56.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-		draw_rect(_journal_next_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_journal_next_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_journal_next_rect.position.x, _journal_next_rect.position.y + 14.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _journal_next_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
 	draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [_journal_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
 
 func _draw_bot_log_overlay():
 	_bot_log_prev_rect = Rect2()
 	_bot_log_next_rect = Rect2()
 	_bot_log_close_rect = Rect2()
-	var overlay_rect := Rect2(Vector2.ZERO, size)
 	var page_rect := _get_bot_log_overlay_rect()
-	draw_rect(overlay_rect, Color(0.02, 0.02, 0.03, 0.42))
-	draw_rect(page_rect, TAPE)
-	draw_rect(page_rect.grow(-6.0), Color(0.90, 0.84, 0.71))
-	draw_rect(page_rect, PANEL_BORDER, false, 2.0)
-	_bot_log_close_rect = Rect2(Vector2(page_rect.end.x - 34.0, page_rect.position.y + 12.0), Vector2(20.0, 20.0))
-	draw_rect(_bot_log_close_rect, Color(0.42, 0.18, 0.16))
-	draw_rect(_bot_log_close_rect.grow(-1.0), Color(0.31, 0.14, 0.13))
-	_draw_outlined_text(_bot_log_close_rect.position + Vector2(0.0, 15.0), "X", HORIZONTAL_ALIGNMENT_CENTER, _bot_log_close_rect.size.x, FONT_SIZE_BANNER, TEXT, Color(0.12, 0.08, 0.06))
-	var bot_name := _bot_display_name(_bot_log_bot_index).to_upper()
-	_draw_outlined_text(Vector2(page_rect.position.x + 28.0, page_rect.position.y + 34.0), "%s LOG" % bot_name, HORIZONTAL_ALIGNMENT_LEFT, page_rect.size.x - 56.0, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
-	var entries := GameState.get_bot_activity_log(_bot_log_bot_index)
-	if entries.is_empty():
-		var empty_lines := _wrap_journal_text("No bot activity recorded yet. Load a tape, launch the drone, or run recovery to populate the log.", page_rect.size.x - 56.0, FONT_SIZE_VALUE, 5)
-		for line_index in range(empty_lines.size()):
-			draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x + 28.0, page_rect.position.y + 86.0 + float(line_index) * 18.0), empty_lines[line_index], HORIZONTAL_ALIGNMENT_LEFT, page_rect.size.x - 56.0, FONT_SIZE_VALUE, STEEL_DARK)
-		return
-	var page_count := maxi(int(ceili(float(entries.size()) / float(BOT_LOG_PAGE_SIZE))), 1)
-	_bot_log_page_index = clampi(_bot_log_page_index, 0, page_count - 1)
-	var start_index := _bot_log_page_index * BOT_LOG_PAGE_SIZE
-	var end_index := mini(start_index + BOT_LOG_PAGE_SIZE, entries.size())
-	var list_rect := Rect2(page_rect.position + Vector2(24.0, 58.0), Vector2(page_rect.size.x - 48.0, page_rect.size.y - 100.0))
-	draw_rect(list_rect, Color(0.86, 0.80, 0.66))
-	draw_rect(list_rect, PANEL_BORDER, false, 1.0)
-	var row_y := list_rect.position.y + 18.0
-	for entry_index in range(start_index, end_index):
-		var entry: Dictionary = entries[entry_index]
-		var position := Vector2.ZERO
-		if typeof(entry.get("position", {})) == TYPE_DICTIONARY:
-			var position_data: Dictionary = Dictionary(entry.get("position", {}))
-			position = Vector2(int(position_data.get("x", 0)), int(position_data.get("y", 0)))
-		var line := "#%03d [%d,%d] EN %d ACC %d %s" % [
-			maxi(int(entry.get("tick", 0)), 0),
-			int(position.x),
-			int(position.y),
-			int(entry.get("power_charge", 0)),
-			int(entry.get("acc", 0)),
-			str(entry.get("message", "")),
-		]
-		var wrapped_lines := _wrap_journal_text(line, list_rect.size.x - 16.0, FONT_SIZE_CARD_VALUE, 3)
-		draw_string(ThemeDB.fallback_font, Vector2(list_rect.position.x + 8.0, row_y), wrapped_lines[0], HORIZONTAL_ALIGNMENT_LEFT, list_rect.size.x - 16.0, FONT_SIZE_CARD_VALUE, STEEL_DARK)
-		for wrap_index in range(1, wrapped_lines.size()):
-			row_y += 14.0
-			draw_string(ThemeDB.fallback_font, Vector2(list_rect.position.x + 16.0, row_y), wrapped_lines[wrap_index], HORIZONTAL_ALIGNMENT_LEFT, list_rect.size.x - 24.0, FONT_SIZE_CARD_VALUE, TAPE_HOLE)
-		row_y += 12.0
-		if entry_index < end_index - 1:
-			draw_line(Vector2(list_rect.position.x + 8.0, row_y), Vector2(list_rect.end.x - 8.0, row_y), Color(0.67, 0.57, 0.35, 0.65), 1.0)
-			row_y += 16.0
-	if _bot_log_page_index > 0:
-		_bot_log_prev_rect = Rect2(Vector2(page_rect.position.x + 16.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-		draw_rect(_bot_log_prev_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_bot_log_prev_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_bot_log_prev_rect.position.x, _bot_log_prev_rect.position.y + 14.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _bot_log_prev_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-	if _bot_log_page_index < page_count - 1:
-		_bot_log_next_rect = Rect2(Vector2(page_rect.end.x - 56.0, page_rect.end.y - 34.0), Vector2(24.0, 18.0))
-		draw_rect(_bot_log_next_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_bot_log_next_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_bot_log_next_rect.position.x, _bot_log_next_rect.position.y + 14.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _bot_log_next_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-	draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [_bot_log_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
+	var draw_result: Dictionary = WorkshopOverlayRuntimeData.draw_bot_log_overlay(
+		self,
+		size,
+		page_rect,
+		_bot_display_name(_bot_log_bot_index),
+		GameState.get_bot_activity_log(_bot_log_bot_index),
+		_bot_log_page_index,
+		BOT_LOG_PAGE_SIZE,
+		TAPE,
+		PANEL_BORDER,
+		STEEL_DARK,
+		TEXT,
+		TAPE_HOLE,
+		FONT_SIZE_BANNER,
+		FONT_SIZE_VALUE,
+		FONT_SIZE_CARD_VALUE,
+		FONT_SIZE_CARD_META,
+		Callable(self, "_wrap_journal_text"),
+		Callable(self, "_draw_outlined_text")
+	)
+	_bot_log_page_index = int(draw_result.get("page_index", _bot_log_page_index))
+	_bot_log_prev_rect = Rect2(draw_result.get("prev_rect", Rect2()))
+	_bot_log_next_rect = Rect2(draw_result.get("next_rect", Rect2()))
+	_bot_log_close_rect = Rect2(draw_result.get("close_rect", Rect2()))
 
 func _is_card_locked_by_active_process(kind: String, identifier) -> bool:
 	if kind == "mechanism":
@@ -3722,65 +3594,38 @@ func _draw_storage_overlay():
 	_storage_prev_rect = Rect2()
 	_storage_next_rect = Rect2()
 	_storage_close_rect = Rect2()
-	var overlay_rect := Rect2(Vector2.ZERO, size)
 	var page_rect := _get_storage_overlay_rect()
-	draw_rect(overlay_rect, Color(0.02, 0.02, 0.03, 0.42))
-	draw_rect(page_rect, TAPE)
-	draw_rect(page_rect.grow(-6.0), Color(0.90, 0.84, 0.71))
-	draw_rect(page_rect, PANEL_BORDER, false, 2.0)
-	_storage_close_rect = Rect2(Vector2(page_rect.end.x - 34.0, page_rect.position.y + 12.0), Vector2(20.0, 20.0))
-	draw_rect(_storage_close_rect, Color(0.42, 0.18, 0.16))
-	draw_rect(_storage_close_rect.grow(-1.0), Color(0.31, 0.14, 0.13))
-	_draw_outlined_text(_storage_close_rect.position + Vector2(0.0, 15.0), "X", HORIZONTAL_ALIGNMENT_CENTER, _storage_close_rect.size.x, FONT_SIZE_BANNER, TEXT, Color(0.12, 0.08, 0.06))
 	var container_card := WorkshopStorageRuntimeData.get_structure_card_by_id(GameState.get_crafted_cards(), _storage_container_id)
-	if container_card.is_empty():
-		_storage_open = false
-		return
 	var stored_entries := GameState.get_crafted_storage_contents(_storage_container_id)
-	var overlay_model: Dictionary = WorkshopStorageRuntimeData.build_storage_overlay_model(
+	var draw_result: Dictionary = WorkshopOverlayRuntimeData.draw_storage_overlay(
+		self,
+		size,
+		page_rect,
 		container_card,
 		stored_entries,
-		page_rect,
 		_storage_page_index,
-		STORAGE_PAGE_SIZE
+		STORAGE_PAGE_SIZE,
+		TAPE,
+		PANEL_BORDER,
+		STEEL_DARK,
+		TAPE_SHADE,
+		TEXT,
+		FONT_SIZE_BANNER,
+		FONT_SIZE_VALUE,
+		FONT_SIZE_CARD_VALUE,
+		FONT_SIZE_CARD_META,
+		Callable(WorkshopStorageRuntimeData, "build_storage_overlay_model"),
+		Callable(self, "_wrap_journal_text"),
+		Callable(self, "_draw_outlined_text"),
+		func(preview_rect: Rect2, card: Dictionary) -> void:
+			WorkshopArtData.draw_structure_card(self, preview_rect, card)
 	)
-	_storage_page_index = int(overlay_model.get("page_index", 0))
-	var title := str(overlay_model.get("title", "STORAGE"))
-	_draw_outlined_text(Vector2(page_rect.position.x + 28.0, page_rect.position.y + 34.0), title, HORIZONTAL_ALIGNMENT_LEFT, page_rect.size.x - 56.0, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
-	var left_rect := Rect2(overlay_model.get("left_rect", Rect2()))
-	var right_rect := Rect2(overlay_model.get("right_rect", Rect2()))
-	var preview_rect := Rect2(overlay_model.get("preview_rect", Rect2()))
-	WorkshopArtData.draw_structure_card(self, preview_rect, container_card)
-	draw_string(ThemeDB.fallback_font, Vector2(left_rect.position.x, left_rect.position.y + 198.0), "STORED %d" % int(overlay_model.get("stored_count", 0)), HORIZONTAL_ALIGNMENT_LEFT, left_rect.size.x, FONT_SIZE_CARD_VALUE, STEEL_DARK)
-	var storage_lines := _wrap_journal_text("Archive storage for portable table cards. Hostile enemy cards cannot be stored here. Click any row to withdraw it back to the table.", left_rect.size.x, FONT_SIZE_CARD_VALUE, 7)
-	for line_index in range(storage_lines.size()):
-		draw_string(ThemeDB.fallback_font, Vector2(left_rect.position.x, left_rect.position.y + 226.0 + float(line_index) * 16.0), storage_lines[line_index], HORIZONTAL_ALIGNMENT_LEFT, left_rect.size.x, FONT_SIZE_CARD_VALUE, STEEL_DARK)
-	if stored_entries.is_empty():
-		var empty_lines := _wrap_journal_text("Drop portable cards onto this shelf to archive them. Hostile enemies stay out.", right_rect.size.x, FONT_SIZE_VALUE, 5)
-		for line_index in range(empty_lines.size()):
-			draw_string(ThemeDB.fallback_font, Vector2(right_rect.position.x, right_rect.position.y + 28.0 + float(line_index) * 18.0), empty_lines[line_index], HORIZONTAL_ALIGNMENT_LEFT, right_rect.size.x, FONT_SIZE_VALUE, STEEL_DARK)
-		return
-	var page_count := int(overlay_model.get("page_count", 1))
-	for row_variant in Array(overlay_model.get("rows", [])):
-		var row: Dictionary = Dictionary(row_variant)
-		var row_rect := Rect2(row.get("rect", Rect2()))
-		draw_rect(row_rect, Color(0.84, 0.78, 0.62))
-		draw_rect(row_rect, PANEL_BORDER, false, 1.0)
-		var label := str(row.get("label", "ITEM"))
-		draw_string(ThemeDB.fallback_font, Vector2(row_rect.position.x + 8.0, row_rect.position.y + 22.0), label, HORIZONTAL_ALIGNMENT_LEFT, row_rect.size.x - 90.0, FONT_SIZE_CARD_VALUE, STEEL_DARK)
-		draw_string(ThemeDB.fallback_font, Vector2(row_rect.end.x - 76.0, row_rect.position.y + 22.0), "WITHDRAW", HORIZONTAL_ALIGNMENT_LEFT, 70.0, FONT_SIZE_CARD_META + 1, TAPE_SHADE)
-		_storage_item_click_rects.append({"rect": row_rect, "entry_id": str(row.get("entry_id", ""))})
-	_storage_prev_rect = Rect2(overlay_model.get("prev_rect", Rect2()))
-	if not _storage_prev_rect.is_equal_approx(Rect2()):
-		draw_rect(_storage_prev_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_storage_prev_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_storage_prev_rect.position.x, _storage_prev_rect.position.y + 14.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _storage_prev_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-	_storage_next_rect = Rect2(overlay_model.get("next_rect", Rect2()))
-	if not _storage_next_rect.is_equal_approx(Rect2()):
-		draw_rect(_storage_next_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_storage_next_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_storage_next_rect.position.x, _storage_next_rect.position.y + 14.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _storage_next_rect.size.x, FONT_SIZE_BANNER, STEEL_DARK)
-	draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [_storage_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
+	_storage_open = bool(draw_result.get("storage_open", _storage_open))
+	_storage_page_index = int(draw_result.get("storage_page_index", _storage_page_index))
+	_storage_item_click_rects = Array(draw_result.get("item_click_rects", []))
+	_storage_prev_rect = Rect2(draw_result.get("prev_rect", Rect2()))
+	_storage_next_rect = Rect2(draw_result.get("next_rect", Rect2()))
+	_storage_close_rect = Rect2(draw_result.get("close_rect", Rect2()))
 
 func _draw_journal_index_page(page_rect: Rect2, left_page: Rect2, right_page: Rect2, entry: Dictionary) -> void:
 	_draw_outlined_text(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "INDEX")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
@@ -3807,15 +3652,11 @@ func _draw_journal_index_page(page_rect: Rect2, left_page: Rect2, right_page: Re
 	draw_string(ThemeDB.fallback_font, Vector2(left_page.position.x, left_page.end.y - 10.0), "DISCOVERED / TOTAL", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, FONT_SIZE_CARD_META + 2, TAPE_SHADE)
 
 func _draw_journal_entry_sections(left_page: Rect2, preview_rect: Rect2, entry: Dictionary) -> void:
-	var body_top := left_page.position.y + 34.0
-	var right_column := Rect2(Vector2(preview_rect.end.x + 16.0, body_top), Vector2(left_page.end.x - (preview_rect.end.x + 16.0), preview_rect.size.y))
-	var lower_rect := Rect2(Vector2(left_page.position.x, preview_rect.end.y + 12.0), Vector2(left_page.size.x, left_page.end.y - (preview_rect.end.y + 22.0)))
+	var lower_rect := Rect2(Vector2(left_page.position.x, preview_rect.end.y + 14.0), Vector2(left_page.size.x, left_page.end.y - (preview_rect.end.y + 24.0)))
 	var sections: Array = Array(entry.get("notes_sections", []))
 	if sections.is_empty():
 		sections = [{"title": "SUMMARY", "text": str(entry.get("description", ""))}]
-	var next_index := _draw_journal_section_list(right_column, sections, 0, 3)
-	if next_index < sections.size():
-		_draw_journal_section_list(lower_rect, sections, next_index, 4)
+	_draw_journal_section_list(lower_rect, sections, 0, 6)
 	draw_string(ThemeDB.fallback_font, Vector2(left_page.position.x, left_page.end.y - 10.0), "ATTEMPTS %d" % int(entry.get("attempts", 0)), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, FONT_SIZE_CARD_META + 2, TAPE_SHADE)
 
 func _draw_journal_section_list(rect: Rect2, sections: Array, start_index: int, max_sections: int) -> int:
@@ -3842,10 +3683,9 @@ func _draw_journal_recipe_panel(page_rect: Rect2, right_page: Rect2, entry: Dict
 	var related_subjects: Array = Array(entry.get("related_subjects", []))
 	var recipes_title_y := right_page.position.y + 4.0
 	_draw_outlined_text(Vector2(right_page.position.x, recipes_title_y), "RECIPES", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
-	var page_size := 2
-	var recipe_card_height := 72.0
-	var recipe_card_gap := 8.0
-	var recipes_panel_height := recipe_card_height * float(page_size) + recipe_card_gap
+	var page_size := 1
+	var recipe_card_height := 136.0
+	var recipes_panel_height := recipe_card_height
 	if recipes.is_empty():
 		var no_result_lines := _wrap_journal_text("No stable formula recorded yet. Further research may still fail, but can surface a usable blueprint.", right_page.size.x - 16.0, FONT_SIZE_CARD_VALUE, 6)
 		for line_index in range(no_result_lines.size()):
@@ -3856,13 +3696,12 @@ func _draw_journal_recipe_panel(page_rect: Rect2, right_page: Rect2, entry: Dict
 		var start_index := _journal_recipe_page_index * page_size
 		var end_index := mini(start_index + page_size, recipes.size())
 		for recipe_index in range(start_index, end_index):
-			var display_index := recipe_index - start_index
 			var recipe: Dictionary = recipes[recipe_index]
 			var recipe_state := str(recipe.get("state", "locked"))
 			var recipe_locked := recipe_state == "locked"
 			var recipe_partial := recipe_state == "partial"
 			var recipe_complete := recipe_state == "complete"
-			var recipe_rect := Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0 + float(display_index) * (recipe_card_height + recipe_card_gap)), Vector2(right_page.size.x - 10.0, recipe_card_height))
+			var recipe_rect := Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0), Vector2(right_page.size.x - 10.0, recipe_card_height))
 			var fill := Color(0.78, 0.73, 0.60)
 			if recipe_complete:
 				fill = Color(0.84, 0.78, 0.62)
@@ -3871,55 +3710,94 @@ func _draw_journal_recipe_panel(page_rect: Rect2, right_page: Rect2, entry: Dict
 			draw_rect(recipe_rect, fill)
 			draw_rect(recipe_rect, PANEL_BORDER, false, 1.0)
 			var result_name := str(recipe.get("result", "UNKNOWN"))
-			draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 6.0, recipe_rect.position.y + 14.0), result_name, HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 12.0, FONT_SIZE_CARD_META + 3, STEEL_DARK)
-			var formula_lines := _build_journal_recipe_formula_lines(recipe, recipe_rect.size.x - 12.0, 3)
-			for line_index in range(formula_lines.size()):
-				draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 6.0, recipe_rect.position.y + 28.0 + float(line_index) * 11.0), formula_lines[line_index], HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 12.0, FONT_SIZE_CARD_META + 2, STEEL_DARK)
-			var state_text := "RESEARCH REQUIRED"
+			var state_label := "LOCKED"
+			var state_color := Color(0.72, 0.68, 0.60)
 			if recipe_partial:
-				state_text = "PARTIAL FORMULA"
+				state_label = "PARTIAL"
+				state_color = Color(0.74, 0.58, 0.24)
 			elif recipe_complete:
-				state_text = "CLICK TO COPY BLUEPRINT"
-			draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 6.0, recipe_rect.end.y - 6.0), state_text, HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 12.0, FONT_SIZE_CARD_META + 1, TAPE_SHADE)
+				state_label = "COMPLETE"
+				state_color = Color(0.36, 0.54, 0.28)
+			var state_rect := Rect2(Vector2(recipe_rect.end.x - 72.0, recipe_rect.position.y + 6.0), Vector2(66.0, 16.0))
+			draw_rect(state_rect, state_color)
+			draw_rect(state_rect, PANEL_BORDER, false, 1.0)
+			draw_string(ThemeDB.fallback_font, Vector2(state_rect.position.x, state_rect.position.y + 12.0), state_label, HORIZONTAL_ALIGNMENT_CENTER, state_rect.size.x, FONT_SIZE_CARD_META + 1, TEXT)
+			draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 16.0), result_name, HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 88.0, FONT_SIZE_CARD_VALUE + 2, STEEL_DARK)
+			draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 32.0), "REQUIRES", HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 16.0, FONT_SIZE_CARD_META + 2, TAPE_SHADE)
+			var formula_rect := Rect2(Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 40.0), Vector2(recipe_rect.size.x - 16.0, 62.0))
+			draw_rect(formula_rect, Color(0.90, 0.84, 0.70))
+			draw_rect(formula_rect.grow(-1.0), Color(0.94, 0.89, 0.76))
+			draw_rect(formula_rect, PANEL_BORDER, false, 1.0)
+			var recipe_formula_parts: Array = Array(recipe.get("formula_parts", []))
+			if recipe_formula_parts.is_empty():
+				recipe_formula_parts = Array(recipe.get("parts", []))
+			WorkshopArtData.draw_formula_token_chips(self, formula_rect.grow(-6.0), recipe_formula_parts, {
+				"bunker": _location_bunker_texture,
+				"cache": _location_cache_texture,
+				"pond": _location_pond_texture,
+				"crater": _location_crater_texture,
+				"tower": _location_tower_texture,
+				"surveillance_zone": _location_surveillance_texture,
+				"facility": _location_facility_texture,
+				"field": _location_field_texture,
+				"dump": _location_dump_texture,
+				"nest": _location_nest_texture,
+				"ruin": _location_ruin_texture,
+			})
+			var action_rect := Rect2(Vector2(recipe_rect.position.x + 8.0, recipe_rect.end.y - 24.0), Vector2(recipe_rect.size.x - 16.0, 16.0))
+			var action_fill := Color(0.76, 0.71, 0.58)
+			var action_text := "RESEARCH REQUIRED"
+			if recipe_partial:
+				action_fill = Color(0.77, 0.70, 0.54)
+				action_text = "MORE SUBJECTS NEEDED"
+			elif recipe_complete:
+				action_fill = Color(0.72, 0.78, 0.58)
+				action_text = "COPY BLUEPRINT"
+			draw_rect(action_rect, action_fill)
+			draw_rect(action_rect, PANEL_BORDER, false, 1.0)
+			draw_string(ThemeDB.fallback_font, Vector2(action_rect.position.x, action_rect.position.y + 12.0), action_text, HORIZONTAL_ALIGNMENT_CENTER, action_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
 			if bool(recipe.get("unread", false)) and not recipe_locked:
-				_draw_unread_badge(Rect2(Vector2(recipe_rect.end.x - 18.0, recipe_rect.position.y + 4.0), Vector2(14.0, 14.0)))
+				_draw_unread_badge(Rect2(Vector2(recipe_rect.end.x - 18.0, recipe_rect.position.y + 24.0), Vector2(14.0, 14.0)))
 			if recipe_complete:
-				_journal_recipe_click_rects.append({"rect": recipe_rect, "recipe": recipe})
+				_journal_recipe_click_rects.append({"rect": action_rect, "recipe": recipe})
 		if page_count > 1:
 			if _journal_recipe_page_index > 0:
-				_journal_recipe_prev_rect = Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0 + recipes_panel_height + 4.0), Vector2(22.0, 16.0))
+				_journal_recipe_prev_rect = Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0 + recipes_panel_height + 6.0), Vector2(22.0, 16.0))
 				draw_rect(_journal_recipe_prev_rect, Color(0.79, 0.72, 0.56))
 				draw_rect(_journal_recipe_prev_rect, PANEL_BORDER, false, 1.0)
 				draw_string(ThemeDB.fallback_font, Vector2(_journal_recipe_prev_rect.position.x, _journal_recipe_prev_rect.position.y + 13.0), "<", HORIZONTAL_ALIGNMENT_CENTER, _journal_recipe_prev_rect.size.x, FONT_SIZE_CARD_META + 1, STEEL_DARK)
 			if _journal_recipe_page_index < page_count - 1:
-				_journal_recipe_next_rect = Rect2(Vector2(right_page.end.x - 32.0, right_page.position.y + 36.0 + recipes_panel_height + 4.0), Vector2(22.0, 16.0))
+				_journal_recipe_next_rect = Rect2(Vector2(right_page.end.x - 32.0, right_page.position.y + 36.0 + recipes_panel_height + 6.0), Vector2(22.0, 16.0))
 				draw_rect(_journal_recipe_next_rect, Color(0.79, 0.72, 0.56))
 				draw_rect(_journal_recipe_next_rect, PANEL_BORDER, false, 1.0)
 				draw_string(ThemeDB.fallback_font, Vector2(_journal_recipe_next_rect.position.x, _journal_recipe_next_rect.position.y + 13.0), ">", HORIZONTAL_ALIGNMENT_CENTER, _journal_recipe_next_rect.size.x, FONT_SIZE_CARD_META + 1, STEEL_DARK)
-			draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x + 28.0, right_page.position.y + 36.0 + recipes_panel_height + 17.0), "RECIPES %d / %d" % [_journal_recipe_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 60.0, FONT_SIZE_CARD_META + 1, TAPE_SHADE)
-	var related_panel := Rect2(Vector2(right_page.position.x, right_page.position.y + 236.0), Vector2(right_page.size.x - 10.0, right_page.size.y - 244.0))
+			draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x + 28.0, right_page.position.y + 36.0 + recipes_panel_height + 19.0), "RECIPE %d / %d" % [_journal_recipe_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 60.0, FONT_SIZE_CARD_META + 1, TAPE_SHADE)
+	var related_panel := Rect2(Vector2(right_page.position.x, right_page.position.y + 194.0), Vector2(right_page.size.x - 10.0, right_page.size.y - 202.0))
 	_draw_outlined_text(Vector2(related_panel.position.x, related_panel.position.y + 4.0), "RELATED", HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, FONT_SIZE_BANNER, STEEL_DARK, Color(0.96, 0.92, 0.84))
 	if related_subjects.is_empty():
 		draw_string(ThemeDB.fallback_font, Vector2(related_panel.position.x, related_panel.position.y + 28.0), "No cross-references yet.", HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, FONT_SIZE_CARD_VALUE, TAPE_SHADE)
 		return
-	var columns := 2
-	var cell_gap := 8.0
-	var cell_width := (related_panel.size.x - cell_gap) * 0.5
-	var cell_height := 34.0
-	var max_items := mini(related_subjects.size(), 6)
+	var row_height := 30.0
+	var row_gap := 6.0
+	var max_items := mini(related_subjects.size(), 5)
 	for related_index in range(max_items):
 		var related_entry: Dictionary = Dictionary(related_subjects[related_index])
-		var column := related_index % columns
-		var row := related_index / columns
-		var cell_rect := Rect2(Vector2(related_panel.position.x + float(column) * (cell_width + cell_gap), related_panel.position.y + 24.0 + float(row) * (cell_height + 6.0)), Vector2(cell_width, cell_height))
+		var cell_rect := Rect2(Vector2(related_panel.position.x, related_panel.position.y + 24.0 + float(related_index) * (row_height + row_gap)), Vector2(related_panel.size.x, row_height))
 		draw_rect(cell_rect, Color(0.78, 0.73, 0.60) if bool(related_entry.get("locked", false)) else Color(0.84, 0.78, 0.62))
 		draw_rect(cell_rect, PANEL_BORDER, false, 1.0)
+		var status_rect := Rect2(Vector2(cell_rect.position.x + 4.0, cell_rect.position.y + 5.0), Vector2(44.0, 18.0))
+		var status_locked := bool(related_entry.get("locked", false))
+		draw_rect(status_rect, Color(0.66, 0.58, 0.44) if status_locked else Color(0.74, 0.72, 0.56))
+		draw_rect(status_rect, PANEL_BORDER, false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(status_rect.position.x, status_rect.position.y + 13.0), "LOCK" if status_locked else "OPEN", HORIZONTAL_ALIGNMENT_CENTER, status_rect.size.x, FONT_SIZE_CARD_META + 1, STEEL_DARK)
 		var label := str(related_entry.get("title", "ENTRY"))
-		draw_string(ThemeDB.fallback_font, Vector2(cell_rect.position.x + 6.0, cell_rect.position.y + 20.0), label, HORIZONTAL_ALIGNMENT_LEFT, cell_rect.size.x - 12.0, FONT_SIZE_CARD_META + 2, STEEL_DARK)
-		draw_string(ThemeDB.fallback_font, Vector2(cell_rect.position.x + 6.0, cell_rect.end.y - 6.0), "LOCKED" if bool(related_entry.get("locked", false)) else "OPEN PAGE", HORIZONTAL_ALIGNMENT_LEFT, cell_rect.size.x - 12.0, FONT_SIZE_CARD_META, TAPE_SHADE)
-		if bool(related_entry.get("unread", false)) and not bool(related_entry.get("locked", false)):
+		draw_string(ThemeDB.fallback_font, Vector2(cell_rect.position.x + 56.0, cell_rect.position.y + 19.0), label, HORIZONTAL_ALIGNMENT_LEFT, cell_rect.size.x - 92.0, FONT_SIZE_CARD_META + 3, STEEL_DARK)
+		draw_string(ThemeDB.fallback_font, Vector2(cell_rect.end.x - 28.0, cell_rect.position.y + 19.0), ">" if not status_locked else "?", HORIZONTAL_ALIGNMENT_CENTER, 18.0, FONT_SIZE_BANNER, STEEL_DARK)
+		if bool(related_entry.get("unread", false)) and not status_locked:
 			_draw_unread_badge(Rect2(Vector2(cell_rect.end.x - 18.0, cell_rect.position.y + 4.0), Vector2(14.0, 14.0)))
 		_journal_related_click_rects.append({"rect": cell_rect, "subject_key": str(related_entry.get("subject_key", ""))})
+	if related_subjects.size() > max_items:
+		draw_string(ThemeDB.fallback_font, Vector2(related_panel.position.x, related_panel.end.y - 6.0), "%d MORE REFERENCES" % int(related_subjects.size() - max_items), HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, FONT_SIZE_CARD_META + 1, TAPE_SHADE)
 
 func _draw_journal_entry_preview(preview_rect: Rect2, entry: Dictionary):
 	var subject_kind := str(entry.get("subject_kind", ""))
@@ -4171,56 +4049,29 @@ func _get_tape_hand_data(rect: Rect2) -> Dictionary:
 
 func _get_table_drone_data(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)
-	var workspace := _get_table_workspace_rect(rect)
-	var slots: Array = []
-	for drone_index in range(GameState.bot_loadouts.size()):
-		var drone_type := GameState.get_bot_drone_type(drone_index)
-		var drone_rect := Rect2(Vector2(_table_drone_positions.get(drone_index, workspace.position)), CARD_SIZE)
-		var tape_badge_rect := Rect2(
-			Vector2(drone_rect.position.x + 14.0, drone_rect.end.y - 48.0),
-			Vector2(48.0, 16.0)
-		)
-		var available_in_workshop: bool = GameState.is_bot_available_in_workshop(drone_index)
-		var control_y := drone_rect.end.y + 10.0
-		slots.append({
-			"index": drone_index,
-			"drone_type": drone_type,
-			"rect": drone_rect,
-			"body_hotspot": drone_rect,
-			"tape_badge_rect": tape_badge_rect,
-			"equipment_slot_rects": _get_equipment_slot_rects_for_card(drone_rect),
-			"loaded_cartridge": GameState.get_bot_loaded_cartridge(drone_index),
-			"power_charge": int(GameState.bot_loadouts[drone_index].get("power_charge", 0)),
-			"power_card_count": int(GameState.bot_loadouts[drone_index].get("power_card_count", 0)),
-			"max_power_charge": int(GameState.bot_loadouts[drone_index].get("max_power_charge", GameState.BOT_POWER_CAPACITY)),
-			"outside_status": str(GameState.bot_loadouts[drone_index].get("outside_status", "cabinet")),
-			"equipment_slots": Array(GameState.bot_loadouts[drone_index].get("equipment_slots", [])).duplicate(true),
-			"equipment_totals": GameState.get_bot_equipment_totals(drone_index),
-			"available_in_workshop": available_in_workshop,
-			"play_hotspot": Rect2(Vector2(drone_rect.position.x + 24.0, control_y), Vector2(drone_rect.size.x - 48.0, 20.0)),
-		})
-	return slots
+	return WorkshopTableCardDataRuntimeData.build_table_drone_data(
+		GameState.bot_loadouts,
+		_table_drone_positions,
+		_get_table_workspace_rect(rect).position,
+		CARD_SIZE,
+		GameState.BOT_POWER_CAPACITY,
+		Callable(GameState, "get_bot_drone_type"),
+		Callable(GameState, "is_bot_available_in_workshop"),
+		Callable(self, "_get_equipment_slot_rects_for_card"),
+		Callable(GameState, "get_bot_loaded_cartridge"),
+		Callable(GameState, "get_bot_equipment_totals")
+	)
 
 func _get_table_dog_data(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)
-	var slots: Array = []
-	for dog_card_variant in GameState.get_dog_cards():
-		if typeof(dog_card_variant) != TYPE_DICTIONARY:
-			continue
-		var dog_card: Dictionary = Dictionary(dog_card_variant).duplicate(true)
-		var dog_id := str(dog_card.get("id", ""))
-		if dog_id.is_empty():
-			continue
-		var dog_rect := Rect2(Vector2(_table_dog_positions.get(dog_id, rect.position)), CARD_SIZE)
-		slots.append({
-			"dog_id": dog_id,
-			"rect": dog_rect,
-			"card_data": dog_card,
-			"equipment_slots": Array(dog_card.get("equipment_slots", [])).duplicate(true),
-			"equipment_slot_rects": _get_equipment_slot_rects_for_card(dog_rect),
-			"equipment_totals": GameState.get_dog_combat_totals(dog_id),
-		})
-	return slots
+	return WorkshopTableCardDataRuntimeData.build_table_dog_data(
+		GameState.get_dog_cards(),
+		_table_dog_positions,
+		rect.position,
+		CARD_SIZE,
+		Callable(self, "_get_equipment_slot_rects_for_card"),
+		Callable(GameState, "get_dog_combat_totals")
+	)
 
 func _get_enemy_fight_states(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)

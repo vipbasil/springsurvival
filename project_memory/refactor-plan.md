@@ -125,10 +125,20 @@ Implemented so far:
 - `scripts/ui/WorkshopStorageRuntime.gd`
 - `workshop_main.gd` now delegates storage target selection, withdrawn-card placement dispatch, and storage modal click handling to that helper
 - `workshop_main.gd` now also delegates storage container lookup and storage overlay paging/row layout assembly to that helper
+- `scripts/ui/WorkshopStateTableRuntime.gd`
+- `workshop_main.gd` now routes generated state-card placement through a shared helper, with material auto-stack as the single special-case callback
+- `scripts/data/StateTableCardRegistry.gd`
+- `GameState.gd` now delegates state-table kind normalization and layout-key construction to that registry
+- `workshop_main.gd` now uses that registry for state-table kind normalization, id-field lookup, and shared state-card removal
+- `scripts/ui/WorkshopDragDropRuntime.gd`
+- `workshop_main.gd` now delegates generic state-card storage-drop resolution and final workspace placement/merge handling to that helper
+- `workshop_main.gd` now also delegates the main special drop branches for equipment, material, structure, and blueprint handling to that helper
+- `workshop_main.gd` now also delegates enemy-to-cage and empty-cage-to-enemy capture-start resolution to that helper
+- `workshop_main.gd` now also delegates non-state-table drag handling (`cartridge`, `bot`, `blank`) to that helper
 
 Current size snapshot:
-- `scripts/workshop_main.gd`: `4444` lines
-- `scripts/core/GameState.gd`: `6126` lines
+- `scripts/workshop_main.gd`: `4219` lines
+- `scripts/core/GameState.gd`: `6121` lines
 
 ## Progress Notes
 
@@ -159,10 +169,43 @@ Current size snapshot:
   - started the dedicated combat helper with:
     - `scripts/ui/WorkshopCombatRuntime.gd`
   - extracted enemy fight leak/outcome assembly and hostile card-interaction resolution into that helper
+  - started a broader state-table refactor with:
+    - `scripts/ui/WorkshopStateTableRuntime.gd`
+  - unified generated state-card placement behind one helper instead of separate per-kind placement functions
+  - added a shared state-table kind registry:
+    - `scripts/data/StateTableCardRegistry.gd`
+  - rewired state-table layout-key construction and kind normalization through that registry
+  - replaced repeated state-card table removal/layout cleanup with one helper in `workshop_main.gd`
+  - added a drag/drop helper:
+    - `scripts/ui/WorkshopDragDropRuntime.gd`
+  - moved generic state-card storage-drop resolution and final workspace placement/merge handling out of `_complete_table_card_drag()`
+  - moved the major special branches for equipment, material, structure, and blueprint drops into `WorkshopDragDropRuntime.gd`
+  - moved enemy/cage capture-start resolution into `WorkshopDragDropRuntime.gd`
+  - moved non-state-table drag handling for cartridges, bots, and blank tapes into `WorkshopDragDropRuntime.gd`
+  - added a shared unit/drop targeting helper:
+    - `scripts/ui/WorkshopUnitInteractionsRuntime.gd`
+  - rewired `workshop_main.gd` to delegate shared unit equipment-hit tests, equipment extraction, location drop targeting, and drone drop targeting to that helper
+  - added a shared unit runtime helper:
+    - `scripts/ui/WorkshopUnitRuntime.gd`
+  - rewired `workshop_main.gd` to delegate shared unit card-center lookup, charge-machine drone targeting, bot recovery duration, and active bot-recovery candidate selection to that helper
+  - added a shared table card-data builder helper:
+    - `scripts/ui/WorkshopTableCardDataRuntime.gd`
+  - rewired `workshop_main.gd` to delegate drone and dog table card-data assembly to that helper
+  - added a shared overlay drawing helper:
+    - `scripts/ui/WorkshopOverlayRuntime.gd`
+  - rewired `workshop_main.gd` to delegate storage overlay drawing and bot-log overlay drawing to that helper
+  - expanded `scripts/ui/WorkshopEnemyProcesses.gd` with shared enemy process stepping and wander-result building
+  - rewired `workshop_main.gd` so enemy fight ticks, enemy card-interaction ticks, and enemy wander ticks use the shared cooldown-step helper instead of inline repeated cooldown math
+  - rewired enemy wander execution so candidate movement and landing-target lookup are built by `WorkshopEnemyProcesses.gd`, leaving only scene-side feedback/position effects in `workshop_main.gd`
   - next enemy-runtime substep is either:
     - moving enemy fight/card-interaction cooldown tick orchestration into the combat helper
     - or extracting enemy wander execution next
   - started the storage runtime split with:
     - `scripts/ui/WorkshopStorageRuntime.gd`
   - extracted storage overlay paging, row labels, and button rect layout into `WorkshopStorageRuntime.gd`
-  - next storage substep is extracting the storage overlay drawing block or switching to a dedicated combat helper for a bigger `workshop_main.gd` reduction
+  - next storage substep is extracting the storage overlay drawing block
+  - next state-table substep should be:
+    - `_complete_table_card_drag()` and the non-state-table drag functions are now mostly routers
+    - next drag/drop split should target shared unit interactions and route/location targeting helpers
+  - shared unit interactions and route/location targeting helpers are now extracted
+  - current best next target in `workshop_main.gd` is storage/journal drawing or visual card data builders, because shared unit runtime and enemy tick ownership are now materially cleaner

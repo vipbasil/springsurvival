@@ -166,10 +166,12 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"POWER UNIT": {"kind": "material", "value": "power_unit"},
 	"SPIDER DRONE": {"kind": "drone", "value": "spider"},
 	"BUTTERFLY DRONE": {"kind": "drone", "value": "butterfly"},
+	"MANTIS DRONE": {"kind": "drone", "value": "mantis"},
 }
 
 static var _spider_bot_art: Texture2D = null
 static var _butterfly_bot_art: Texture2D = null
+static var _mantis_bot_art: Texture2D = null
 static var _spring_icon_art: Texture2D = null
 static var _tape_device_art: Texture2D = null
 static var _bench_machine_art: Texture2D = null
@@ -202,6 +204,11 @@ static var _equipment_bow_art: Texture2D = null
 static var _equipment_plate_mail_art: Texture2D = null
 static var _equipment_hide_cloak_art: Texture2D = null
 static var _equipment_tool_kit_art: Texture2D = null
+static var _equipment_machete_art: Texture2D = null
+static var _equipment_scrap_vest_art: Texture2D = null
+static var _equipment_shock_baton_art: Texture2D = null
+static var _equipment_rifle_art: Texture2D = null
+static var _equipment_riot_gear_art: Texture2D = null
 static var _crafted_tank_art: Texture2D = null
 static var _crafted_tool_chest_art: Texture2D = null
 static var _crafted_brood_cage_art: Texture2D = null
@@ -209,6 +216,7 @@ static var _crafted_archive_shelf_art: Texture2D = null
 static var _attack_stat_icon_art: Texture2D = null
 static var _armor_stat_icon_art: Texture2D = null
 static var _hp_stat_icon_art: Texture2D = null
+static var _operator_id_art: Texture2D = null
 
 static func load_svg_texture(path: String) -> Texture2D:
 	if not FileAccess.file_exists(path):
@@ -351,6 +359,8 @@ static func _get_drone_card_title(slot: Dictionary) -> String:
 			return "SPIDER DRONE"
 		"butterfly":
 			return "BUTTERFLY"
+		"mantis":
+			return "MANTIS DRONE"
 		_:
 			return explicit_type.replace("_", " ").to_upper() if not explicit_type.is_empty() else "DRONE"
 
@@ -435,7 +445,7 @@ static func _draw_operator_stat_grid(canvas: Control, rect: Rect2, operator_stat
 	var right_x: float = rect.end.x - cell_width
 	var top_y: float = rect.position.y
 	var bottom_y: float = rect.end.y - cell_height
-	var totals: Dictionary = Dictionary(operator_state.get("equipment_totals", {}))
+	var totals: Dictionary = Dictionary(operator_state.get("combat_totals", operator_state.get("equipment_totals", {})))
 	_draw_unit_stat_cell(canvas, Rect2(Vector2(left_x, top_y), Vector2(cell_width, cell_height)), "energy", str(int(operator_state.get("energy", 0))), color)
 	_draw_unit_stat_cell(canvas, Rect2(Vector2(right_x, top_y), Vector2(cell_width, cell_height)), "hp", str(int(operator_state.get("hp", 0))), color)
 	_draw_unit_stat_cell(canvas, Rect2(Vector2(left_x, bottom_y), Vector2(cell_width, cell_height)), "attack", str(int(totals.get("attack", 0))), color)
@@ -478,6 +488,8 @@ static func _get_drone_token_label(drone_type: String) -> String:
 			return "SPIDER"
 		"butterfly":
 			return "WING"
+		"mantis":
+			return "MANTIS"
 		_:
 			return drone_type
 
@@ -664,6 +676,10 @@ static func _get_drone_texture(drone_type: String) -> Texture2D:
 			if _butterfly_bot_art == null:
 				_butterfly_bot_art = load_svg_texture("res://assets/cards/butterfly_from_image_vectorized.svg")
 			return _butterfly_bot_art
+		"mantis":
+			if _mantis_bot_art == null:
+				_mantis_bot_art = load_svg_texture("res://assets/cards/mantis_drone.svg")
+			return _mantis_bot_art
 		_:
 			return null
 
@@ -689,6 +705,26 @@ static func _get_equipment_texture(equipment_type: String) -> Texture2D:
 			if _equipment_tool_kit_art == null:
 				_equipment_tool_kit_art = load_svg_texture("res://assets/cards/tools.svg")
 			return _equipment_tool_kit_art
+		"machete":
+			if _equipment_machete_art == null:
+				_equipment_machete_art = load_svg_texture("res://assets/cards/machete.svg")
+			return _equipment_machete_art
+		"scrap_vest":
+			if _equipment_scrap_vest_art == null:
+				_equipment_scrap_vest_art = load_svg_texture("res://assets/cards/scrap_vest.svg")
+			return _equipment_scrap_vest_art
+		"shock_baton":
+			if _equipment_shock_baton_art == null:
+				_equipment_shock_baton_art = load_svg_texture("res://assets/cards/shock_baton.svg")
+			return _equipment_shock_baton_art
+		"rifle":
+			if _equipment_rifle_art == null:
+				_equipment_rifle_art = load_svg_texture("res://assets/cards/rifle.svg")
+			return _equipment_rifle_art
+		"riot_gear":
+			if _equipment_riot_gear_art == null:
+				_equipment_riot_gear_art = load_svg_texture("res://assets/cards/riot_gear.svg")
+			return _equipment_riot_gear_art
 		_:
 			return null
 
@@ -907,6 +943,48 @@ static func _draw_blueprint_formula(canvas: Control, rect: Rect2, formula_parts:
 			continue
 		_draw_blueprint_formula_cell(canvas, cell_rect, Dictionary(tokens[cell_index]))
 
+static func draw_formula_token_chips(canvas: Control, rect: Rect2, formula_parts: Array, location_textures: Dictionary = {}) -> void:
+	var tokens: Array = _parse_blueprint_formula_tokens(formula_parts)
+	if tokens.is_empty():
+		return
+	var gap: float = 6.0
+	var max_columns: int = mini(tokens.size(), 5)
+	var best_columns: int = 1
+	var best_rows: int = tokens.size()
+	var best_side: float = 0.0
+	for candidate_columns in range(1, max_columns + 1):
+		var candidate_rows: int = maxi(int(ceili(float(tokens.size()) / float(candidate_columns))), 1)
+		var candidate_width: float = floor((rect.size.x - gap * float(candidate_columns - 1)) / float(candidate_columns))
+		var candidate_height: float = floor((rect.size.y - gap * float(candidate_rows - 1)) / float(candidate_rows))
+		var candidate_side: float = floor(minf(candidate_width, candidate_height))
+		if candidate_side > best_side:
+			best_side = candidate_side
+			best_columns = candidate_columns
+			best_rows = candidate_rows
+		elif is_equal_approx(candidate_side, best_side) and candidate_columns > best_columns:
+			best_columns = candidate_columns
+			best_rows = candidate_rows
+	var columns: int = best_columns
+	var rows: int = best_rows
+	var cell_side: float = best_side
+	if cell_side < 20.0:
+		_draw_blueprint_formula(canvas, rect, formula_parts)
+		return
+	var row_width: float = cell_side * float(columns) + gap * float(columns - 1)
+	var total_height: float = cell_side * float(rows) + gap * float(rows - 1)
+	var origin := rect.position + (rect.size - Vector2(row_width, total_height)) * 0.5
+	for token_index in range(tokens.size()):
+		var column := token_index % columns
+		var row := token_index / columns
+		var row_item_count := mini(columns, tokens.size() - row * columns)
+		var current_row_width: float = cell_side * float(row_item_count) + gap * float(maxi(row_item_count - 1, 0))
+		var row_start_x := rect.position.x + (rect.size.x - current_row_width) * 0.5
+		var cell_rect := Rect2(
+			Vector2(row_start_x + float(column) * (cell_side + gap), origin.y + float(row) * (cell_side + gap)),
+			Vector2.ONE * cell_side
+		)
+		_draw_formula_token_chip(canvas, cell_rect, Dictionary(tokens[token_index]), location_textures)
+
 static func _parse_blueprint_formula_tokens(formula_parts: Array) -> Array:
 	var tokens: Array = []
 	for part_variant in formula_parts:
@@ -941,6 +1019,59 @@ static func _draw_blueprint_formula_cell(canvas: Control, cell_rect: Rect2, toke
 		Vector2(cell_rect.size.x - icon_inset * 2.0, cell_rect.size.y - qty_height - 6.0)
 	)
 	_draw_blueprint_token_icon(canvas, icon_rect, str(token.get("name", "")))
+
+static func _draw_formula_token_chip(canvas: Control, cell_rect: Rect2, token: Dictionary, location_textures: Dictionary) -> void:
+	canvas.draw_rect(cell_rect, Color(0.90, 0.84, 0.70))
+	canvas.draw_rect(cell_rect.grow(-1.0), Color(0.95, 0.90, 0.77))
+	canvas.draw_rect(cell_rect, PANEL_BORDER, false, 1.0)
+	var quantity := maxi(int(token.get("quantity", 1)), 1)
+	if quantity > 1:
+		var qty_rect := Rect2(Vector2(cell_rect.end.x - 19.0, cell_rect.position.y + 3.0), Vector2(16.0, 10.0))
+		canvas.draw_rect(qty_rect, Color(0.76, 0.70, 0.54))
+		canvas.draw_rect(qty_rect, PANEL_BORDER, false, 1.0)
+		_draw_text_token(canvas, qty_rect, str(quantity), FONT_SIZE_CARD_META, STEEL_DARK)
+	var icon_rect := Rect2(cell_rect.position + Vector2(4.0, 4.0), cell_rect.size - Vector2(8.0, 8.0))
+	_draw_formula_token_icon(canvas, icon_rect, str(token.get("name", "")), location_textures)
+
+static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: String, location_textures: Dictionary) -> void:
+	var spec := _get_blueprint_token_spec(token_name)
+	var kind := str(spec.get("kind", ""))
+	match kind:
+		"operator":
+			if _operator_id_art == null:
+				_operator_id_art = load_svg_texture("res://assets/cards/operator_id_photo.svg")
+			if not _draw_texture_fit(canvas, _operator_id_art, rect, 1.0):
+				_draw_text_token(canvas, rect, "OP", FONT_SIZE_CARD_META + 1, STEEL_DARK)
+			return
+		"machine":
+			if not _draw_texture_fit(canvas, _get_machine_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_machine_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+		"material":
+			if not _draw_texture_fit(canvas, _get_material_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_material_glyph(canvas, rect, str(spec.get("value", "")))
+			return
+		"tape":
+			if _tape_device_art == null:
+				_tape_device_art = load_svg_texture("res://assets/cards/device_pixelperfect_fixed.svg")
+			if not _draw_texture_fit(canvas, _tape_device_art, rect, 1.0):
+				_draw_text_token(canvas, rect, "TAPE" if bool(spec.get("value", false)) else "BLANK", FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+		"drone":
+			if not _draw_texture_fit(canvas, _get_drone_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_drone_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+		"enemy":
+			if not _draw_texture_fit(canvas, _get_enemy_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_enemy_glyph(canvas, rect, str(spec.get("value", "")))
+			return
+		"location":
+			var location_type := str(spec.get("value", ""))
+			var location_texture: Texture2D = location_textures.get(location_type, null)
+			if not _draw_texture_fit(canvas, location_texture, rect, 1.0):
+				_draw_text_token(canvas, rect, _get_location_blueprint_token_label(location_type), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+	_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
 
 static func _draw_blueprint_token_icon(canvas: Control, rect: Rect2, token_name: String) -> void:
 	var spec := _get_blueprint_token_spec(token_name)
@@ -1227,6 +1358,16 @@ static func _get_equipment_token_text(equipment_type: String) -> String:
 			return "HIDE"
 		"tool_kit":
 			return "TOOLS"
+		"machete":
+			return "MACH"
+		"scrap_vest":
+			return "VEST"
+		"shock_baton":
+			return "BATON"
+		"rifle":
+			return "RFL"
+		"riot_gear":
+			return "RIOT"
 		_:
 			return equipment_type.replace("_", " ").to_upper()
 
@@ -1263,6 +1404,16 @@ static func _get_equipment_stats(equipment_type: String) -> Dictionary:
 			return {"attack": 0, "armor": 0, "stealth": 3, "utility": 0}
 		"tool_kit":
 			return {"attack": 0, "armor": 0, "stealth": 0, "utility": 3}
+		"machete":
+			return {"attack": 2, "armor": 0, "stealth": 0, "utility": 0}
+		"scrap_vest":
+			return {"attack": 0, "armor": 2, "stealth": -1, "utility": 0}
+		"shock_baton":
+			return {"attack": 3, "armor": 0, "stealth": 0, "utility": 0}
+		"rifle":
+			return {"attack": 5, "armor": -1, "stealth": 0, "utility": 0}
+		"riot_gear":
+			return {"attack": 0, "armor": 4, "stealth": -2, "utility": 0}
 		_:
 			return {}
 

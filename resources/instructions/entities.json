@@ -52,6 +52,12 @@
       "label": "Butterfly Drone",
       "card_kind": "drone",
       "role": "scouting, light retrieval, aerial delivery"
+    },
+    {
+      "id": "mantis",
+      "label": "Mantis Drone",
+      "card_kind": "drone",
+      "role": "assault, interception, direct hostile engagement"
     }
   ],
   "tapes": [
@@ -115,6 +121,54 @@
       "role": "repair and build utility gear",
       "stats": {
         "utility": 3
+      }
+    },
+    {
+      "id": "machete",
+      "label": "Machete",
+      "card_kind": "equipment",
+      "role": "heavy field blade",
+      "stats": {
+        "attack": 2
+      }
+    },
+    {
+      "id": "scrap_vest",
+      "label": "Scrap Vest",
+      "card_kind": "equipment",
+      "role": "salvaged plate carrier",
+      "stats": {
+        "armor": 2,
+        "stealth": -1
+      }
+    },
+    {
+      "id": "shock_baton",
+      "label": "Shock Baton",
+      "card_kind": "equipment",
+      "role": "powered enforcement weapon",
+      "stats": {
+        "attack": 3
+      }
+    },
+    {
+      "id": "rifle",
+      "label": "Rifle",
+      "card_kind": "equipment",
+      "role": "high-tier military firearm",
+      "stats": {
+        "attack": 5,
+        "armor": -1
+      }
+    },
+    {
+      "id": "riot_gear",
+      "label": "Riot Gear",
+      "card_kind": "equipment",
+      "role": "heavy enforcement armor",
+      "stats": {
+        "armor": 4,
+        "stealth": -2
       }
     }
   ],

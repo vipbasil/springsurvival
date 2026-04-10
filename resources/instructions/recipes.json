@@ -27,6 +27,9 @@
     {"id": "facility_tank", "result": "TANK", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "HIDE x1"]},
     {"id": "facility_leak_detector", "result": "LEAK DETECTOR", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "POWER UNIT x1", "FIBER x1"]}
   ],
+  "drone_mantis": [
+    {"id": "mantis_drone_assault_frame", "result": "MANTIS DRONE", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "POWER UNIT x1", "FIBER x1"]}
+  ],
   "location_nest": [
     {"id": "nest_brood_cage", "result": "BROOD CAGE", "parts": ["BLUEPRINT", "OPERATOR", "NEST", "METAL x1", "HIDE x1"]}
   ],
@@ -47,6 +50,21 @@
   ],
   "equipment_tool_kit": [
     {"id": "tool_kit_field_bundle", "result": "TOOL KIT", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "HIDE x1", "FIBER x1"]}
+  ],
+  "equipment_machete": [
+    {"id": "machete_salvage_blade", "result": "MACHETE", "parts": ["BLUEPRINT", "OPERATOR", "METAL x2", "HIDE x1"]}
+  ],
+  "equipment_scrap_vest": [
+    {"id": "scrap_vest_rig", "result": "SCRAP VEST", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "FIBER x1"]}
+  ],
+  "equipment_shock_baton": [
+    {"id": "shock_baton_enforcer", "result": "SHOCK BATON", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x2", "POWER UNIT x1"]}
+  ],
+  "equipment_rifle": [
+    {"id": "rifle_watchtower_pattern", "result": "RIFLE", "parts": ["BLUEPRINT", "OPERATOR", "TOWER", "METAL x3", "POWER UNIT x1", "FIBER x1"]}
+  ],
+  "equipment_riot_gear": [
+    {"id": "riot_gear_enforcer_shell", "result": "RIOT GEAR", "parts": ["BLUEPRINT", "OPERATOR", "SURVEILLANCE ZONE", "METAL x3", "FIBER x1", "HIDE x1"]}
   ],
   "tape_blank": [
     {"id": "blank_fresh_tape", "result": "FRESH TAPE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "PAPER x2"]}

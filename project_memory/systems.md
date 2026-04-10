@@ -67,6 +67,35 @@
   - MIRA -> operator_mira
   - DREN -> operator_dren
   Ark deployment preview cards and the live operator card both use the selected profile portrait.
+- Planned operator affinity model:
+  - operator specialization should modify research, cage/taming, observability, and possibly battle performance
+  - it should not modify crafting directly
+  - current preferred operator classes are:
+    - `RANGER`
+    - `MECHANIC`
+    - `SCIENTIST`
+    - `MILITARY`
+  - current preferred unique expression:
+    - `RANGER` should yield better DOG cards from wolf taming, with notably higher energy capacity
+    - `SCIENTIST` research failures should be safe: failed attempts can still reveal nothing, but they should not trigger accident penalties on the operator
+    - `MILITARY` should have better baseline operator combat stats before equipment, especially attack and defense
+- Current live operator specialization implementation:
+  - `MIRA` is now the live `RANGER`
+    - better biology/animal research chance
+    - better wolf taming chance
+    - tamed dogs get stronger base stats and `ENERGY 10`
+    - lower `TRACE` / `NOISE` contribution to shelter leaks
+  - `LERA` is now the live `MECHANIC`
+    - better machine/drone/mechanism research chance
+    - lower `HEAT` / `TRACE` contribution to shelter leaks from active workshop systems
+  - `DREN` is now the live `MILITARY`
+    - better hostile capture chance
+    - better combat totals by default: `+1 attack`, `+1 armor` before equipment
+    - better hostile/equipment research chance
+  - `VEGA` is now the live `SCIENTIST`
+    - failed research attempts cause no accident penalties
+    - stronger medtech / chemistry-biased research chance
+    - currently uses a placeholder portrait asset in the Ark/operator card flow until dedicated art is created
 - If a shelter run ends with the operator dead, the game now returns to the Ark deployment flow instead of leaving the player in a dead workshop state. The same 3-operator selection overlay is reused as redeployment.
 - Journal knowledge is persistent between runs. Redeployment resets the shelter state, cards, and local resources, but keeps discovered journal entries and recipe knowledge as the roguelite meta-progression layer.
 - Storage now has a split behavior:
@@ -78,6 +107,10 @@
 - DOG is now a real unit card family on the table. Dogs have energy, HP, base attack, base armor, and the same 3 equipment slots used by other units. They can equip normal equipment cards, be fed with BONE or DRY RATIONS for energy, and be treated with MEDICINE for HP.
 - Dogs now participate in table combat through the same collision loop as operator and drones. If a DOG card overlaps an enemy card and has HP and energy remaining, it attacks during the enemy-fight tick, spends 1 energy for that fight, and takes mitigated HP damage back from the enemy based on its armor.
 - Enemy roster now includes `WARDEN`, a heavy machine enforcer with high attack, high HP, and real enemy armor. Enemy combat now supports enemy-side armor as a live stat instead of faking toughness through HP alone.
+- Planned stronger equipment/loot direction:
+  - late stronger gear should come primarily from machine/military salvage rather than animals
+  - `WARDEN` is the preferred source for high-end military loot such as rifle and riot gear
+  - avoid expanding the equipment pool through stronger bows, spears, or animal-derived armor tiers
 - Loose hostile enemy cards on the workshop table now have a slow wander process. If an enemy is idle (not in combat, not in cage capture, not being dragged), it keeps a long movement cooldown and then drifts to a nearby empty table position. The movement uses the same process-bar overlay system as other timed table actions.
 - Idle hostile enemies now have a second table process besides wandering: if they overlap a valid non-hostile table card, they start a timed interaction instead of wandering. Current interaction split:
   - operator / drones / dogs: fight
@@ -97,6 +130,7 @@
 - Tank cards now show a compact slot/state summary on-card so the loaded culture, feed, recipe, and running/idle state are readable at a glance.
 - Double-clicking a tank is now the stop/unload action. It aborts any active tank batch, clears the batch state immediately, and ejects all loaded tank cards back to the table in one action instead of withdrawing only one slot.
 - Journal preview rendering now uses the actual card art for equipment, structures, and mechanisms instead of generic placeholder blocks, so newer card assets show up in the journal once the subject kind is supported.
+- Journal overlay UX is being reworked in-place. The first live slice enlarges the overlay, adds a persistent top control row with direct `INDEX` access, and gives subject notes a single-column reading layout on the left page instead of splitting notes across cramped mini-columns.
 - Shelter leak profile is now live in the save/runtime layer:
   - `TRACE`: physical evidence of operator/drone activity and repeated route habits
   - `NOISE`: audible disturbance from combat, charging, and machine work
@@ -119,3 +153,19 @@
   - four analog dials in one panel
   - reveals current shelter leak state but does not generate it
   - current footer profile bands are `CALM / WATCHED / RISING / CRITICAL`
+- Reusable local workflow now exists:
+  - skill: `last-spring-add-card`
+  - purpose: add a Last Spring card end-to-end across canonical data, runtime, rendering, journal exposure, entry path into play, and verification
+- New live card batch:
+  - drone:
+    - `MANTIS DRONE`
+      - dedicated assault/interception frame
+      - craftable from its own blueprint
+      - drone crafting now supports returning a real new bot slot instead of only material/equipment/structure/mechanism outputs
+  - equipment:
+    - `MACHETE`
+    - `SCRAP VEST`
+    - `SHOCK BATON`
+    - `RIFLE`
+    - `RIOT GEAR`
+  - enemy loot runtime now supports `equipment` drops, so enemies like `INFANTRY DRONE`, `STALKER`, and `WARDEN` can drop real equipment cards directly into play
