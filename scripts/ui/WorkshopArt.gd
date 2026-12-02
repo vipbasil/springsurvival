@@ -853,6 +853,52 @@ static func draw_trash_card(canvas: Control, rect: Rect2, active: bool) -> void:
 		)
 		canvas.draw_rect(active_rect, Color(0.55, 0.22, 0.18))
 
+## EARTH: the Ark's drop zone. A pixel globe on a place card.
+static func draw_earth_card(canvas: Control, rect: Rect2, active: bool) -> void:
+	var shell := _draw_card_variant(canvas, rect, "location", active)
+	var face_rect: Rect2 = shell["face_rect"]
+	var art_rect: Rect2 = shell["art_rect"]
+	var info_rect: Rect2 = shell["info_rect"]
+	_draw_band_title(canvas, face_rect, "EARTH", Color(0.14, 0.16, 0.20))
+	canvas.draw_rect(art_rect, Color(0.06, 0.07, 0.10))
+	for star in [Vector2(0.12, 0.18), Vector2(0.86, 0.12), Vector2(0.78, 0.86), Vector2(0.18, 0.80), Vector2(0.92, 0.55)]:
+		canvas.draw_rect(Rect2(art_rect.position + art_rect.size * star, Vector2(2.0, 2.0)), Color(0.85, 0.84, 0.76))
+	var center := art_rect.get_center()
+	var radius := minf(art_rect.size.x, art_rect.size.y) * 0.5 - 6.0
+	var cell := 4.0
+	var steps := int(ceil(radius * 2.0 / cell))
+	for gy in range(steps):
+		for gx in range(steps):
+			var offset := Vector2(-radius + (float(gx) + 0.5) * cell, -radius + (float(gy) + 0.5) * cell)
+			if offset.length() > radius:
+				continue
+			var land := _earth_land_noise(gx, gy) > 0.56
+			var shade := offset.dot(Vector2(0.6, 0.5)) / radius
+			var color := Color(0.30, 0.47, 0.30) if land else Color(0.19, 0.36, 0.55)
+			if gy <= 1 or gy >= steps - 2:
+				color = Color(0.86, 0.88, 0.86)
+			color = color.darkened(clampf(shade, 0.0, 1.0) * 0.45)
+			canvas.draw_rect(Rect2(center + offset - Vector2(cell, cell) * 0.5, Vector2(cell, cell)), color)
+	canvas.draw_arc(center, radius + 1.0, 0.0, TAU, 48, Color(0.55, 0.70, 0.82, 0.8), 1.5)
+	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "DROP ZONE", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+
+static func _earth_land_noise(x: int, y: int) -> float:
+	# Smooth value noise from a few hashed lattice points: continents, not static.
+	var fx := float(x) / 3.0
+	var fy := float(y) / 3.0
+	var ix := int(floor(fx))
+	var iy := int(floor(fy))
+	var tx := fx - float(ix)
+	var ty := fy - float(iy)
+	var a := lerpf(_earth_hash(ix, iy), _earth_hash(ix + 1, iy), tx)
+	var b := lerpf(_earth_hash(ix, iy + 1), _earth_hash(ix + 1, iy + 1), tx)
+	return lerpf(a, b, ty)
+
+static func _earth_hash(x: int, y: int) -> float:
+	var h := (x * 374761393 + y * 668265263) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	return float(h % 1000) / 1000.0
+
 static func draw_tape_card(canvas: Control, rect: Rect2, programmed: bool, label: String, selected: bool) -> void:
 	var shell := _draw_card_variant(canvas, rect, "tape_programmed" if programmed else "tape_blank", selected)
 	var face_rect: Rect2 = shell["face_rect"]

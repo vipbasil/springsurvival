@@ -318,6 +318,8 @@ var run_meta: Dictionary = {}
 var fallen_operators: Array = []
 var _ark_archive_journal: Array = []
 var _ark_archive_loaded := false
+# Card positions on the Ark table, keyed "profile:<id>", "run:<id>", "earth", "trash".
+var ark_layout: Dictionary = {}
 
 const DRONE_TYPE_DEFS := {
 	"spider": {
@@ -590,9 +592,11 @@ func shred_run(run_id: String) -> bool:
 	var target := "%s/%s.shredded_%s.json" % [RUN_BACKUP_DIR, run_id, stamp]
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(target)) != OK:
 		return false
+	ark_layout.erase("run:%s" % run_id)
 	if run_id == active_run_id:
 		active_run_id = ""
 		load_programmed_cartridges()
+	_save_ark_archive()
 	return true
 
 ## Saves the current deployment and returns to "no run loaded" (the Ark).
@@ -601,6 +605,16 @@ func leave_run() -> void:
 		save_programmed_cartridges()
 	active_run_id = ""
 	load_programmed_cartridges()
+
+func get_ark_card_position(key: String) -> Variant:
+	var saved: Variant = ark_layout.get(key, null)
+	if typeof(saved) == TYPE_DICTIONARY:
+		return Vector2(float(saved.get("x", 0.0)), float(saved.get("y", 0.0)))
+	return null
+
+func set_ark_card_position(key: String, position: Vector2) -> void:
+	ark_layout[key] = {"x": position.x, "y": position.y}
+	_save_ark_archive()
 
 func _record_operator_death(cause: String) -> void:
 	if run_meta.has("ended_at"):
@@ -666,6 +680,7 @@ func _load_ark_archive() -> void:
 	_ark_archive_loaded = true
 	_ark_archive_journal = Array(Dictionary(parsed).get("journal_entries", []))
 	fallen_operators = Array(Dictionary(parsed).get("fallen_operators", []))
+	ark_layout = Dictionary(Dictionary(parsed).get("ark_layout", {}))
 
 func _apply_ark_archive_journal() -> void:
 	if _ark_archive_loaded:
@@ -677,7 +692,7 @@ func _save_ark_archive() -> void:
 	var file := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
 	if file == null:
 		return
-	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators}))
+	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout}))
 
 ## The single pre-Ark save becomes the first deployment card. The original
 ## file is kept as LEGACY_SAVE_PATH.migrated.bak.

@@ -1,251 +1,332 @@
 extends Control
 
-## ARK DEPLOYMENT: the scene the game starts in.
+## ARK DEPLOYMENT: the card table the game starts on.
 ##
-## Top row: the operators the Ark can drop. Clicking one starts a new
-## deployment (a new save) and goes to the workshop table.
-## Bottom row: every saved deployment as a stamped operator card.
-## DEPLOYED cards continue on click; R.I.P. cards are memorials (their story is
-## also kept as a page in the Journal). Drop a deployment card on the TRASH and
-## click the TRASH to shred it (the file is moved to user://runs/backup).
+## Cards: the operators the Ark can drop (one per profile, never used up), one
+## stamped card per saved deployment (DEPLOYED or R.I.P.), EARTH and TRASH.
+## Every card can be moved; positions are kept in the Ark archive.
+##
+## Stack an operator on EARTH: a DESCENT bar fills, then a fresh operator starts
+## a new deployment and a DEPLOYED card continues its own. R.I.P. cards cannot
+## go back. Stack a deployment card on TRASH: a SHRED bar fills, then the save
+## moves to user://runs/backup. Pulling the card away cancels either process.
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const OperatorProfileArtData := preload("res://scripts/ui/OperatorProfileArt.gd")
+const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const WORKSHOP_SCENE_PATH := "res://scenes/main/Main.tscn"
 
 const CARD_SIZE := Vector2(128.0, 156.0)
 const CARD_GAP := 22.0
-const RUNS_PER_PAGE := 6
-const SHRED_CONFIRM_MS := 3000
-const DRAG_THRESHOLD := 6.0
+const DRAG_THRESHOLD := 4.0
+# Share of a card that must cover EARTH or TRASH to count as stacked on it.
+const STACK_OVERLAP := 0.30
+const DESCENT_SECONDS := 1.6
+const SHRED_SECONDS := 1.6
 
 const WALL_DARK := Color(0.08, 0.09, 0.11)
 const WALL_MID := Color(0.11, 0.12, 0.15)
 const WALL_BAND := Color(0.14, 0.15, 0.18)
 const FLOOR := Color(0.20, 0.18, 0.16)
 const FLOOR_SEAM := Color(0.28, 0.24, 0.20)
-const PANEL_PAPER := Color(0.95, 0.91, 0.82)
 const PANEL_BORDER := Color(0.47, 0.40, 0.24)
-const INK_DARK := Color(0.10, 0.10, 0.11)
-const INK_MUTED := Color(0.45, 0.40, 0.30)
-const STAMP_RIP := OperatorProfileArtData.STAMP_RIP
+const TEXT := Color(0.90, 0.86, 0.76)
+const TEXT_MUTED := Color(0.62, 0.57, 0.46)
 
-var _runs: Array = []
-var _page := 0
-var _profile_rects: Array = []   # {rect, profile_id}
-var _run_rects: Array = []       # {rect, run}
-var _trash_rect := Rect2()
-var _prev_rect := Rect2()
-var _next_rect := Rect2()
-var _press_run: Dictionary = {}
+# Cards in draw order (last = on top). Each: {key, kind, rect, data}.
+# kind: profile, run, earth, trash.
+var _cards: Array = []
+var _drag_key := ""
+var _drag_offset := Vector2.ZERO
 var _press_point := Vector2.ZERO
-var _press_offset := Vector2.ZERO
+var _pressed_key := ""
 var _dragging := false
-var _mouse := Vector2.ZERO
-var _shred_run_id := ""
-var _shred_until_ms := 0
-var _message := ""
+# The running stack process: {key, target ("earth"/"trash"), elapsed, duration}.
+var _stack_process: Dictionary = {}
+var _message := "Stack an operator on EARTH to deploy. Drop a deployment on TRASH to shred it."
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_reload_runs()
+	resized.connect(_on_resized)
+	if size.x > CARD_SIZE.x * 4.0:
+		_build_cards()
 
-func _reload_runs() -> void:
-	_runs = GameState.get_saved_runs()
-	_page = clampi(_page, 0, maxi(_page_count() - 1, 0))
+func _get_workspace() -> Rect2:
+	return Rect2(Vector2(24.0, 24.0), Vector2(size.x - 48.0, size.y - 48.0)).grow(-12.0)
+
+func _on_resized() -> void:
+	if _cards.is_empty():
+		_build_cards()
+		return
+	for card in _cards:
+		card["rect"] = Rect2(_clamp_position(Rect2(card["rect"]).position), CARD_SIZE)
 	queue_redraw()
 
-func _page_count() -> int:
-	return int(ceili(float(_runs.size()) / float(RUNS_PER_PAGE)))
+# --- cards and layout -------------------------------------------------------
 
-func _process(_delta: float) -> void:
-	if _shred_until_ms > 0 and Time.get_ticks_msec() > _shred_until_ms:
-		_shred_until_ms = 0
-		_shred_run_id = ""
-		queue_redraw()
+func _build_cards() -> void:
+	_cards.clear()
+	var workspace := _get_workspace()
+	var profiles: Array = GameState.get_start_operator_profiles()
+	for index in range(profiles.size()):
+		var profile: Dictionary = Dictionary(profiles[index])
+		var default_position := workspace.position + Vector2(16.0 + float(index) * (CARD_SIZE.x + CARD_GAP), 20.0)
+		_add_card("profile:%s" % str(profile.get("id", "")), "profile", profile, default_position)
+	_add_card("earth", "earth", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0))
+	_add_card("trash", "trash", {}, Vector2(workspace.end.x - CARD_SIZE.x - 16.0, workspace.end.y - CARD_SIZE.y - 12.0))
+	var run_slot := 0
+	for run in GameState.get_saved_runs():
+		var run_key := "run:%s" % str(run.get("run_id", ""))
+		var default_position := Vector2.ZERO
+		if GameState.get_ark_card_position(run_key) == null:
+			default_position = _next_free_run_position(run_slot)
+			run_slot += 1
+		_add_card(run_key, "run", Dictionary(run), default_position)
+	queue_redraw()
+
+func _add_card(key: String, kind: String, data: Dictionary, default_position: Vector2) -> void:
+	var saved: Variant = GameState.get_ark_card_position(key)
+	var position: Vector2 = saved if saved != null else default_position
+	_cards.append({"key": key, "kind": kind, "rect": Rect2(_clamp_position(position), CARD_SIZE), "data": data})
+
+## Default spot for a deployment card: the bottom row, left to right, skipping
+## spots another card already covers.
+func _next_free_run_position(start_slot: int) -> Vector2:
+	var workspace := _get_workspace()
+	var row_y := workspace.end.y - CARD_SIZE.y - 12.0
+	var slot := start_slot
+	while true:
+		var candidate := Vector2(workspace.position.x + 16.0 + float(slot) * (CARD_SIZE.x + CARD_GAP), row_y)
+		if candidate.x + CARD_SIZE.x > workspace.end.x - CARD_SIZE.x - 40.0:
+			return Vector2(workspace.position.x + 16.0 + float(start_slot % 6) * 30.0, row_y - 40.0)
+		var free := true
+		for card in _cards:
+			if Rect2(card["rect"]).intersects(Rect2(candidate, CARD_SIZE)):
+				free = false
+				break
+		if free:
+			return candidate
+		slot += 1
+	return Vector2.ZERO
+
+func _clamp_position(position: Vector2) -> Vector2:
+	var workspace := _get_workspace()
+	return Vector2(
+		clampf(position.x, workspace.position.x, maxf(workspace.end.x - CARD_SIZE.x, workspace.position.x)),
+		clampf(position.y, workspace.position.y, maxf(workspace.end.y - CARD_SIZE.y, workspace.position.y))
+	)
+
+func _find_card(key: String) -> Dictionary:
+	for card in _cards:
+		if str(card["key"]) == key:
+			return card
+	return {}
+
+func _card_at(point: Vector2) -> Dictionary:
+	for index in range(_cards.size() - 1, -1, -1):
+		if Rect2(_cards[index]["rect"]).has_point(point):
+			return _cards[index]
+	return {}
+
+func _raise(card: Dictionary) -> void:
+	_cards.erase(card)
+	_cards.append(card)
+
+func _move_card(card: Dictionary, position: Vector2) -> void:
+	card["rect"] = Rect2(_clamp_position(position), CARD_SIZE)
+	GameState.set_ark_card_position(str(card["key"]), Rect2(card["rect"]).position)
+
+func _is_stacked_on(card: Dictionary, target_key: String) -> bool:
+	var target := _find_card(target_key)
+	if target.is_empty() or card.is_empty():
+		return false
+	var overlap := Rect2(card["rect"]).intersection(Rect2(target["rect"])).get_area()
+	return overlap >= CARD_SIZE.x * CARD_SIZE.y * STACK_OVERLAP
 
 # --- input ------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		_mouse = event.position
-		if not _press_run.is_empty() and not _dragging and _mouse.distance_to(_press_point) > DRAG_THRESHOLD:
+		if not _pressed_key.is_empty() and not _dragging and event.position.distance_to(_press_point) > DRAG_THRESHOLD:
 			_dragging = true
+			_drag_key = _pressed_key
+			_raise(_find_card(_drag_key))
+			if str(_stack_process.get("key", "")) == _drag_key:
+				_cancel_stack_process()
 		if _dragging:
+			var card := _find_card(_drag_key)
+			if not card.is_empty():
+				card["rect"] = Rect2(_clamp_position(event.position - _drag_offset), CARD_SIZE)
 			queue_redraw()
 		return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		return
-	_mouse = event.position
 	if event.pressed:
-		_on_press(_mouse)
-	else:
-		_on_release(_mouse)
-
-func _on_press(point: Vector2) -> void:
-	if _trash_rect.has_point(point) and _is_shred_armed():
-		_confirm_shred()
-		return
-	if _prev_rect.has_point(point) and _page > 0:
-		_page -= 1
-		queue_redraw()
-		return
-	if _next_rect.has_point(point) and _page < _page_count() - 1:
-		_page += 1
-		queue_redraw()
-		return
-	for info in _run_rects:
-		if Rect2(info["rect"]).has_point(point):
-			_press_run = Dictionary(info["run"])
-			_press_point = point
-			_press_offset = point - Rect2(info["rect"]).position
-			_dragging = false
+		var card := _card_at(event.position)
+		if card.is_empty():
 			return
-	for info in _profile_rects:
-		if Rect2(info["rect"]).has_point(point):
-			_deploy(str(info["profile_id"]))
-			return
-
-func _on_release(point: Vector2) -> void:
-	if _press_run.is_empty():
+		_pressed_key = str(card["key"])
+		_press_point = event.position
+		_drag_offset = event.position - Rect2(card["rect"]).position
 		return
-	var run := _press_run
 	var was_dragging := _dragging
-	_press_run = {}
+	var key := _drag_key
+	_pressed_key = ""
+	_drag_key = ""
 	_dragging = false
 	if was_dragging:
-		if _trash_rect.intersects(Rect2(point - _press_offset, CARD_SIZE)):
-			_shred_run_id = str(run.get("run_id", ""))
-			_shred_until_ms = Time.get_ticks_msec() + SHRED_CONFIRM_MS
-			_message = "Click the TRASH to shred %s's deployment." % str(run.get("name", "this"))
-		queue_redraw()
-		return
-	if str(run.get("status", "")) == "deployed":
-		if GameState.continue_run(str(run.get("run_id", ""))):
-			get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
-		return
-	_message = "%s rests here. Their page is kept in the Journal." % str(run.get("name", "This operator"))
+		_on_card_dropped(_find_card(key))
 	queue_redraw()
 
-func _deploy(profile_id: String) -> void:
-	if GameState.deploy_new_run(profile_id).is_empty():
-		_message = "Deployment failed."
+func _on_card_dropped(card: Dictionary) -> void:
+	if card.is_empty():
+		return
+	var kind := str(card["kind"])
+	var key := str(card["key"])
+	if kind != "earth" and kind != "trash":
+		for target_key in ["earth", "trash"]:
+			if _is_stacked_on(card, target_key):
+				_on_stacked(card, target_key)
+				return
+	_move_card(card, Rect2(card["rect"]).position)
+	if kind == "earth" or kind == "trash":
+		# EARTH or TRASH dropped onto a card counts as that card stacked on it.
+		for other in _cards.duplicate():
+			if other != card and str(other["kind"]) in ["profile", "run"] and _is_stacked_on(other, key):
+				_on_stacked(other, key)
+				return
+
+func _on_stacked(card: Dictionary, target_key: String) -> void:
+	var target := _find_card(target_key)
+	var kind := str(card["kind"])
+	var data: Dictionary = card["data"]
+	if target_key == "earth" and kind == "run" and str(data.get("status", "")) == "rip":
+		_message = "%s rests in the Ark. Their page is kept in the Journal." % str(data.get("name", "This operator"))
+		_bounce_off(card, target)
+		return
+	if target_key == "trash" and kind == "profile":
+		_message = "The Ark keeps its operators. Only deployments can be shredded."
+		_bounce_off(card, target)
+		return
+	# Tidy stack: the card sits one stack offset below the target. A target at
+	# the table's bottom edge moves up so the stack fits.
+	var stacked_end := Rect2(target["rect"]).end.y + WorkshopStackRuntimeData.STACK_OFFSET.y
+	var overflow := stacked_end - _get_workspace().end.y
+	if overflow > 0.0:
+		_move_card(target, Rect2(target["rect"]).position - Vector2(0.0, overflow))
+	_raise(card)
+	_move_card(card, Rect2(target["rect"]).position + WorkshopStackRuntimeData.STACK_OFFSET)
+	_stack_process = {
+		"key": str(card["key"]),
+		"target": target_key,
+		"elapsed": 0.0,
+		"duration": DESCENT_SECONDS if target_key == "earth" else SHRED_SECONDS,
+	}
+	if target_key == "earth":
+		_message = "Descent: %s." % _card_name(card)
+	else:
+		_message = "Shredding %s's deployment. Pull the card away to stop." % _card_name(card)
+
+func _bounce_off(card: Dictionary, target: Dictionary) -> void:
+	var target_rect := Rect2(target["rect"])
+	var aside := target_rect.position + Vector2(-CARD_SIZE.x - CARD_GAP, 0.0)
+	if aside.x < _get_workspace().position.x:
+		aside = target_rect.position + Vector2(CARD_SIZE.x + CARD_GAP, 0.0)
+	_move_card(card, aside)
+
+func _cancel_stack_process() -> void:
+	_stack_process = {}
+	_message = "Stopped."
+
+func _card_name(card: Dictionary) -> String:
+	return str(Dictionary(card["data"]).get("name", "the operator"))
+
+# --- processes --------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if _stack_process.is_empty():
+		return
+	var card := _find_card(str(_stack_process["key"]))
+	if card.is_empty() or not _is_stacked_on(card, str(_stack_process["target"])):
+		_cancel_stack_process()
 		queue_redraw()
+		return
+	_stack_process["elapsed"] = float(_stack_process["elapsed"]) + delta
+	queue_redraw()
+	if float(_stack_process["elapsed"]) < float(_stack_process["duration"]):
+		return
+	var target := str(_stack_process["target"])
+	_stack_process = {}
+	if target == "earth":
+		_deploy(card)
+	else:
+		_shred(card)
+
+func _deploy(card: Dictionary) -> void:
+	var data: Dictionary = card["data"]
+	var ok := false
+	if str(card["kind"]) == "profile":
+		# The operator card stays in the Ark, back beside EARTH.
+		_bounce_off(card, _find_card("earth"))
+		ok = not GameState.deploy_new_run(str(data.get("id", ""))).is_empty()
+	else:
+		ok = GameState.continue_run(str(data.get("run_id", "")))
+	if not ok:
+		_message = "Deployment failed."
 		return
 	get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
 
-func _is_shred_armed() -> bool:
-	return not _shred_run_id.is_empty() and Time.get_ticks_msec() <= _shred_until_ms
-
-func _confirm_shred() -> void:
-	var run_id := _shred_run_id
-	_shred_run_id = ""
-	_shred_until_ms = 0
-	_message = "Deployment shredded." if GameState.shred_run(run_id) else "Could not shred that deployment."
-	_reload_runs()
+func _shred(card: Dictionary) -> void:
+	var data: Dictionary = card["data"]
+	if GameState.shred_run(str(data.get("run_id", ""))):
+		_cards.erase(card)
+		_message = "%s's deployment shredded." % str(data.get("name", "The"))
+	else:
+		_message = "Could not shred that deployment."
 
 # --- drawing ----------------------------------------------------------------
 
 func _draw() -> void:
 	WorkshopArtData.draw_room_shell(self, size, WALL_DARK, WALL_MID, WALL_BAND, FLOOR, FLOOR_SEAM)
-	var panel := Rect2(Vector2(40.0, 30.0), Vector2(size.x - 80.0, size.y - 60.0))
-	draw_rect(panel, PANEL_BORDER)
-	draw_rect(panel.grow(-4.0), PANEL_PAPER)
-	draw_rect(panel, PANEL_BORDER, false, 3.0)
-	var left := panel.position.x + 24.0
+	var bay := Rect2(Vector2(24.0, 24.0), Vector2(size.x - 48.0, size.y - 48.0))
+	var workspace := _get_workspace()
+	draw_rect(bay, Color(0.10, 0.09, 0.08))
+	draw_rect(workspace, Color(0.17, 0.14, 0.11))
+	draw_rect(workspace.grow(-4.0), Color(0.20, 0.17, 0.13))
+	draw_rect(workspace, PANEL_BORDER, false, 2.0)
 	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(left, panel.position.y + 34.0), "ARK DEPLOYMENT", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, INK_DARK)
-	draw_string(font, Vector2(left, panel.position.y + 56.0), "Choose an operator to drop to the surface, or continue a deployment below.", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, INK_DARK)
-	_draw_profiles(Vector2(left, panel.position.y + 76.0))
-	_draw_runs(Vector2(left, panel.position.y + 352.0), panel)
-	if not _message.is_empty():
-		draw_string(font, Vector2(left, panel.end.y - 14.0), _message, HORIZONTAL_ALIGNMENT_LEFT, panel.size.x - 220.0, 11, INK_MUTED)
-	if _dragging and not _press_run.is_empty():
-		_draw_run_card(Rect2(_mouse - _press_offset, CARD_SIZE), _press_run)
+	draw_string(font, Vector2(bay.position.x, 17.0), "ARK", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT)
+	draw_string(font, Vector2(bay.position.x + 40.0, 17.0), _message, HORIZONTAL_ALIGNMENT_LEFT, bay.size.x - 40.0, 11, TEXT_MUTED)
+	for card in _cards:
+		_draw_card(card)
+	if not _stack_process.is_empty():
+		var target := _find_card(str(_stack_process["target"]))
+		if not target.is_empty():
+			_draw_process_bar(Rect2(target["rect"]), float(_stack_process["elapsed"]) / float(_stack_process["duration"]))
 
-func _draw_profiles(origin: Vector2) -> void:
-	_profile_rects.clear()
-	var font := ThemeDB.fallback_font
-	draw_string(font, origin + Vector2(0.0, 12.0), "DEPLOY", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK_MUTED)
-	var profiles: Array = GameState.get_start_operator_profiles()
-	for index in range(profiles.size()):
-		var profile: Dictionary = Dictionary(profiles[index])
-		var card_rect := Rect2(origin + Vector2(float(index) * (CARD_SIZE.x + CARD_GAP + 40.0), 22.0), CARD_SIZE)
-		var preview := OperatorProfileArtData.build_preview_state(profile, GameState.OPERATOR_MAX_ENERGY, GameState.OPERATOR_MAX_HP)
-		WorkshopArtData.draw_operator_card(self, card_rect, preview, str(profile.get("name", "OPERATOR")), str(profile.get("focus", "")), OperatorProfileArtData.get_photo(str(profile.get("id", ""))))
-		var text_width := CARD_SIZE.x + 36.0
-		var text_x := card_rect.position.x - 18.0
-		var lines := _wrap(str(profile.get("focus", "")), text_width, 10, 1) + _wrap(OperatorProfileArtData.build_starter_text(profile), text_width, 9, 3)
-		for line_index in range(lines.size()):
-			var size_px := 10 if line_index == 0 else 9
-			var color := INK_DARK if line_index == 0 else INK_MUTED
-			draw_string(font, Vector2(text_x, card_rect.end.y + 16.0 + float(line_index) * 13.0), lines[line_index], HORIZONTAL_ALIGNMENT_CENTER, text_width, size_px, color)
-		_profile_rects.append({"rect": card_rect, "profile_id": str(profile.get("id", ""))})
+func _draw_card(card: Dictionary) -> void:
+	var rect := Rect2(card["rect"])
+	var data: Dictionary = card["data"]
+	match str(card["kind"]):
+		"profile":
+			var preview := OperatorProfileArtData.build_preview_state(data, GameState.OPERATOR_MAX_ENERGY, GameState.OPERATOR_MAX_HP)
+			WorkshopArtData.draw_operator_card(self, rect, preview, str(data.get("name", "OPERATOR")), str(data.get("focus", "")), OperatorProfileArtData.get_photo(str(data.get("id", ""))))
+		"run":
+			var state: Dictionary = Dictionary(data.get("operator_state", {})).duplicate(true)
+			state["equipment_totals"] = state.get("equipment_totals", {"attack": 0, "armor": 0, "stealth": 0, "utility": 0})
+			WorkshopArtData.draw_operator_card(self, rect, state, str(data.get("name", "OPERATOR")), str(data.get("focus", "")), OperatorProfileArtData.get_photo(str(data.get("profile_id", ""))))
+			OperatorProfileArtData.draw_stamp(self, rect, data, str(data.get("status", "")) == "rip")
+		"earth":
+			WorkshopArtData.draw_earth_card(self, rect, str(_stack_process.get("target", "")) == "earth")
+		"trash":
+			WorkshopArtData.draw_trash_card(self, rect, false)
 
-func _draw_runs(origin: Vector2, panel: Rect2) -> void:
-	_run_rects.clear()
-	var font := ThemeDB.fallback_font
-	var heading := "DEPLOYMENTS" if not _runs.is_empty() else "DEPLOYMENTS  ·  none yet"
-	draw_string(font, origin + Vector2(0.0, 12.0), heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK_MUTED)
-	var start := _page * RUNS_PER_PAGE
-	for slot in range(RUNS_PER_PAGE):
-		var run_index := start + slot
-		if run_index >= _runs.size():
-			break
-		var run: Dictionary = Dictionary(_runs[run_index])
-		var card_rect := Rect2(origin + Vector2(float(slot) * (CARD_SIZE.x + CARD_GAP), 22.0), CARD_SIZE)
-		if _dragging and str(_press_run.get("run_id", "")) == str(run.get("run_id", "")):
-			draw_rect(card_rect, Color(0.0, 0.0, 0.0, 0.08))
-			draw_rect(card_rect, INK_MUTED, false, 1.0)
-		else:
-			_draw_run_card(card_rect, run)
-		var played := "last %s" % _short_date(str(run.get("last_played", "")))
-		draw_string(font, Vector2(card_rect.position.x, card_rect.end.y + 14.0), played, HORIZONTAL_ALIGNMENT_CENTER, CARD_SIZE.x, 9, INK_MUTED)
-		_run_rects.append({"rect": card_rect, "run": run})
-	if _page_count() > 1:
-		var pager_y := origin.y + 22.0 + CARD_SIZE.y + 30.0
-		_prev_rect = Rect2(Vector2(origin.x, pager_y), Vector2(28.0, 18.0))
-		_next_rect = Rect2(Vector2(origin.x + 120.0, pager_y), Vector2(28.0, 18.0))
-		draw_string(font, _prev_rect.position + Vector2(4.0, 13.0), "<", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK_DARK if _page > 0 else INK_MUTED)
-		draw_string(font, Vector2(origin.x + 30.0, pager_y + 13.0), "%d / %d" % [_page + 1, _page_count()], HORIZONTAL_ALIGNMENT_CENTER, 88.0, 11, INK_MUTED)
-		draw_string(font, _next_rect.position + Vector2(8.0, 13.0), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK_DARK if _page < _page_count() - 1 else INK_MUTED)
-	else:
-		_prev_rect = Rect2()
-		_next_rect = Rect2()
-	_trash_rect = Rect2(Vector2(panel.end.x - CARD_SIZE.x - 24.0, origin.y + 22.0), CARD_SIZE)
-	var trash_hot := _is_shred_armed() or (_dragging and _trash_rect.intersects(Rect2(_mouse - _press_offset, CARD_SIZE)))
-	WorkshopArtData.draw_trash_card(self, _trash_rect, false)
-	if trash_hot:
-		draw_rect(_trash_rect.grow(4.0), STAMP_RIP, false, 3.0)
-	var trash_hint := "CLICK TO SHRED" if _is_shred_armed() else "drop a card to shred"
-	draw_string(font, Vector2(_trash_rect.position.x, _trash_rect.end.y + 14.0), trash_hint, HORIZONTAL_ALIGNMENT_CENTER, CARD_SIZE.x, 9, STAMP_RIP if _is_shred_armed() else INK_MUTED)
-
-func _draw_run_card(card_rect: Rect2, run: Dictionary) -> void:
-	var state: Dictionary = Dictionary(run.get("operator_state", {})).duplicate(true)
-	state["equipment_totals"] = state.get("equipment_totals", {"attack": 0, "armor": 0, "stealth": 0, "utility": 0})
-	WorkshopArtData.draw_operator_card(self, card_rect, state, str(run.get("name", "OPERATOR")), str(run.get("focus", "")), OperatorProfileArtData.get_photo(str(run.get("profile_id", ""))))
-	OperatorProfileArtData.draw_stamp(self, card_rect, run, str(run.get("status", "")) == "rip")
-
-# --- text helpers -----------------------------------------------------------
-
-static func _short_date(iso: String) -> String:
-	return OperatorProfileArtData.short_date(iso)
-
-func _wrap(text: String, width: float, font_size: int, max_lines: int) -> Array:
-	var font := ThemeDB.fallback_font
-	var lines: Array = []
-	var current := ""
-	for word in text.split(" ", false):
-		var candidate := word if current.is_empty() else current + " " + word
-		if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
-			current = candidate
-			continue
-		if not current.is_empty():
-			lines.append(current)
-		current = word
-		if lines.size() >= max_lines:
-			break
-	if not current.is_empty() and lines.size() < max_lines:
-		lines.append(current)
-	return lines
+func _draw_process_bar(card_rect: Rect2, progress: float) -> void:
+	var bar_rect := Rect2(Vector2(card_rect.position.x + 10.0, card_rect.position.y - 12.0), Vector2(card_rect.size.x - 20.0, 8.0))
+	var fill_rect := Rect2(bar_rect.position + Vector2(1.0, 1.0), Vector2((bar_rect.size.x - 2.0) * clampf(progress, 0.0, 1.0), bar_rect.size.y - 2.0))
+	draw_rect(bar_rect, Color(0.06, 0.06, 0.07))
+	draw_rect(bar_rect.grow(-1.0), Color(0.16, 0.16, 0.17))
+	draw_rect(bar_rect, PANEL_BORDER, false, 1.0)
+	if fill_rect.size.x > 0.0:
+		draw_rect(fill_rect, Color(0.94, 0.94, 0.88))
