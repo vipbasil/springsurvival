@@ -853,13 +853,35 @@ static func draw_trash_card(canvas: Control, rect: Rect2, active: bool) -> void:
 		)
 		canvas.draw_rect(active_rect, Color(0.55, 0.22, 0.18))
 
-## EARTH: the Ark's drop zone. A pixel globe on a place card.
+const ARK_CARD_ART_PATHS := {
+	"earth": "res://assets/cards/ark_earth.svg",
+	"ark": "res://assets/cards/ark_station.svg",
+	"exit": "res://assets/cards/ark_exit.svg",
+}
+static var _ark_card_art := {}
+
+## Draws the generated art for EARTH / ARK / EXIT if its file exists.
+## Returns false when it does not, so the card falls back to its drawn art.
+static func _draw_ark_card_art(canvas: Control, key: String, art_rect: Rect2) -> bool:
+	if not _ark_card_art.has(key):
+		var path := str(ARK_CARD_ART_PATHS.get(key, ""))
+		_ark_card_art[key] = load_svg_texture(path) if ResourceLoader.exists(path) or FileAccess.file_exists(path) else null
+	var texture: Texture2D = _ark_card_art[key]
+	if texture == null:
+		return false
+	canvas.draw_rect(art_rect, PAPER_PANEL)
+	return _draw_texture_fit(canvas, texture, _fit_rect(art_rect, 4.0))
+
+## EARTH: the Ark's drop zone, the watched planet.
 static func draw_earth_card(canvas: Control, rect: Rect2, active: bool) -> void:
 	var shell := _draw_card_variant(canvas, rect, "location", active)
 	var face_rect: Rect2 = shell["face_rect"]
 	var art_rect: Rect2 = shell["art_rect"]
 	var info_rect: Rect2 = shell["info_rect"]
 	_draw_band_title(canvas, face_rect, "EARTH", Color(0.14, 0.16, 0.20))
+	if _draw_ark_card_art(canvas, "earth", art_rect):
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "DROP ZONE", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+		return
 	canvas.draw_rect(art_rect, Color(0.06, 0.07, 0.10))
 	for star in [Vector2(0.12, 0.18), Vector2(0.86, 0.12), Vector2(0.78, 0.86), Vector2(0.18, 0.80), Vector2(0.92, 0.55)]:
 		canvas.draw_rect(Rect2(art_rect.position + art_rect.size * star, Vector2(2.0, 2.0)), Color(0.85, 0.84, 0.76))
@@ -882,13 +904,17 @@ static func draw_earth_card(canvas: Control, rect: Rect2, active: bool) -> void:
 	canvas.draw_arc(center, radius + 1.0, 0.0, TAU, 48, Color(0.55, 0.70, 0.82, 0.8), 1.5)
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "DROP ZONE", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
 
-## SATELLITE: the uplink back to the Ark. Stack the operator on it to go up.
+## ARK (the satellite card): the orbital refuge itself, on the workshop table.
+## Stack the operator on it to report to the Ark and return to the Ark table.
 static func draw_satellite_card(canvas: Control, rect: Rect2, active: bool) -> void:
 	var shell := _draw_card_variant(canvas, rect, "location", active)
 	var face_rect: Rect2 = shell["face_rect"]
 	var art_rect: Rect2 = shell["art_rect"]
 	var info_rect: Rect2 = shell["info_rect"]
-	_draw_band_title(canvas, face_rect, "SATELLITE", Color(0.14, 0.16, 0.20))
+	_draw_band_title(canvas, face_rect, "ARK", Color(0.14, 0.16, 0.20))
+	if _draw_ark_card_art(canvas, "ark", art_rect):
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "REPORT IN", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+		return
 	canvas.draw_rect(art_rect, Color(0.06, 0.07, 0.10))
 	for star in [Vector2(0.10, 0.20), Vector2(0.84, 0.14), Vector2(0.72, 0.84), Vector2(0.22, 0.76), Vector2(0.90, 0.60), Vector2(0.46, 0.10)]:
 		canvas.draw_rect(Rect2(art_rect.position + art_rect.size * star, Vector2(2.0, 2.0)), Color(0.85, 0.84, 0.76))
@@ -914,35 +940,23 @@ static func draw_satellite_card(canvas: Control, rect: Rect2, active: bool) -> v
 	if active:
 		for ring in range(1, 3):
 			canvas.draw_arc(c + Vector2(0.0, -u * 2.0), u * (1.5 + float(ring) * 1.4), PI * 1.15, PI * 1.85, 10, Color(0.94, 0.86, 0.50, 0.9), 1.0)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "UPLINK: ARK", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "REPORT IN", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
 
-## CRYO POD: the Ark's sleep. Stack an operator on it to save and close the game.
-static func draw_cryo_card(canvas: Control, rect: Rect2, active: bool) -> void:
-	var shell := _draw_card_variant(canvas, rect, "location", active)
+## EXIT: a door. Stack an operator on it to save and close the game.
+static func draw_exit_card(canvas: Control, rect: Rect2, active: bool) -> void:
+	var shell := _draw_card_variant(canvas, rect, "machine", active)
 	var face_rect: Rect2 = shell["face_rect"]
 	var art_rect: Rect2 = shell["art_rect"]
-	var info_rect: Rect2 = shell["info_rect"]
-	_draw_band_title(canvas, face_rect, "CRYO POD", Color(0.14, 0.16, 0.20))
-	canvas.draw_rect(art_rect, Color(0.12, 0.15, 0.19))
-	# The pod: a capsule standing in its frame, frosted glass, a sleeper's outline.
-	var pod := Rect2(art_rect.get_center() - Vector2(18.0, 36.0), Vector2(36.0, 72.0))
-	var frame := Color(0.62, 0.66, 0.70)
-	var frame_dark := Color(0.32, 0.36, 0.40)
-	canvas.draw_rect(pod.grow(4.0), frame_dark)
-	canvas.draw_rect(pod.grow(2.0), frame)
-	var glass := Color(0.62, 0.82, 0.90) if active else Color(0.46, 0.66, 0.76)
-	canvas.draw_rect(pod, glass)
-	for frost in [Vector2(0.2, 0.15), Vector2(0.7, 0.3), Vector2(0.3, 0.7), Vector2(0.8, 0.85), Vector2(0.5, 0.5)]:
-		canvas.draw_rect(Rect2(pod.position + pod.size * frost, Vector2(3.0, 3.0)), Color(0.88, 0.96, 1.0, 0.8))
-	var sleeper := Color(0.30, 0.44, 0.54)
-	canvas.draw_circle(pod.position + Vector2(pod.size.x * 0.5, 14.0), 6.0, sleeper)
-	canvas.draw_rect(Rect2(pod.position + Vector2(pod.size.x * 0.5 - 7.0, 22.0), Vector2(14.0, 38.0)), sleeper)
-	canvas.draw_line(Vector2(pod.position.x + 4.0, pod.position.y + 4.0), Vector2(pod.position.x + 4.0, pod.end.y - 4.0), Color(1.0, 1.0, 1.0, 0.5), 2.0)
-	# Status lamps on the frame.
-	for lamp in range(3):
-		var lamp_color := Color(0.42, 0.80, 0.52) if active or lamp == 0 else Color(0.22, 0.28, 0.24)
-		canvas.draw_rect(Rect2(Vector2(pod.end.x + 8.0, pod.position.y + 6.0 + float(lamp) * 9.0), Vector2(5.0, 5.0)), lamp_color)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "SLEEP & SAVE", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+	_draw_band_title(canvas, face_rect, "EXIT", TEXT)
+	if _draw_ark_card_art(canvas, "exit", art_rect):
+		return
+	canvas.draw_rect(art_rect, PAPER_PANEL)
+	var frame := Rect2(art_rect.get_center() - Vector2(22.0, 36.0), Vector2(44.0, 72.0))
+	canvas.draw_rect(frame, Color(0.12, 0.16, 0.27))
+	canvas.draw_rect(frame.grow(-5.0), Color(0.95, 0.91, 0.85))
+	var leaf_width := 18.0 if active else 34.0
+	canvas.draw_rect(Rect2(frame.position + Vector2(5.0, 5.0), Vector2(leaf_width, frame.size.y - 10.0)), Color(0.12, 0.16, 0.27))
+	canvas.draw_rect(Rect2(frame.position + Vector2(5.0 + leaf_width - 7.0, frame.size.y * 0.5), Vector2(4.0, 4.0)), Color(0.85, 0.51, 0.17))
 
 static func _earth_land_noise(x: int, y: int) -> float:
 	# Smooth value noise from a few hashed lattice points: continents, not static.

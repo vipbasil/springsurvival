@@ -9,9 +9,9 @@ extends Control
 ## Stack an operator on EARTH: a DESCENT bar fills, then a fresh operator starts
 ## a new deployment and a DEPLOYED card continues its own. R.I.P. cards cannot
 ## go back. Stack a deployment card on TRASH: a SHRED bar fills, then the save
-## moves to user://runs/backup. Stack any operator on the CRYO POD: a SLEEP bar
+## moves to user://runs/backup. Stack any operator on the EXIT door: a bar
 ## fills, then the game saves and closes (in a browser, which cannot close its
-## own tab, it shows a cryosleep screen instead). Pulling the card away cancels
+## own tab, it shows a "saved" screen instead). Pulling the card away cancels
 ## any of these processes.
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
@@ -26,9 +26,9 @@ const DRAG_THRESHOLD := 4.0
 const STACK_OVERLAP := 0.30
 const DESCENT_SECONDS := 1.6
 const SHRED_SECONDS := 1.6
-const SLEEP_SECONDS := 1.6
+const EXIT_SECONDS := 1.6
 # Cards that act on an operator card stacked on them.
-const TARGET_KINDS := ["earth", "trash", "cryo"]
+const TARGET_KINDS := ["earth", "trash", "exit"]
 
 const WALL_DARK := Color(0.08, 0.09, 0.11)
 const WALL_MID := Color(0.11, 0.12, 0.15)
@@ -40,7 +40,7 @@ const TEXT := Color(0.90, 0.86, 0.76)
 const TEXT_MUTED := Color(0.62, 0.57, 0.46)
 
 # Cards in draw order (last = on top). Each: {key, kind, rect, data}.
-# kind: profile, run, earth, trash, cryo.
+# kind: profile, run, earth, trash, exit.
 var _cards: Array = []
 var _drag_key := ""
 var _drag_offset := Vector2.ZERO
@@ -49,9 +49,9 @@ var _pressed_key := ""
 var _dragging := false
 # The running stack process: {key, target ("earth"/"trash"), elapsed, duration}.
 var _stack_process: Dictionary = {}
-var _message := "Stack an operator on EARTH to deploy, on the CRYO POD to sleep. Drop a deployment on TRASH to shred it."
-# Web only: the crew is in cryosleep; a click wakes the Ark.
-var _sleeping := false
+var _message := "Stack an operator on EARTH to deploy, on the EXIT to leave. Drop a deployment on TRASH to shred it."
+# Web only: the game is saved and "closed"; a click returns to the Ark.
+var _exited := false
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -83,7 +83,7 @@ func _build_cards() -> void:
 		_add_card("profile:%s" % str(profile.get("id", "")), "profile", profile, default_position)
 	_add_card("earth", "earth", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0))
 	_add_card("trash", "trash", {}, Vector2(workspace.end.x - CARD_SIZE.x - 16.0, workspace.end.y - CARD_SIZE.y - 12.0))
-	_add_card("cryo", "cryo", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0 + CARD_SIZE.y + 50.0))
+	_add_card("exit", "exit", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0 + CARD_SIZE.y + 50.0))
 	var run_slot := 0
 	for run in GameState.get_saved_runs():
 		var run_key := "run:%s" % str(run.get("run_id", ""))
@@ -156,10 +156,10 @@ func _is_stacked_on(card: Dictionary, target_key: String) -> bool:
 # --- input ------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	if _sleeping:
+	if _exited:
 		if event is InputEventMouseButton and event.pressed:
-			_sleeping = false
-			_message = "The crew is awake."
+			_exited = false
+			_message = "Back on the Ark."
 			queue_redraw()
 		return
 	if event is InputEventMouseMotion:
@@ -206,7 +206,7 @@ func _on_card_dropped(card: Dictionary) -> void:
 				return
 	_move_card(card, Rect2(card["rect"]).position)
 	if kind in TARGET_KINDS:
-		# EARTH, TRASH or the CRYO POD dropped onto a card counts as that card stacked on it.
+		# EARTH, TRASH or the EXIT dropped onto a card counts as that card stacked on it.
 		for other in _cards.duplicate():
 			if other != card and str(other["kind"]) in ["profile", "run"] and _is_stacked_on(other, key):
 				_on_stacked(other, key)
@@ -236,15 +236,15 @@ func _on_stacked(card: Dictionary, target_key: String) -> void:
 		"key": str(card["key"]),
 		"target": target_key,
 		"elapsed": 0.0,
-		"duration": {"earth": DESCENT_SECONDS, "trash": SHRED_SECONDS, "cryo": SLEEP_SECONDS}[target_key],
+		"duration": {"earth": DESCENT_SECONDS, "trash": SHRED_SECONDS, "exit": EXIT_SECONDS}[target_key],
 	}
 	match target_key:
 		"earth":
 			_message = "Descent: %s." % _card_name(card)
 		"trash":
 			_message = "Shredding %s's deployment. Pull the card away to stop." % _card_name(card)
-		"cryo":
-			_message = "Cryosleep: the Ark saves and powers down. Pull the card away to stop."
+		"exit":
+			_message = "Saving and leaving. Pull the card away to stop."
 
 func _bounce_off(card: Dictionary, target: Dictionary) -> void:
 	var target_rect := Rect2(target["rect"])
@@ -281,8 +281,8 @@ func _process(delta: float) -> void:
 			_deploy(card)
 		"trash":
 			_shred(card)
-		"cryo":
-			_sleep(card)
+		"exit":
+			_exit_game(card)
 
 func _deploy(card: Dictionary) -> void:
 	var data: Dictionary = card["data"]
@@ -299,13 +299,13 @@ func _deploy(card: Dictionary) -> void:
 	get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
 
 ## Saves and closes the game. A browser cannot close its own tab, so the web
-## build shows the cryosleep screen instead.
-func _sleep(card: Dictionary) -> void:
-	# The operator card steps out of the pod, so it is not in it next launch.
-	_bounce_off(card, _find_card("cryo"))
+## build shows the "saved" screen instead.
+func _exit_game(card: Dictionary) -> void:
+	# The operator card steps back from the door, so it is not on it next launch.
+	_bounce_off(card, _find_card("exit"))
 	GameState.save_ark_archive()
 	if OS.has_feature("web"):
-		_sleeping = true
+		_exited = true
 		_message = ""
 		queue_redraw()
 		return
@@ -338,15 +338,15 @@ func _draw() -> void:
 		var target := _find_card(str(_stack_process["target"]))
 		if not target.is_empty():
 			_draw_process_bar(Rect2(target["rect"]), float(_stack_process["elapsed"]) / float(_stack_process["duration"]))
-	if _sleeping:
-		_draw_sleep_screen()
+	if _exited:
+		_draw_exited_screen()
 
-func _draw_sleep_screen() -> void:
+func _draw_exited_screen() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.94))
 	var font := ThemeDB.fallback_font
 	var center_y := size.y * 0.5
-	draw_string(font, Vector2(0.0, center_y - 10.0), "CREW IN CRYOSLEEP", HORIZONTAL_ALIGNMENT_CENTER, size.x, 26, Color(0.62, 0.82, 0.90))
-	draw_string(font, Vector2(0.0, center_y + 20.0), "The Ark is saved. You can close this tab, or click to wake the crew.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, TEXT_MUTED)
+	draw_string(font, Vector2(0.0, center_y - 10.0), "GAME SAVED", HORIZONTAL_ALIGNMENT_CENTER, size.x, 26, Color(0.62, 0.82, 0.90))
+	draw_string(font, Vector2(0.0, center_y + 20.0), "You can close this tab, or click to return to the Ark.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, TEXT_MUTED)
 
 func _draw_card(card: Dictionary) -> void:
 	var rect := Rect2(card["rect"])
@@ -364,8 +364,8 @@ func _draw_card(card: Dictionary) -> void:
 			WorkshopArtData.draw_earth_card(self, rect, str(_stack_process.get("target", "")) == "earth")
 		"trash":
 			WorkshopArtData.draw_trash_card(self, rect, false)
-		"cryo":
-			WorkshopArtData.draw_cryo_card(self, rect, str(_stack_process.get("target", "")) == "cryo")
+		"exit":
+			WorkshopArtData.draw_exit_card(self, rect, str(_stack_process.get("target", "")) == "exit")
 
 func _draw_process_bar(card_rect: Rect2, progress: float) -> void:
 	var bar_rect := Rect2(Vector2(card_rect.position.x + 10.0, card_rect.position.y - 12.0), Vector2(card_rect.size.x - 20.0, 8.0))
