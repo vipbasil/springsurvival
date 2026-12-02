@@ -5,6 +5,8 @@ extends Control
 ## walks it from the shelter in a loop, over a faint line of the whole path.
 ## Nothing here changes the world.
 
+const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
+
 const STEP_SECONDS := 0.3
 const END_PAUSE_SECONDS := 1.2
 
@@ -108,22 +110,24 @@ func _draw_shelter(origin: Vector2, cell: float) -> void:
 	draw_rect(Rect2(center - half, half * 2.0).grow(-2.0), TAPE_SHADE)
 	draw_line(center + Vector2(0.0, -half.y - 4.0), center + Vector2(0.0, half.y + 4.0), PANEL_BORDER, 1.5)
 
+## Each discovered place, drawn with its location card's icon.
 func _draw_sites(origin: Vector2, cell: float) -> void:
 	for object_entry in GameState.get_discovered_outside_objects():
-		var center := _cell_center(origin, cell, Vector2(Dictionary(object_entry).get("position", Vector2.ZERO)))
-		var r := cell * 0.16
-		match str(Dictionary(object_entry).get("type", "")):
-			"hazard", "crater", "anomaly_zone":
-				draw_circle(center, r, TAPE_SHADE)
-				draw_line(center + Vector2(-r, -r), center + Vector2(r, r), TAPE_HOLE, 1.5)
-				draw_line(center + Vector2(-r, r), center + Vector2(r, -r), TAPE_HOLE, 1.5)
-			"surveillance", "surveillance_zone", "nest":
-				var triangle := PackedVector2Array([center + Vector2(0.0, -r * 1.2), center + Vector2(r, r), center + Vector2(-r, r)])
-				draw_colored_polygon(triangle, TAPE_SHADE)
-				draw_polyline(PackedVector2Array([triangle[0], triangle[1], triangle[2], triangle[0]]), TAPE_HOLE, 1.2)
-			_:
-				draw_circle(center, r, TAPE_SHADE)
-				draw_circle(center, r * 0.45, TAPE_HOLE)
+		var entry: Dictionary = object_entry
+		var center := _cell_center(origin, cell, Vector2(entry.get("position", Vector2.ZERO)))
+		var texture := WorkshopArtData.get_location_texture(str(entry.get("type", "")))
+		if texture == null:
+			draw_circle(center, cell * 0.16, TAPE_SHADE)
+			draw_circle(center, cell * 0.07, TAPE_HOLE)
+			continue
+		var tile := Rect2(center - Vector2.ONE * cell * 0.47, Vector2.ONE * cell * 0.94)
+		draw_rect(tile, Color(0.96, 0.91, 0.79))
+		draw_rect(tile, TAPE_SHADE, false, 1.0)
+		var icon_box := tile.grow(-2.0)
+		var texture_size := texture.get_size()
+		var scale := minf(icon_box.size.x / texture_size.x, icon_box.size.y / texture_size.y)
+		var icon_size := texture_size * scale
+		draw_texture_rect(texture, Rect2(icon_box.get_center() - icon_size * 0.5, icon_size), false)
 
 ## Rubber stamp at the end of each replay: did the drone come home?
 func _draw_end_stamp(rect: Rect2) -> void:

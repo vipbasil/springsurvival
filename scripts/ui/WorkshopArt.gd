@@ -310,6 +310,10 @@ static func _get_location_texture(location_type: String, bunker_texture: Texture
 		_:
 			return null
 
+## The location card's art (the SVG icon) for a location type, or null.
+static func get_location_texture(location_type: String) -> Texture2D:
+	return _get_formula_location_texture(location_type)
+
 static func _get_formula_location_texture(location_type: String) -> Texture2D:
 	match location_type:
 		"bunker":
