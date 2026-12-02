@@ -112,7 +112,10 @@ static func draw_journal_overlay(
 	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
 	if bool(entry.get("unread", false)) and not entry_locked:
 		draw_unread_badge.call(Rect2(Vector2(left_page.end.x - 24.0, left_page.position.y - 4.0), Vector2(18.0, 18.0)))
-	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "LOCKED NOTES" if entry_locked else "RECIPES", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
+	var right_heading := "LOCKED NOTES" if entry_locked else "RECIPES"
+	if str(entry.get("subject_kind", "")) == "operator":
+		right_heading = "IN MEMORY"
+	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), right_heading, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
 
 	var preview_rect := Rect2(Vector2(left_page.position.x + left_page.size.x * 0.5 - 78.0, left_page.position.y + 28.0), Vector2(156.0, 188.0))
 	if entry_locked:
@@ -486,6 +489,8 @@ static func _draw_journal_entry_sections(
 	if sections.is_empty():
 		sections = [{"title": "SUMMARY", "text": str(entry.get("description", ""))}]
 	_draw_journal_section_list(canvas, lower_rect, sections, 0, 6, steel_dark, tape_shade, font_size_card_value, font_size_card_meta, wrap_text)
+	if str(entry.get("subject_kind", "")) == "operator":
+		return
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(left_page.position.x, left_page.end.y - 10.0), "ATTEMPTS %d" % int(entry.get("attempts", 0)), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
 
 static func _draw_journal_section_list(
@@ -542,6 +547,11 @@ static func _draw_journal_recipe_panel(
 		"recipe_prev_rect": Rect2(),
 		"recipe_next_rect": Rect2(),
 	}
+	if str(entry.get("subject_kind", "")) == "operator":
+		var epitaph_lines := Array(wrap_text.call(str(entry.get("description", "")), right_page.size.x - 16.0, font_size_card_value + 1, 8))
+		for line_index in range(epitaph_lines.size()):
+			canvas.draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x, right_page.position.y + 44.0 + float(line_index) * 18.0), str(epitaph_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 16.0, font_size_card_value + 1, steel_dark)
+		return result
 	var recipe_click_rects: Array = []
 	var related_click_rects: Array = []
 	var recipes: Array = Array(entry.get("recipes", []))

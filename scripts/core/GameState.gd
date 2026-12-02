@@ -17,7 +17,12 @@ const ENEMY_LOOT_CATALOG_PATH := "res://resources/instructions/enemy_loot.json"
 const START_POSITION := Vector2(5, 5)
 const START_FACING := "north"
 const SHELTER_MARKER := "shelter"
-const CARTRIDGE_STORAGE_PATH := "user://programmed_cartridges.json"
+# Saves: one file per deployment in RUNS_DIR. ARK_ARCHIVE_PATH holds what the
+# Ark keeps across deployments: the journal and the fallen operators.
+const RUNS_DIR := "user://runs"
+const RUN_BACKUP_DIR := "user://runs/backup"
+const ARK_ARCHIVE_PATH := "user://ark_archive.json"
+const LEGACY_SAVE_PATH := "user://programmed_cartridges.json"
 const PROGRAMMED_CARTRIDGE_CAPACITY := 8
 const BLANK_CARTRIDGE_SLOT_COUNT := 4
 const BOT_POWER_CAPACITY := 200
@@ -308,6 +313,11 @@ var shelter_leaks: Dictionary = {}
 var recipe_catalog: Dictionary = {}
 var enemy_loot_catalog: Dictionary = {}
 var _research_definitions: ResearchDefinitionsData = null
+var active_run_id := ""
+var run_meta: Dictionary = {}
+var fallen_operators: Array = []
+var _ark_archive_journal: Array = []
+var _ark_archive_loaded := false
 
 const DRONE_TYPE_DEFS := {
 	"spider": {
@@ -417,6 +427,8 @@ const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 func _ready():
 	_load_recipe_catalog()
 	_load_enemy_loot_catalog()
+	_migrate_legacy_save()
+	_load_ark_archive()
 	load_programmed_cartridges()
 
 func set_automaton_position(new_position: Vector2):
@@ -456,7 +468,11 @@ func get_start_operator_profiles() -> Array:
 	return START_OPERATOR_PROFILES.duplicate(true)
 
 func has_persistent_run_data() -> bool:
-	return FileAccess.file_exists(CARTRIDGE_STORAGE_PATH)
+	var save_path := _get_active_save_path()
+	return not save_path.is_empty() and FileAccess.file_exists(save_path)
+
+func has_active_run() -> bool:
+	return not active_run_id.is_empty()
 
 func needs_operator_selection() -> bool:
 	return not has_persistent_run_data() and str(operator_state.get("profile_id", "")).is_empty()
@@ -493,38 +509,210 @@ func start_new_run_with_operator(profile_id: String) -> bool:
 	EventBus.outside_world_changed.emit()
 	return true
 
-# Full fresh start, unlike a redeployment after death (start_new_run_with_operator
-# keeps the journal). Backs up the save file, then clears the run, the journal
-# and the shelter leaks in memory so the next screen is operator selection.
-# Returns the backup path ("" when there was no save).
-func start_new_game() -> String:
-	var backup_path := ""
-	if FileAccess.file_exists(CARTRIDGE_STORAGE_PATH):
-		var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
-		backup_path = "%s.newgame_%s.bak" % [CARTRIDGE_STORAGE_PATH, stamp]
-		var source := ProjectSettings.globalize_path(CARTRIDGE_STORAGE_PATH)
-		if DirAccess.copy_absolute(source, ProjectSettings.globalize_path(backup_path)) != OK:
-			push_error("New game: could not back up the save, keeping it")
-			return ""
-		DirAccess.remove_absolute(source)
-	programmed_cartridges.clear()
-	_initialize_operator_state()
-	_initialize_bot_loadouts()
-	_initialize_outside_objects()
-	location_cards = []
-	enemy_cards = []
-	dog_cards = []
-	material_cards = []
-	blueprint_cards = []
-	crafted_cards = []
-	equipment_cards = []
-	journal_entries = []
-	shelter_leaks = _default_shelter_leaks()
-	workshop_layout = {}
-	_initialize_power_unit_slots()
-	_initialize_blank_slots()
-	selected_cartridge_id = ""
-	return backup_path
+# --- Deployments (saves) -----------------------------------------------------
+# Every deployment is its own save file; the Ark scene shows each one as a
+# stamped operator card. There are no fixed slots.
+
+static func _now_iso() -> String:
+	return Time.get_datetime_string_from_system()
+
+func _get_run_save_path(run_id: String) -> String:
+	return "%s/%s.json" % [RUNS_DIR, run_id]
+
+func _get_active_save_path() -> String:
+	if active_run_id.is_empty():
+		return ""
+	return _get_run_save_path(active_run_id)
+
+## One summary per saved deployment, most recently played first.
+func get_saved_runs() -> Array:
+	var runs: Array = []
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
+		return runs
+	for file_name in DirAccess.get_files_at(RUNS_DIR):
+		if not file_name.ends_with(".json"):
+			continue
+		var run_id := file_name.get_basename()
+		var parsed: Variant = _read_json_file(_get_run_save_path(run_id))
+		if typeof(parsed) != TYPE_DICTIONARY:
+			continue
+		runs.append(_build_run_summary(run_id, Dictionary(parsed)))
+	runs.sort_custom(func(a: Dictionary, b: Dictionary): return str(a.get("last_played", "")) > str(b.get("last_played", "")))
+	return runs
+
+func _build_run_summary(run_id: String, parsed: Dictionary) -> Dictionary:
+	var saved_operator: Dictionary = Dictionary(parsed.get("operator_state", {}))
+	var meta: Dictionary = Dictionary(parsed.get("run_meta", {}))
+	var dead := int(saved_operator.get("hp", 1)) <= 0 or str(saved_operator.get("status", "")) == "dead"
+	return {
+		"run_id": run_id,
+		"profile_id": str(saved_operator.get("profile_id", meta.get("profile_id", ""))),
+		"name": str(saved_operator.get("display_name", "OPERATOR")),
+		"focus": str(saved_operator.get("focus", "")),
+		"status": "rip" if dead else "deployed",
+		"operator_state": saved_operator,
+		"deployed_at": str(meta.get("deployed_at", "")),
+		"last_played": str(meta.get("last_played", "")),
+		"ended_at": str(meta.get("ended_at", "")),
+		"cause": str(meta.get("cause", "")),
+		"drones": Array(parsed.get("bot_loadouts", [])).size(),
+		"sites": Array(parsed.get("location_cards", [])).size(),
+	}
+
+func continue_run(run_id: String) -> bool:
+	if not FileAccess.file_exists(_get_run_save_path(run_id)):
+		return false
+	active_run_id = run_id
+	load_programmed_cartridges()
+	return true
+
+## Starts a new deployment with this operator and returns its run id.
+func deploy_new_run(profile_id: String) -> String:
+	if _get_start_operator_profile(profile_id).is_empty():
+		return ""
+	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
+	active_run_id = "%s_%s" % [profile_id, stamp]
+	run_meta = {"run_id": active_run_id, "profile_id": profile_id, "deployed_at": _now_iso()}
+	_apply_ark_archive_journal()
+	if not start_new_run_with_operator(profile_id):
+		active_run_id = ""
+		run_meta = {}
+		return ""
+	return active_run_id
+
+## Moves a deployment's save to RUN_BACKUP_DIR (never deleted outright).
+func shred_run(run_id: String) -> bool:
+	var source := _get_run_save_path(run_id)
+	if run_id.is_empty() or not FileAccess.file_exists(source):
+		return false
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUN_BACKUP_DIR))
+	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
+	var target := "%s/%s.shredded_%s.json" % [RUN_BACKUP_DIR, run_id, stamp]
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(target)) != OK:
+		return false
+	if run_id == active_run_id:
+		active_run_id = ""
+		load_programmed_cartridges()
+	return true
+
+## Saves the current deployment and returns to "no run loaded" (the Ark).
+func leave_run() -> void:
+	if not active_run_id.is_empty():
+		save_programmed_cartridges()
+	active_run_id = ""
+	load_programmed_cartridges()
+
+func _record_operator_death(cause: String) -> void:
+	if run_meta.has("ended_at"):
+		return
+	run_meta["ended_at"] = _now_iso()
+	run_meta["cause"] = cause
+	fallen_operators.append({
+		"run_id": active_run_id,
+		"profile_id": str(operator_state.get("profile_id", "")),
+		"name": str(operator_state.get("display_name", "OPERATOR")),
+		"focus": str(operator_state.get("focus", "")),
+		"deployed_at": str(run_meta.get("deployed_at", "")),
+		"ended_at": str(run_meta["ended_at"]),
+		"cause": cause,
+		"drones": bot_loadouts.size(),
+		"sites": location_cards.size(),
+	})
+	_save_ark_archive()
+
+func _build_fallen_operator_journal_entry(fallen: Dictionary) -> Dictionary:
+	var operator_name := str(fallen.get("name", "OPERATOR"))
+	var service := "Deployed %s, lost %s." % [_short_date(str(fallen.get("deployed_at", ""))), _short_date(str(fallen.get("ended_at", "")))]
+	var cause := str(fallen.get("cause", "")).strip_edges()
+	if cause.is_empty():
+		cause = "cause unknown"
+	return {
+		"subject_key": "fallen_%s" % str(fallen.get("run_id", operator_name)),
+		"subject_kind": "operator",
+		"subject_type": str(fallen.get("profile_id", "")),
+		"title": "%s · R.I.P." % operator_name,
+		"description": "%s %s. Remembered by the Ark." % [service, cause.substr(0, 1).to_upper() + cause.substr(1)],
+		"notes_sections": [
+			{"title": "SERVICE", "text": "%s · %s" % [str(fallen.get("focus", "")), service]},
+			{"title": "CAUSE", "text": cause},
+			{"title": "LEFT BEHIND", "text": "%d drones, %d sites charted" % [int(fallen.get("drones", 0)), int(fallen.get("sites", 0))]},
+		],
+		"recipes": [],
+		"recipe_ids": [],
+		"related_subjects": [],
+		"locked": false,
+		"unread": false,
+		"memorial": fallen.duplicate(true),
+	}
+
+static func _short_date(iso: String) -> String:
+	# "2026-12-02T21:16:41" -> "02.12.26"
+	if iso.length() < 10:
+		return "?"
+	return "%s.%s.%s" % [iso.substr(8, 2), iso.substr(5, 2), iso.substr(2, 2)]
+
+func _read_json_file(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	return JSON.parse_string(file.get_as_text())
+
+func _load_ark_archive() -> void:
+	var parsed: Variant = _read_json_file(ARK_ARCHIVE_PATH)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	_ark_archive_loaded = true
+	_ark_archive_journal = Array(Dictionary(parsed).get("journal_entries", []))
+	fallen_operators = Array(Dictionary(parsed).get("fallen_operators", []))
+
+func _apply_ark_archive_journal() -> void:
+	if _ark_archive_loaded:
+		journal_entries = _normalize_saved_journal_entries(_ark_archive_journal)
+
+func _save_ark_archive() -> void:
+	_ark_archive_journal = journal_entries.duplicate(true)
+	_ark_archive_loaded = true
+	var file := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators}))
+
+## The single pre-Ark save becomes the first deployment card. The original
+## file is kept as LEGACY_SAVE_PATH.migrated.bak.
+func _migrate_legacy_save() -> void:
+	if not FileAccess.file_exists(LEGACY_SAVE_PATH):
+		return
+	var parsed: Variant = _read_json_file(LEGACY_SAVE_PATH)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var data: Dictionary = Dictionary(parsed)
+	var saved_operator: Dictionary = Dictionary(data.get("operator_state", {}))
+	var profile_id := str(saved_operator.get("profile_id", "")).strip_edges()
+	if profile_id.is_empty():
+		profile_id = "operator"
+	var modified_iso := Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(LEGACY_SAVE_PATH))
+	var run_id := "%s_%s" % [profile_id, modified_iso.replace(":", "").replace("-", "").replace("T", "_")]
+	var meta := Dictionary(data.get("run_meta", {}))
+	meta["run_id"] = run_id
+	meta["profile_id"] = profile_id
+	if not meta.has("deployed_at"):
+		meta["deployed_at"] = modified_iso
+	meta["last_played"] = modified_iso
+	data["run_meta"] = meta
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
+	var target := FileAccess.open(_get_run_save_path(run_id), FileAccess.WRITE)
+	if target == null:
+		return
+	target.store_string(JSON.stringify(data))
+	target.close()
+	if not FileAccess.file_exists(ARK_ARCHIVE_PATH):
+		var archive := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
+		if archive != null:
+			archive.store_string(JSON.stringify({"journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}))
+			archive.close()
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(LEGACY_SAVE_PATH), ProjectSettings.globalize_path(LEGACY_SAVE_PATH + ".migrated.bak"))
 
 func _get_start_operator_profile(profile_id: String) -> Dictionary:
 	var normalized_id := profile_id.strip_edges().to_lower()
@@ -875,6 +1063,7 @@ func consume_operator_charge_work(cost: int = CHARGE_WORK_COST) -> bool:
 	if int(operator_state.get("hp", 0)) <= 0:
 		operator_state["hp"] = 0
 		operator_state["status"] = "dead"
+		_record_operator_death("worked to exhaustion at the charge machine")
 	else:
 		operator_state["status"] = "exhausted" if int(operator_state.get("energy", 0)) <= 0 else "active"
 	save_programmed_cartridges()
@@ -1173,7 +1362,7 @@ func resolve_bot_recovery(bot_index: int) -> Dictionary:
 	var energy_before := int(operator_state.get("energy", 0))
 	var hp_before := int(operator_state.get("hp", 0))
 	var energy_cost := get_bot_recovery_energy_cost(bot_index)
-	_apply_operator_loss(energy_cost)
+	_apply_operator_loss(energy_cost, "lost recovering %s" % bot_name)
 	bot_state["outside_position"] = get_shelter_position()
 	var trail: Array = bot_state.get("outside_trail", []).duplicate()
 	if trail.is_empty() or trail[-1] != get_shelter_position():
@@ -1341,6 +1530,13 @@ func get_journal_entries() -> Array:
 	return journal_entries.duplicate(true)
 
 func get_journal_display_entries() -> Array:
+	var entries := _build_research_journal_display_entries()
+	for fallen in fallen_operators:
+		if typeof(fallen) == TYPE_DICTIONARY:
+			entries.append(_build_fallen_operator_journal_entry(Dictionary(fallen)))
+	return entries
+
+func _build_research_journal_display_entries() -> Array:
 	return JournalEntryBuilderData.build_display_entries(
 		journal_entries,
 		_get_all_research_subjects(),
@@ -2727,7 +2923,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 	enemy_hp -= maxi(total_attack - enemy_armor, 0)
 	if use_operator and is_run_active():
 		operator_damage = maxi(enemy_attack - int(get_operator_combat_totals().get("armor", 0)), 0)
-		_apply_operator_loss(operator_damage)
+		_apply_operator_loss(operator_damage, "lost to %s" % str(enemy_card.get("type", "an enemy")).replace("_", " ").to_upper())
 	for bot_index in combat_participants:
 		var bot_state: Dictionary = bot_loadouts[bot_index]
 		if int(bot_state.get("power_charge", 0)) <= 0:
@@ -2841,11 +3037,14 @@ func load_programmed_cartridges():
 	equipment_cards = []
 	journal_entries = []
 	workshop_layout = {}
-	if not FileAccess.file_exists(CARTRIDGE_STORAGE_PATH):
+	run_meta = {}
+	_apply_ark_archive_journal()
+	var save_path := _get_active_save_path()
+	if save_path.is_empty() or not FileAccess.file_exists(save_path):
 		_refresh_bot_predictions()
 		return
 
-	var file := FileAccess.open(CARTRIDGE_STORAGE_PATH, FileAccess.READ)
+	var file := FileAccess.open(save_path, FileAccess.READ)
 	if file == null:
 		_refresh_bot_predictions()
 		return
@@ -2966,6 +3165,11 @@ func load_programmed_cartridges():
 	var saved_journal_entries: Array = parsed.get("journal_entries", [])
 	if typeof(saved_journal_entries) == TYPE_ARRAY:
 		journal_entries = _normalize_saved_journal_entries(saved_journal_entries)
+	var saved_run_meta: Variant = parsed.get("run_meta", {})
+	if typeof(saved_run_meta) == TYPE_DICTIONARY:
+		run_meta = Dictionary(saved_run_meta).duplicate(true)
+	# The Ark archive is the journal's home; a run file's copy is only a fallback.
+	_apply_ark_archive_journal()
 
 	var layout_data: Variant = parsed.get("workshop_layout", {})
 	if typeof(layout_data) == TYPE_DICTIONARY:
@@ -2996,9 +3200,15 @@ func load_programmed_cartridges():
 	EventBus.operator_state_changed.emit(get_operator_state())
 
 func save_programmed_cartridges():
-	var file := FileAccess.open(CARTRIDGE_STORAGE_PATH, FileAccess.WRITE)
+	var save_path := _get_active_save_path()
+	if save_path.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
 		return
+	run_meta["run_id"] = active_run_id
+	run_meta["last_played"] = _now_iso()
 
 	var saved_structure_cards := get_structure_cards()
 	var saved_mechanism_cards := get_mechanism_cards()
@@ -3022,8 +3232,11 @@ func save_programmed_cartridges():
 		"journal_entries": journal_entries,
 		"workshop_layout": workshop_layout,
 		"operator_state": operator_state,
+		"run_meta": run_meta,
 	}
 	file.store_string(JSON.stringify(data))
+	file.close()
+	_save_ark_archive()
 
 func _duplicate_rows(rows: Array) -> Array:
 	var normalized: Array = []
@@ -3283,7 +3496,7 @@ func _generate_random_location_position() -> Vector2:
 		randi_range(0, int(grid_size.y) - 1)
 	)
 
-func _apply_operator_loss(loss: int):
+func _apply_operator_loss(loss: int, cause: String = ""):
 	if loss <= 0:
 		return
 	var remaining_loss := loss
@@ -3298,6 +3511,7 @@ func _apply_operator_loss(loss: int):
 	if int(operator_state.get("hp", 0)) <= 0:
 		operator_state["hp"] = 0
 		operator_state["status"] = "dead"
+		_record_operator_death(cause)
 	else:
 		operator_state["status"] = "exhausted" if int(operator_state.get("energy", 0)) <= 0 else "active"
 	if str(operator_state.get("status", "")) == "dead":
@@ -3313,6 +3527,7 @@ func _apply_operator_research_penalty(energy_loss: int, hp_loss: int) -> Diction
 	if int(operator_state.get("hp", 0)) <= 0:
 		operator_state["hp"] = 0
 		operator_state["status"] = "dead"
+		_record_operator_death("research accident")
 	else:
 		operator_state["status"] = "exhausted" if int(operator_state.get("energy", 0)) <= 0 else "active"
 	return {

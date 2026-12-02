@@ -72,7 +72,9 @@ const CARD_SIZE := Vector2(128.0, 156.0)
 const DRAG_THRESHOLD := 6.0
 const DROP_OVERLAP_RATIO := 0.18
 const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
-const NEW_GAME_CONFIRM_MS := 3000
+const ARK_SCENE_PATH := "res://scenes/main/ArkDeployment.tscn"
+# After the operator dies, the RUN ENDED plaque shows this long before the Ark.
+const RUN_END_TO_ARK_DELAY := 2.5
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
@@ -80,11 +82,7 @@ const FONT_SIZE_CARD_TITLE := 8
 const FONT_SIZE_CARD_META := 6
 const FONT_SIZE_CARD_VALUE := 9
 const FONT_SIZE_FLOATING_BASE := 14
-const OPERATOR_ID_PHOTO := preload("res://assets/cards/operator_id_photo.svg")
-const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.svg")
-const OPERATOR_MIRA_PHOTO := preload("res://assets/cards/operator_mira.svg")
-const OPERATOR_DREN_PHOTO := preload("res://assets/cards/operator_dren.svg")
-const OPERATOR_VEGA_PHOTO_PATH := "res://assets/cards/operator_vega.svg"
+const OperatorProfileArtData := preload("res://scripts/ui/OperatorProfileArt.gd")
 const BOT_ROUTE_COLORS := [
 	Color(0.82, 0.67, 0.28),
 	Color(0.60, 0.76, 0.63),
@@ -113,7 +111,6 @@ var _enemy_wander_cooldowns := {}
 var _bot_recovery_process := {}
 var _enemy_cage_capture_process := {}
 var _dog_taming_process := {}
-var _operator_vega_photo_cache: Texture2D = null
 var _selected_bot_index := 0
 var _drag_candidate := {}
 var _active_drag := {}
@@ -132,8 +129,7 @@ var _table_cartridge_positions := {}
 var _table_blank_positions := {}
 # Cards stacked on the dragged card; they move with it (see _collect_stack_followers).
 var _drag_followers: Array = []
-# NEW GAME button: first click arms it, a second click within NEW_GAME_CONFIRM_MS starts over.
-var _new_game_armed_until_ms := 0
+var _run_end_elapsed := 0.0
 var _table_location_positions := {}
 var _table_enemy_positions := {}
 var _table_dog_positions := {}
@@ -146,8 +142,6 @@ var _combat_card_fx := {}
 var _location_marker_fx := {}
 var _floating_numbers := []
 var _floating_announcements := []
-var _operator_selection_open := false
-var _operator_selection_click_rects := []
 var _journal_open := false
 var _journal_page_index := 0
 var _journal_recipe_click_rects := []
@@ -452,7 +446,10 @@ func _ready():
 	_location_dump_texture = WorkshopArtData.load_svg_texture("res://assets/cards/location_dump.svg")
 	_location_nest_texture = WorkshopArtData.load_svg_texture("res://assets/cards/location_nest.svg")
 	_location_ruin_texture = WorkshopArtData.load_svg_texture("res://assets/cards/location_ruin.svg")
-	_operator_selection_open = GameState.needs_operator_selection() or not GameState.is_run_active()
+	if not GameState.has_active_run():
+		# Opened without a deployment (e.g. run from the editor): go to the Ark.
+		call_deferred("_go_to_ark")
+		return
 	_refresh_labels()
 	queue_redraw()
 
@@ -466,11 +463,11 @@ func _notification(what: int):
 		_set_cursor_shape(Control.CURSOR_ARROW)
 
 func _process(delta: float):
-	if _new_game_armed_until_ms > 0 and Time.get_ticks_msec() > _new_game_armed_until_ms:
-		_new_game_armed_until_ms = 0
-		queue_redraw()
-	if _operator_selection_open:
-		return
+	if GameState.has_active_run() and not GameState.is_run_active():
+		_run_end_elapsed += delta
+		if _run_end_elapsed >= RUN_END_TO_ARK_DELAY:
+			_go_to_ark()
+			return
 	_tick_combat_feedback(delta)
 	if not GameState.is_run_active():
 		return
@@ -1723,14 +1720,8 @@ func _parse_material_requirement(part: String) -> Dictionary:
 	}
 
 func _input(event: InputEvent):
-	if _operator_selection_open:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			var operator_click: InputEventMouseButton = event
-			_handle_operator_selection_click(operator_click.position)
-			queue_redraw()
-		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _get_new_game_button_rect().has_point(event.position):
-		_handle_new_game_click()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _get_ark_button_rect().has_point(event.position):
+		_go_to_ark()
 		return
 	if _journal_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -1791,9 +1782,6 @@ func _draw():
 	_draw_drag_overlay()
 	_draw_floating_numbers()
 	_draw_floating_announcements()
-	if _operator_selection_open:
-		_draw_operator_selection_overlay()
-		return
 	if _journal_open:
 		_draw_journal_overlay()
 	if _bot_log_open:
@@ -1802,34 +1790,21 @@ func _draw():
 		_draw_storage_overlay()
 	if not GameState.is_run_active():
 		_draw_run_end_overlay()
-	_draw_new_game_button()
+	_draw_ark_button()
 
-func _is_new_game_armed() -> bool:
-	return _new_game_armed_until_ms > 0 and Time.get_ticks_msec() <= _new_game_armed_until_ms
+func _get_ark_button_rect() -> Rect2:
+	return Rect2(Vector2(size.x - 24.0 - 52.0, 3.0), Vector2(52.0, 18.0))
 
-func _get_new_game_button_rect() -> Rect2:
-	var width := 150.0 if _is_new_game_armed() else 78.0
-	return Rect2(Vector2(size.x - 24.0 - width, 3.0), Vector2(width, 18.0))
+func _draw_ark_button() -> void:
+	var button_rect := _get_ark_button_rect()
+	draw_rect(button_rect, STEEL_DARK)
+	draw_rect(button_rect, ACCENT_DIM, false, 1.0)
+	draw_string(ThemeDB.fallback_font, Vector2(button_rect.position.x, button_rect.position.y + 13.0), "ARK", HORIZONTAL_ALIGNMENT_CENTER, button_rect.size.x, FONT_SIZE_CARD_VALUE + 1, TEXT)
 
-func _draw_new_game_button() -> void:
-	var button_rect := _get_new_game_button_rect()
-	var armed := _is_new_game_armed()
-	draw_rect(button_rect, Color(0.45, 0.16, 0.12) if armed else STEEL_DARK)
-	draw_rect(button_rect, ACCENT if armed else ACCENT_DIM, false, 1.0)
-	var label := "CLICK AGAIN TO RESTART" if armed else "NEW GAME"
-	draw_string(ThemeDB.fallback_font, Vector2(button_rect.position.x, button_rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_CENTER, button_rect.size.x, FONT_SIZE_CARD_VALUE + 1, TEXT)
-
-func _handle_new_game_click() -> void:
-	if not _is_new_game_armed():
-		_new_game_armed_until_ms = Time.get_ticks_msec() + NEW_GAME_CONFIRM_MS
-		queue_redraw()
-		return
-	_new_game_armed_until_ms = 0
-	var backup_path := GameState.start_new_game()
-	if not backup_path.is_empty():
-		print("New game: previous save backed up to ", ProjectSettings.globalize_path(backup_path))
-	# Reload so every table position, timer and process starts clean.
-	get_tree().reload_current_scene()
+## Saves the deployment and returns to the Ark deployment scene.
+func _go_to_ark() -> void:
+	GameState.leave_run()
+	get_tree().change_scene_to_file(ARK_SCENE_PATH)
 
 func _open_programming_scene():
 	var blocker := _get_programming_bench_blocker()
@@ -1839,8 +1814,6 @@ func _open_programming_scene():
 	get_tree().change_scene_to_file(PROGRAMMING_SCENE_PATH)
 
 func _refresh_labels(_value = null):
-	if not GameState.is_run_active():
-		_operator_selection_open = true
 	queue_redraw()
 
 func _on_log_message(message: String):
@@ -1904,8 +1877,6 @@ func _ensure_table_layout(rect: Rect2):
 		_sync_state_table_card_positions(kind, workspace)
 
 func _on_map_gui_input(event: InputEvent):
-	if _operator_selection_open:
-		return
 	if _journal_open:
 		return
 	if event is InputEventMouseMotion:
@@ -2101,141 +2072,11 @@ func _get_operator_card_focus() -> String:
 	return focus
 
 func _get_operator_profile_photo(profile_id: String) -> Texture2D:
-	match profile_id.strip_edges().to_lower():
-		"lera":
-			return OPERATOR_LERA_PHOTO
-		"mira":
-			return OPERATOR_MIRA_PHOTO
-		"dren":
-			return OPERATOR_DREN_PHOTO
-		"vega":
-			if _operator_vega_photo_cache == null:
-				_operator_vega_photo_cache = WorkshopArtData.load_svg_texture(OPERATOR_VEGA_PHOTO_PATH)
-			if _operator_vega_photo_cache != null:
-				return _operator_vega_photo_cache
-	return OPERATOR_ID_PHOTO
+	return OperatorProfileArtData.get_photo(profile_id)
 
 func _get_current_operator_photo() -> Texture2D:
 	var operator_state := GameState.get_operator_state()
 	return _get_operator_profile_photo(str(operator_state.get("profile_id", "")))
-
-func _build_operator_profile_preview_state(profile: Dictionary) -> Dictionary:
-	var specialization := str(profile.get("specialization", "")).strip_edges().to_lower()
-	var state := {
-		"energy": GameState.OPERATOR_MAX_ENERGY,
-		"max_energy": GameState.OPERATOR_MAX_ENERGY,
-		"hp": GameState.OPERATOR_MAX_HP,
-		"max_hp": GameState.OPERATOR_MAX_HP,
-		"status": "active",
-		"specialization": specialization,
-		"equipment_slots": [
-			{"slot_index": 0, "item_type": "", "display_name": ""},
-			{"slot_index": 1, "item_type": "", "display_name": ""},
-			{"slot_index": 2, "item_type": "", "display_name": ""},
-		],
-	}
-	var equipment_type := str(profile.get("starting_equipment", "")).strip_edges()
-	if not equipment_type.is_empty():
-		var display_name := equipment_type.replace("_", " ").capitalize()
-		state["equipment_slots"][0] = {
-			"slot_index": 0,
-			"item_type": equipment_type,
-			"display_name": display_name,
-		}
-	var totals := {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}
-	match equipment_type:
-		"knife":
-			totals["attack"] = 1
-		"bow":
-			totals["attack"] = 3
-			totals["armor"] = -1
-		"plate_mail":
-			totals["armor"] = 3
-			totals["stealth"] = -1
-		"hide_cloak":
-			totals["stealth"] = 3
-		"tool_kit":
-			totals["utility"] = 3
-	state["equipment_totals"] = totals
-	var combat_totals := totals.duplicate(true)
-	if specialization == "military":
-		combat_totals["attack"] = int(combat_totals.get("attack", 0)) + 1
-		combat_totals["armor"] = int(combat_totals.get("armor", 0)) + 1
-	state["combat_totals"] = combat_totals
-	return state
-
-func _draw_operator_selection_overlay() -> void:
-	_operator_selection_click_rects.clear()
-	var screen_rect := Rect2(Vector2.ZERO, size)
-	draw_rect(screen_rect, Color(0.03, 0.03, 0.04, 0.68))
-	var panel_size := Vector2(minf(size.x - 120.0, 1320.0), minf(size.y - 100.0, 760.0))
-	var panel_rect := Rect2((size - panel_size) * 0.5, panel_size)
-	draw_rect(panel_rect, Color(0.92, 0.87, 0.76))
-	draw_rect(panel_rect.grow(-4.0), Color(0.95, 0.91, 0.82))
-	draw_rect(panel_rect, PANEL_BORDER, false, 3.0)
-	var redeployment := not GameState.is_run_active()
-	var title := "ARK REDEPLOYMENT" if redeployment else "ARK DEPLOYMENT"
-	var intro_text := "Choose one operator for surface deployment. The selected operator will materialize into a warm starter shelter with the first field package already prepared."
-	if redeployment:
-		intro_text = "The previous shelter run has ended. Choose the next operator to drop from the Ark and begin again with the starter shelter package."
-	_draw_outlined_text(panel_rect.position + Vector2(24.0, 28.0), title, HORIZONTAL_ALIGNMENT_LEFT, panel_rect.size.x - 48.0, FONT_SIZE_REGION, STEEL_DARK, Color(0.98, 0.94, 0.86))
-	var intro_lines := _wrap_journal_text(intro_text, panel_rect.size.x - 48.0, FONT_SIZE_CARD_VALUE + 2, 3)
-	for line_index in range(intro_lines.size()):
-		draw_string(ThemeDB.fallback_font, panel_rect.position + Vector2(24.0, 64.0 + float(line_index) * 20.0), intro_lines[line_index], HORIZONTAL_ALIGNMENT_LEFT, panel_rect.size.x - 48.0, FONT_SIZE_CARD_VALUE + 2, STEEL_DARK)
-	var profiles := GameState.get_start_operator_profiles()
-	var card_rect_size := CARD_SIZE * 1.28
-	var column_gap := 26.0
-	var total_width := float(profiles.size()) * card_rect_size.x + float(maxi(profiles.size() - 1, 0)) * column_gap
-	var cards_origin := Vector2(panel_rect.position.x + (panel_rect.size.x - total_width) * 0.5, panel_rect.position.y + 138.0)
-	for profile_index in range(profiles.size()):
-		var profile: Dictionary = Dictionary(profiles[profile_index])
-		var card_rect := Rect2(cards_origin + Vector2(float(profile_index) * (card_rect_size.x + column_gap), 0.0), card_rect_size)
-		var preview_state := _build_operator_profile_preview_state(profile)
-		WorkshopArtData.draw_operator_card(self, card_rect, preview_state, str(profile.get("name", "OPERATOR")), str(profile.get("focus", "")), _get_operator_profile_photo(str(profile.get("id", ""))))
-		var summary_rect := Rect2(Vector2(card_rect.position.x, card_rect.end.y + 12.0), Vector2(card_rect.size.x, 74.0))
-		var summary_lines := _wrap_journal_text(str(profile.get("summary", "")), summary_rect.size.x, FONT_SIZE_CARD_VALUE + 1, 4)
-		for line_index in range(summary_lines.size()):
-			draw_string(ThemeDB.fallback_font, Vector2(summary_rect.position.x, summary_rect.position.y + 14.0 + float(line_index) * 16.0), summary_lines[line_index], HORIZONTAL_ALIGNMENT_CENTER, summary_rect.size.x, FONT_SIZE_CARD_VALUE + 1, STEEL_DARK)
-		var starter_lines := _wrap_journal_text(_build_operator_profile_starter_text(profile), summary_rect.size.x, FONT_SIZE_CARD_META + 3, 4)
-		for line_index in range(starter_lines.size()):
-			draw_string(ThemeDB.fallback_font, Vector2(summary_rect.position.x, summary_rect.position.y + 86.0 + float(line_index) * 13.0), starter_lines[line_index], HORIZONTAL_ALIGNMENT_CENTER, summary_rect.size.x, FONT_SIZE_CARD_META + 3, TAPE_SHADE)
-		var click_rect := Rect2(card_rect.position, Vector2(card_rect.size.x, 224.0))
-		_operator_selection_click_rects.append({"rect": click_rect, "profile_id": str(profile.get("id", ""))})
-
-func _build_operator_profile_starter_text(profile: Dictionary) -> String:
-	var extras: Array[String] = []
-	var equipment_name := str(profile.get("starting_equipment", "")).strip_edges()
-	if not equipment_name.is_empty():
-		extras.append("starts with %s" % equipment_name.replace("_", " ").to_upper())
-	for extra_variant in Array(profile.get("extra_materials", [])):
-		if typeof(extra_variant) != TYPE_DICTIONARY:
-			continue
-		var extra_material: Dictionary = extra_variant
-		var quantity := maxi(int(extra_material.get("quantity", 0)), 0)
-		var item_type := str(extra_material.get("type", "")).strip_edges()
-		if quantity <= 0 or item_type.is_empty():
-			continue
-		extras.append("+%d %s" % [quantity, item_type.replace("_", " ").to_upper()])
-	var signature := str(profile.get("signature", "")).strip_edges()
-	if not signature.is_empty():
-		extras.append(signature)
-	return ". ".join(extras)
-
-func _handle_operator_selection_click(root_point: Vector2) -> void:
-	for click_info_variant in _operator_selection_click_rects:
-		if typeof(click_info_variant) != TYPE_DICTIONARY:
-			continue
-		var click_info: Dictionary = click_info_variant
-		if not Rect2(click_info.get("rect", Rect2())).has_point(root_point):
-			continue
-		if GameState.start_new_run_with_operator(str(click_info.get("profile_id", ""))):
-			_operator_selection_open = false
-			_drag_candidate.clear()
-			_active_drag.clear()
-			_bot_log_open = false
-			_storage_open = false
-			_journal_open = false
-		return
 
 func _is_valid_drop_target(root_point: Vector2) -> bool:
 	var drop_rect := _get_drop_rect(root_point)
@@ -3398,6 +3239,7 @@ func _build_journal_index_categories(entries: Array) -> Array:
 		{"kind": "enemy", "label": "ENEMIES"},
 		{"kind": "machine", "label": "MACHINES"},
 		{"kind": "tape", "label": "MEDIA"},
+		{"kind": "operator", "label": "FALLEN"},
 	]
 	var categories: Array = []
 	for spec_variant in specs:
@@ -3419,6 +3261,8 @@ func _build_journal_index_categories(entries: Array) -> Array:
 			if first_page_index == -1:
 				first_page_index = entry_index + 1
 		if total <= 0:
+			continue
+		if kind == "operator" and total == 0:
 			continue
 		categories.append({
 			"kind": kind,
@@ -3759,6 +3603,14 @@ func _draw_journal_entry_preview(preview_rect: Rect2, entry: Dictionary):
 	var subject_kind := str(entry.get("subject_kind", ""))
 	var subject_type := str(entry.get("subject_type", ""))
 	match subject_kind:
+		"operator":
+			var memorial: Dictionary = Dictionary(entry.get("memorial", {}))
+			var state := OperatorProfileArtData.build_preview_state({}, GameState.OPERATOR_MAX_ENERGY, GameState.OPERATOR_MAX_HP)
+			state["hp"] = 0
+			state["energy"] = 0
+			state["status"] = "dead"
+			WorkshopArtData.draw_operator_card(self, preview_rect, state, str(memorial.get("name", "OPERATOR")), str(memorial.get("focus", "")), OperatorProfileArtData.get_photo(subject_type))
+			OperatorProfileArtData.draw_stamp(self, preview_rect, memorial, true)
 		"location":
 			WorkshopArtData.draw_location_card(self, preview_rect, {"type": subject_type, "position": {"x": 0, "y": 0}}, _location_bunker_texture, _location_cache_texture, _location_pond_texture, _location_crater_texture, _location_tower_texture, _location_surveillance_texture, _location_facility_texture, _location_field_texture, _location_dump_texture, _location_nest_texture, _location_ruin_texture)
 		"enemy":
