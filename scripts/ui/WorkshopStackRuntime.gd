@@ -116,6 +116,29 @@ static func build_column_positions(anchor: Vector2, count: int, card_size: Vecto
 		positions.append(Vector2(anchor.x, start_y) + STACK_OFFSET * float(column_index))
 	return positions
 
+## True when the two rects are in one tidy column with a card in every slot
+## between them, i.e. one is stacked (maybe deep) on the other. Deep in a tall
+## column a card no longer covers the base card much, but it still belongs to
+## its stack. `card_positions` are the top-left corners of the table's cards.
+static func is_in_same_column(card_positions: Array, rect_a: Rect2, rect_b: Rect2) -> bool:
+	if absf(rect_a.position.x - rect_b.position.x) >= SLOT_TOLERANCE:
+		return false
+	var upper := rect_a.position if rect_a.position.y <= rect_b.position.y else rect_b.position
+	var lower := rect_b.position if upper == rect_a.position else rect_a.position
+	var steps := roundi((lower.y - upper.y) / STACK_OFFSET.y)
+	if steps < 1 or absf(upper.y + float(steps) * STACK_OFFSET.y - lower.y) >= SLOT_TOLERANCE:
+		return false
+	for step in range(1, steps):
+		var slot := upper + STACK_OFFSET * float(step)
+		var filled := false
+		for position in card_positions:
+			if Vector2(position).distance_to(slot) < SLOT_TOLERANCE:
+				filled = true
+				break
+		if not filled:
+			return false
+	return true
+
 ## A copy of a visual card moved by `delta`, including a drone card's slot rects.
 static func shift_visual_card(card_info: Dictionary, delta: Vector2) -> Dictionary:
 	var moved := card_info.duplicate(true)

@@ -128,6 +128,9 @@ var _table_trash_position := Vector2.ZERO
 var _table_satellite_position := Vector2.ZERO
 # Seconds the operator has sat on the SATELLITE card; at ASCENT_SECONDS the run saves and goes to the Ark.
 var _ascent_elapsed := 0.0
+var _stack_slot_positions: Array = []
+var _stack_slot_positions_frame := -1
+var _building_stack_slot_positions := false
 # Set by a drop during play, so an operator saved on the satellite stays put
 # when the run is continued until the player drops them there again.
 var _ascent_armed := false
@@ -340,11 +343,15 @@ func _sync_programmed_cartridge_positions(workspace: Rect2) -> void:
 
 func _sync_blank_card_positions(workspace: Rect2) -> void:
 	var valid_blank_indices := {}
-	for blank_index in range(GameState.get_blank_cartridge_count()):
+	var blank_count := GameState.get_blank_cartridge_count()
+	# Unsaved blanks start as one tidy column, left of the TRASH card's default spot.
+	var blank_anchor := Vector2(workspace.end.x - CARD_SIZE.x * 2.0 - 50.0, workspace.end.y - CARD_SIZE.y - 20.0)
+	var blank_column := WorkshopStackRuntimeData.build_column_positions(blank_anchor, blank_count, CARD_SIZE, workspace)
+	for blank_index in range(blank_count):
 		valid_blank_indices[blank_index] = true
 		if not _table_blank_positions.has(blank_index):
 			_table_blank_positions[blank_index] = _clamp_table_position(
-				GameState.get_workshop_card_position("blank_%d" % blank_index, workspace.position + Vector2(workspace.end.x - 340.0 + float(blank_index) * 28.0, workspace.end.y - 190.0 + absf(float(blank_index) - 1.5) * 6.0)),
+				GameState.get_workshop_card_position("blank_%d" % blank_index, Vector2(blank_column[blank_index])),
 				CARD_SIZE,
 				workspace
 			)
@@ -1768,8 +1775,11 @@ func _input(event: InputEvent):
 		if not _active_drag.is_empty():
 			var lead_kind := str(_active_drag.get("kind", ""))
 			var lead_id = WorkshopStackRuntimeData.get_drag_identifier(_active_drag)
+			_stack_slot_positions_frame = -1
 			_complete_drag(_drag_mouse_root)
+			_stack_slot_positions_frame = -1
 			_place_stack_followers(lead_kind, lead_id)
+			_stack_slot_positions_frame = -1
 			if lead_kind == "operator" or lead_kind == "satellite_card":
 				_ascent_armed = true
 			_active_drag.clear()
@@ -1908,7 +1918,7 @@ func _ensure_table_layout(rect: Rect2):
 		workspace
 	)
 	_table_operator_position = _clamp_table_position(
-		GameState.get_workshop_card_position("operator_card", workspace.position + Vector2(workspace.size.x * 0.5 - CARD_SIZE.x * 0.5, 28.0)) if _table_operator_position == Vector2.ZERO else _table_operator_position,
+		GameState.get_workshop_card_position("operator_card", workspace.position + Vector2(704.0, 24.0)) if _table_operator_position == Vector2.ZERO else _table_operator_position,
 		CARD_SIZE,
 		workspace
 	)
@@ -2563,7 +2573,27 @@ func _is_rect_in_recycle_zone(drop_rect: Rect2) -> bool:
 
 func _has_meaningful_overlap(target_rect: Rect2, drop_rect: Rect2, min_ratio: float = DROP_OVERLAP_RATIO) -> bool:
 	var overlap := target_rect.intersection(drop_rect)
-	return overlap.size.x * overlap.size.y >= CARD_SIZE.x * CARD_SIZE.y * min_ratio
+	if overlap.size.x * overlap.size.y >= CARD_SIZE.x * CARD_SIZE.y * min_ratio:
+		return true
+	# Cards deep in one tidy column still count as stacked on each other.
+	if absf(target_rect.position.x - drop_rect.position.x) >= WorkshopStackRuntimeData.SLOT_TOLERANCE:
+		return false
+	return WorkshopStackRuntimeData.is_in_same_column(_get_stack_slot_positions(), target_rect, drop_rect)
+
+## Top-left corners of the table's cards, rebuilt once per frame for the
+## column test above.
+func _get_stack_slot_positions() -> Array:
+	var frame := Engine.get_process_frames()
+	if frame != _stack_slot_positions_frame or _building_stack_slot_positions:
+		if _building_stack_slot_positions:
+			return _stack_slot_positions
+		_building_stack_slot_positions = true
+		_stack_slot_positions = []
+		for card_info in _get_table_visual_cards(_rect_in_root(map_region)):
+			_stack_slot_positions.append(Rect2(card_info.get("rect", Rect2())).position)
+		_stack_slot_positions_frame = frame
+		_building_stack_slot_positions = false
+	return _stack_slot_positions
 
 # --- Stacks -----------------------------------------------------------------
 # Rules live in WorkshopStackRuntime; this file owns positions and saving.
@@ -2617,6 +2647,7 @@ func _get_table_card_position(kind: String, identifier):
 			return _get_state_table_position_store(kind).get(str(identifier))
 
 func _set_table_card_position(kind: String, identifier, position: Vector2) -> void:
+	_stack_slot_positions_frame = -1
 	match kind:
 		"bench_card":
 			_table_machine_position = position
