@@ -786,20 +786,27 @@ func _apply_start_operator_profile(profile: Dictionary) -> void:
 			operator_state["equipment_slots"] = slots
 
 func _seed_starter_shelter() -> void:
-	_add_material_card({"type": "power_unit", "quantity": CHARGE_MACHINE_TRANSFER_UNITS * 2})
-	_add_material_card({"type": "metal", "quantity": 2})
-	_add_material_card({"type": "biomass", "quantity": 2})
-	_add_material_card({"type": "fiber", "quantity": 2})
-	_add_material_card({"type": "paper", "quantity": 1})
+	# One card per material type: the operator's extra materials join the base
+	# stock of the same type instead of becoming a second card.
+	var starting_materials := {
+		"power_unit": CHARGE_MACHINE_TRANSFER_UNITS * 2,
+		"metal": 2,
+		"biomass": 2,
+		"fiber": 2,
+		"paper": 1,
+	}
 	var profile := _get_start_operator_profile(str(operator_state.get("profile_id", "")))
 	for extra_variant in Array(profile.get("extra_materials", [])):
 		if typeof(extra_variant) != TYPE_DICTIONARY:
 			continue
 		var extra_material: Dictionary = extra_variant
-		_add_material_card({
-			"type": str(extra_material.get("type", "")),
-			"quantity": maxi(int(extra_material.get("quantity", 0)), 0),
-		})
+		var extra_type := str(extra_material.get("type", "")).strip_edges()
+		var extra_quantity := maxi(int(extra_material.get("quantity", 0)), 0)
+		if extra_type.is_empty() or extra_quantity <= 0:
+			continue
+		starting_materials[extra_type] = int(starting_materials.get(extra_type, 0)) + extra_quantity
+	for material_type in starting_materials:
+		_add_material_card({"type": material_type, "quantity": int(starting_materials[material_type])})
 	for subject_key in STARTER_DISCOVERED_SUBJECT_KEYS:
 		_seed_journal_subject(str(subject_key))
 	for subject_key_variant in Array(profile.get("known_subjects", [])):
@@ -829,11 +836,14 @@ func _seed_journal_subject(subject_key: String, unread: bool = false) -> void:
 	})
 
 func _build_starter_demo_cartridge_rows() -> Array:
+	# Scan the tile ahead, step out, turn around, step back in, halt. Halting
+	# at the shelter counts as "returned", so the scan's finds are committed.
 	var row_indices := [
 		5,   # SCN
 		1,   # MOV
 		2,   # ROT
-		4,   # arg 4
+		4,   # arg 4 (half a turn)
+		1,   # MOV
 		17,  # DIE
 	]
 	var rows: Array = []
