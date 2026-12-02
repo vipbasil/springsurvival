@@ -1590,6 +1590,10 @@ func _build_blueprint_craft_state(blueprint_card: Dictionary, overlapping_cards:
 		return {}
 	if str(blueprint_card.get("result", "")).to_upper() == "FRESH TAPE" and not GameState.has_empty_blank_cartridge_slot():
 		return {}
+	# Tank processes ("tank_*" recipes) run inside a TANK over time; the
+	# blueprint goes into the tank, so it never crafts on the table.
+	if str(blueprint_card.get("recipe_id", "")).begins_with("tank_"):
+		return {}
 	var requires_operator := false
 	var required_machine := ""
 	var material_requirements := {}
