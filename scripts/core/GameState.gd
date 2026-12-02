@@ -606,6 +606,18 @@ func leave_run() -> void:
 	active_run_id = ""
 	load_programmed_cartridges()
 
+func save_ark_archive() -> void:
+	_save_ark_archive()
+
+## Window close (and Cmd+Q / Alt+F4): save before the game quits. Losing focus
+## also saves, since a browser tab can be closed without any warning.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if has_active_run():
+			save_programmed_cartridges()
+		elif _ark_archive_loaded:
+			_save_ark_archive()
+
 func get_ark_card_position(key: String) -> Variant:
 	var saved: Variant = ark_layout.get(key, null)
 	if typeof(saved) == TYPE_DICTIONARY:
