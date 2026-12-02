@@ -233,9 +233,15 @@ static var _location_dump_formula_art: Texture2D = null
 static var _location_nest_formula_art: Texture2D = null
 static var _location_ruin_formula_art: Texture2D = null
 
+static func _load_imported_texture(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	return ResourceLoader.load(path) as Texture2D
+
 static func load_svg_texture(path: String) -> Texture2D:
 	if not FileAccess.file_exists(path):
-		return null
+		# Exported builds (e.g. web) ship only the imported texture, not the raw file.
+		return _load_imported_texture(path)
 	var svg_text: String = FileAccess.get_file_as_string(path)
 	if svg_text.is_empty():
 		return null
@@ -247,7 +253,8 @@ static func load_svg_texture(path: String) -> Texture2D:
 
 static func load_texture_asset(path: String) -> Texture2D:
 	if not FileAccess.file_exists(path):
-		return null
+		# Exported builds (e.g. web) ship only the imported texture, not the raw file.
+		return _load_imported_texture(path)
 	var image := Image.new()
 	var err := image.load(path)
 	if err != OK:
