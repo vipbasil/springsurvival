@@ -3967,11 +3967,30 @@ func _queue_butterfly_scan_findings(state: Dictionary):
 			known_positions[serialized] = true
 	state["pending_location_cards"] = pending_cards
 
+func _get_location_card_at(position: Vector2) -> Dictionary:
+	for location_card in location_cards:
+		if _vector_from_variant(Dictionary(location_card).get("position", {}), Vector2(-1, -1)) == position:
+			return location_card
+	return {}
+
 func _attempt_location_pickup(state: Dictionary) -> String:
 	var mission_location_id := str(state.get("mission_location_id", ""))
 	var mission_location_type := str(state.get("mission_location_type", ""))
 	if mission_location_id.is_empty() or mission_location_type.is_empty():
-		return "PCK ignored: no location mission"
+		# No target was assigned (launched from the route table): picking up
+		# on a discovered place makes that place the mission's target.
+		var here := Vector2(state.get("outside_position", get_shelter_position()))
+		var place := _get_location_card_at(here)
+		if place.is_empty():
+			return "PCK ignored: no known place here"
+		mission_location_id = str(place.get("id", ""))
+		mission_location_type = str(place.get("type", ""))
+		state["mission_location_id"] = mission_location_id
+		state["mission_location_type"] = mission_location_type
+		state["mission_location_position"] = here
+		state["mission_pickups"] = 0
+		state["mission_pickup_attempts"] = 0
+		state["mission_encounters"] = 0
 	var mission_position := _vector_from_variant(state.get("mission_location_position", {}), get_shelter_position())
 	var current_position := Vector2(state.get("outside_position", get_shelter_position()))
 	if current_position != mission_position:
