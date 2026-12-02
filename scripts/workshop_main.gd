@@ -12,6 +12,7 @@ const WorkshopUnitInteractionsRuntimeData := preload("res://scripts/ui/WorkshopU
 const WorkshopUnitRuntimeData := preload("res://scripts/ui/WorkshopUnitRuntime.gd")
 const WorkshopTableCardDataRuntimeData := preload("res://scripts/ui/WorkshopTableCardDataRuntime.gd")
 const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
+const WorkshopTablePlacementData := preload("res://scripts/ui/WorkshopTablePlacement.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
 const PROGRAMMING_SCENE_PATH := "res://scenes/main/ProgrammingMain.tscn"
 const MACHINE_CAPACITY := 48.0
@@ -221,7 +222,12 @@ func _get_default_state_table_card_position(kind: String, visible_index: int, wo
 		_:
 			return workspace.position
 
-func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
+const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
+
+# Pass 1 (place_missing = false): restore cards that have a saved position.
+# Pass 2 (place_missing = true): put every remaining card on a free spot near
+# its kind's default area and save it, so new cards stop piling up.
+func _sync_state_table_card_positions(kind: String, workspace: Rect2, place_missing: bool = true) -> void:
 	var store := _get_state_table_position_store(kind)
 	var valid_ids := {}
 	var visible_index := 0
@@ -231,17 +237,60 @@ func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 			continue
 		valid_ids[card_id] = true
 		if not store.has(card_id):
-			var fallback := _get_default_state_table_card_position(kind, visible_index, workspace)
 			var layout_key := GameState.get_state_table_card_layout_key(kind, card_id)
-			store[card_id] = _clamp_table_position(
-				GameState.get_workshop_card_position(layout_key, fallback),
-				CARD_SIZE,
-				workspace
-			)
+			var saved := GameState.get_workshop_card_position(layout_key, _UNSAVED_POSITION)
+			if saved != _UNSAVED_POSITION:
+				store[card_id] = _clamp_table_position(saved, CARD_SIZE, workspace)
+			elif place_missing:
+				var preferred := _get_default_state_table_card_position(kind, visible_index, workspace)
+				var free_position := WorkshopTablePlacementData.find_free_position(
+					preferred,
+					CARD_SIZE,
+					workspace,
+					_collect_occupied_table_rects(kind, card_id)
+				)
+				_set_state_table_card_position(kind, card_id, free_position)
 		visible_index += 1
 	for card_id in store.keys():
 		if not valid_ids.has(card_id):
 			store.erase(card_id)
+
+func _collect_occupied_table_rects(exclude_kind: String = "", exclude_id: String = "") -> Array:
+	var rects: Array = []
+	for fixed_position in [
+		_table_machine_position,
+		_table_route_position,
+		_table_charge_position,
+		_table_journal_position,
+		_table_operator_position,
+		_table_trash_position,
+	]:
+		if fixed_position != Vector2.ZERO:
+			rects.append(Rect2(fixed_position, CARD_SIZE))
+	for store in [_table_drone_positions, _table_cartridge_positions, _table_blank_positions]:
+		for key in store.keys():
+			rects.append(Rect2(Vector2(store[key]), CARD_SIZE))
+	var normalized_exclude := StateTableCardRegistryData.normalize_kind(exclude_kind) if not exclude_kind.is_empty() else ""
+	for kind in WorkshopCardRuntimeData.STATE_TABLE_CARD_KINDS:
+		var store := _get_state_table_position_store(kind)
+		var skip_own := StateTableCardRegistryData.normalize_kind(kind) == normalized_exclude
+		for card_id in store.keys():
+			if skip_own and str(card_id) == exclude_id:
+				continue
+			rects.append(Rect2(Vector2(store[card_id]), CARD_SIZE))
+	return rects
+
+# Used for cards created during play (scan results, loot, crafting, storage
+# withdrawals): keep them near their source, but on a free spot.
+func _set_generated_state_card_position(kind: String, card_id: String, position: Vector2) -> void:
+	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
+	var free_position := WorkshopTablePlacementData.find_free_position(
+		position,
+		CARD_SIZE,
+		workspace,
+		_collect_occupied_table_rects(kind, card_id)
+	)
+	_set_state_table_card_position(kind, card_id, free_position)
 
 func _append_state_table_visual_cards(cards: Array, kind: String, rect: Rect2) -> void:
 	var store := _get_state_table_position_store(kind)
@@ -1847,7 +1896,9 @@ func _ensure_table_layout(rect: Rect2):
 	_sync_blank_card_positions(workspace)
 
 	for kind in WorkshopCardRuntimeData.STATE_TABLE_CARD_KINDS:
-		_sync_state_table_card_positions(kind, workspace)
+		_sync_state_table_card_positions(kind, workspace, false)
+	for kind in WorkshopCardRuntimeData.STATE_TABLE_CARD_KINDS:
+		_sync_state_table_card_positions(kind, workspace, true)
 
 func _on_map_gui_input(event: InputEvent):
 	if _operator_selection_open:
@@ -2451,7 +2502,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			Callable(self, "_get_material_merge_target"),
 			Callable(GameState, "merge_material_cards"),
 			Callable(self, "_remove_state_table_card_from_table"),
-			Callable(self, "_set_state_table_card_position")
+			Callable(self, "_set_generated_state_card_position")
 		)
 		if bool(workspace_drop_result.get("merged", false)):
 			var merged: Dictionary = Dictionary(workspace_drop_result.get("merged_card", {}))
@@ -2655,7 +2706,7 @@ func _place_generated_location_card(location_id: String, route_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
@@ -2666,7 +2717,7 @@ func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_material_card(material_id: String, source_rect: Rect2):
@@ -2677,7 +2728,7 @@ func _place_generated_material_card(material_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position"),
+		Callable(self, "_set_generated_state_card_position"),
 		Callable(self, "_try_autostack_generated_material")
 	)
 
@@ -2689,7 +2740,7 @@ func _place_generated_blueprint_card(blueprint_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_structure_card(crafted_id: String, source_rect: Rect2):
@@ -2700,7 +2751,7 @@ func _place_generated_structure_card(crafted_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_mechanism_card(mechanism_id: String, source_rect: Rect2):
@@ -2711,7 +2762,7 @@ func _place_generated_mechanism_card(mechanism_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_equipment_card(equipment_id: String, source_rect: Rect2):
@@ -2722,7 +2773,7 @@ func _place_generated_equipment_card(equipment_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_dog_card(dog_id: String, source_rect: Rect2):
@@ -2733,7 +2784,7 @@ func _place_generated_dog_card(dog_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_withdrawn_storage_card(withdrawn: Dictionary, source_rect: Rect2) -> void:
