@@ -43,29 +43,28 @@ Already implemented:
 
 ## Highest Priority
 
-### 1. Equipment System
+Equipment runtime is now live: real equipment cards craft and drop into play, units have 3 persistent equipment slots, drag-to-equip works on operator/drones/dogs, duplicate stacking works by filling multiple slots, and equipment cards now show icon-based stat impact directly on the face.
 
-The game already has:
+### Equipment System
+
+Implemented now:
 
 - equipment definitions
 - equipment journal pages
 - equipment recipes
-- visible universal equipment slots on operator and drones
-
-Still missing:
-
-- craft equipment into real equipment cards instead of generic crafted cards
-- allow dropping equipment onto operator and drone slots
-- support 3 universal slots for:
+- real equipment cards from crafting and enemy loot
+- 3 universal slots on:
   - operator
   - spider
   - butterfly
-- apply summed stat bonuses from equipped items
-- support stacking the same equipment type:
-  - `3x knife`
-  - `3x hide cloak`
-  - mixed builds
-- make equipment removable and persistent
+  - mantis
+  - dog
+- drag-to-equip onto unit cards
+- summed stat bonuses from equipped items
+- duplicate stacking by filling multiple slots
+- extraction / removal back into real equipment cards
+- persistence through saves
+- clear icon-based stat impact on the equipment card face
 
 Required first stat model:
 
@@ -313,12 +312,11 @@ These are valid future directions but are not immediate blockers:
 
 ## Immediate Recommended Order
 
-1. Finish real equipment cards and slot behavior.
-2. Finish journal recipe completion logic.
-3. Make cage-based enemy research real.
-4. Clean up found gear vs crafted gear type behavior.
-5. Deepen mushroom/algae/bacteria/mealworm usefulness.
-6. Improve mission and storage UX.
+1. Finish journal recipe completion logic.
+2. Make cage-based enemy research real.
+3. Clean up found gear vs crafted gear type behavior.
+4. Deepen mushroom/algae/bacteria/mealworm usefulness.
+5. Improve mission and storage UX.
 
 ## Maintenance Rule
 

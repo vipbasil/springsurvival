@@ -12,6 +12,8 @@ const PANEL_BORDER := Color(0.47, 0.40, 0.24)
 const STEEL := Color(0.20, 0.21, 0.24)
 const STEEL_LIGHT := Color(0.30, 0.31, 0.35)
 const PANEL_INNER := Color(0.16, 0.17, 0.19)
+const BLUEPRINT_NAVY := Color(0.14, 0.22, 0.38)
+const BLUEPRINT_HEADER := Color(0.42, 0.50, 0.64)
 const MACHINE_CARD := Color(0.44, 0.17, 0.15)
 const MACHINE_CARD_LIGHT := Color(0.55, 0.23, 0.20)
 const MACHINE_CARD_SHADE := Color(0.26, 0.11, 0.10)
@@ -94,10 +96,11 @@ const CARD_VARIANTS := {
 	},
 	"blueprint": {
 		"card_class": "medium",
-		"face_fill": TAPE,
+		"face_fill": BLUEPRINT_NAVY,
+		"band_fill": BLUEPRINT_HEADER,
 		"art_fill": PAPER_PANEL,
 		"art_border": PANEL_BORDER,
-		"info_rule_color": ACCENT_DIM,
+		"info_rule_color": Color(0.53, 0.60, 0.74),
 	},
 	"structure": {
 		"card_class": "material",
@@ -216,7 +219,19 @@ static var _crafted_archive_shelf_art: Texture2D = null
 static var _attack_stat_icon_art: Texture2D = null
 static var _armor_stat_icon_art: Texture2D = null
 static var _hp_stat_icon_art: Texture2D = null
+static var _utility_stat_icon_art: Texture2D = null
 static var _operator_id_art: Texture2D = null
+static var _location_bunker_formula_art: Texture2D = null
+static var _location_cache_formula_art: Texture2D = null
+static var _location_pond_formula_art: Texture2D = null
+static var _location_crater_formula_art: Texture2D = null
+static var _location_tower_formula_art: Texture2D = null
+static var _location_surveillance_formula_art: Texture2D = null
+static var _location_facility_formula_art: Texture2D = null
+static var _location_field_formula_art: Texture2D = null
+static var _location_dump_formula_art: Texture2D = null
+static var _location_nest_formula_art: Texture2D = null
+static var _location_ruin_formula_art: Texture2D = null
 
 static func load_svg_texture(path: String) -> Texture2D:
 	if not FileAccess.file_exists(path):
@@ -285,6 +300,55 @@ static func _get_location_texture(location_type: String, bunker_texture: Texture
 			return nest_texture
 		"ruin":
 			return ruin_texture
+		_:
+			return null
+
+static func _get_formula_location_texture(location_type: String) -> Texture2D:
+	match location_type:
+		"bunker":
+			if _location_bunker_formula_art == null:
+				_location_bunker_formula_art = load_svg_texture("res://assets/cards/location_bunker.svg")
+			return _location_bunker_formula_art
+		"cache":
+			if _location_cache_formula_art == null:
+				_location_cache_formula_art = load_svg_texture("res://assets/cards/location_cache.svg")
+			return _location_cache_formula_art
+		"pond":
+			if _location_pond_formula_art == null:
+				_location_pond_formula_art = load_svg_texture("res://assets/cards/location_pond.svg")
+			return _location_pond_formula_art
+		"crater":
+			if _location_crater_formula_art == null:
+				_location_crater_formula_art = load_svg_texture("res://assets/cards/location_crater.svg")
+			return _location_crater_formula_art
+		"tower":
+			if _location_tower_formula_art == null:
+				_location_tower_formula_art = load_svg_texture("res://assets/cards/location_tower.svg")
+			return _location_tower_formula_art
+		"surveillance_zone":
+			if _location_surveillance_formula_art == null:
+				_location_surveillance_formula_art = load_svg_texture("res://assets/cards/location_surveillance_zone.svg")
+			return _location_surveillance_formula_art
+		"facility":
+			if _location_facility_formula_art == null:
+				_location_facility_formula_art = load_svg_texture("res://assets/cards/location_facility.svg")
+			return _location_facility_formula_art
+		"field":
+			if _location_field_formula_art == null:
+				_location_field_formula_art = load_svg_texture("res://assets/cards/location_field.svg")
+			return _location_field_formula_art
+		"dump":
+			if _location_dump_formula_art == null:
+				_location_dump_formula_art = load_svg_texture("res://assets/cards/location_dump.svg")
+			return _location_dump_formula_art
+		"nest":
+			if _location_nest_formula_art == null:
+				_location_nest_formula_art = load_svg_texture("res://assets/cards/location_nest.svg")
+			return _location_nest_formula_art
+		"ruin":
+			if _location_ruin_formula_art == null:
+				_location_ruin_formula_art = load_svg_texture("res://assets/cards/location_ruin.svg")
+			return _location_ruin_formula_art
 		_:
 			return null
 
@@ -391,8 +455,35 @@ static func _get_stat_icon_texture(stat_name: String) -> Texture2D:
 			if _hp_stat_icon_art == null:
 				_hp_stat_icon_art = load_svg_texture("res://assets/cards/hearticon.svg")
 			return _hp_stat_icon_art
+		"utility":
+			if _utility_stat_icon_art == null:
+				_utility_stat_icon_art = load_svg_texture("res://assets/cards/book_icon.svg")
+			return _utility_stat_icon_art
 		_:
 			return null
+
+static func _draw_stat_icon(canvas: Control, rect: Rect2, stat_icon: String, color: Color) -> void:
+	if _draw_texture_fit(canvas, _get_stat_icon_texture(stat_icon), rect):
+		return
+	match stat_icon:
+		"stealth":
+			_draw_stealth_stat_icon(canvas, rect, color)
+		_:
+			_draw_text_token(canvas, rect, stat_icon, FONT_SIZE_CARD_META, color)
+
+static func _draw_stealth_stat_icon(canvas: Control, rect: Rect2, color: Color) -> void:
+	var inset := maxf(1.0, floor(minf(rect.size.x, rect.size.y) * 0.12))
+	var icon_rect := rect.grow(-inset)
+	var center := icon_rect.get_center()
+	var left := Vector2(icon_rect.position.x, center.y)
+	var top := Vector2(center.x, icon_rect.position.y)
+	var right := Vector2(icon_rect.end.x, center.y)
+	var bottom := Vector2(center.x, icon_rect.end.y)
+	canvas.draw_line(left, top, color, 1.2)
+	canvas.draw_line(top, right, color, 1.2)
+	canvas.draw_line(right, bottom, color, 1.2)
+	canvas.draw_line(bottom, left, color, 1.2)
+	canvas.draw_circle(center, maxf(minf(icon_rect.size.x, icon_rect.size.y) * 0.16, 1.2), color)
 
 static func _draw_stat_icon_value(canvas: Control, rect: Rect2, stat_icon: String, value_text: String, color: Color) -> void:
 	var font := ThemeDB.fallback_font
@@ -403,8 +494,7 @@ static func _draw_stat_icon_value(canvas: Control, rect: Rect2, stat_icon: Strin
 	var group_width := icon_side + gap + text_width
 	var group_start_x := rect.position.x + (rect.size.x - group_width) * 0.5
 	var icon_rect := Rect2(Vector2(group_start_x, rect.position.y + (rect.size.y - icon_side) * 0.5), Vector2(icon_side, icon_side))
-	if not _draw_texture_fit(canvas, _get_stat_icon_texture(stat_icon), icon_rect):
-		_draw_text_token(canvas, icon_rect, stat_icon, FONT_SIZE_CARD_META, color)
+	_draw_stat_icon(canvas, icon_rect, stat_icon, color)
 	var value_rect := Rect2(Vector2(icon_rect.end.x + gap, rect.position.y), Vector2(text_width + 2.0, rect.size.y))
 	var baseline := value_rect.position.y + (value_rect.size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size)
 	canvas.draw_string(font, Vector2(value_rect.position.x, baseline), value_text, HORIZONTAL_ALIGNMENT_LEFT, value_rect.size.x, font_size, color)
@@ -431,8 +521,7 @@ static func _draw_unit_stat_cell(canvas: Control, rect: Rect2, stat_icon: String
 	var group_width := icon_side + gap + text_width
 	var start_x := rect.position.x + (rect.size.x - group_width) * 0.5
 	var icon_rect := Rect2(Vector2(start_x, rect.position.y + (rect.size.y - icon_side) * 0.5), Vector2(icon_side, icon_side))
-	if not _draw_texture_fit(canvas, _get_stat_icon_texture(stat_icon), icon_rect):
-		_draw_text_token(canvas, icon_rect, stat_icon, FONT_SIZE_CARD_META, color)
+	_draw_stat_icon(canvas, icon_rect, stat_icon, color)
 	var value_rect := Rect2(Vector2(icon_rect.end.x + gap, rect.position.y), Vector2(text_width + 1.0, rect.size.y))
 	var baseline := value_rect.position.y + (value_rect.size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size)
 	canvas.draw_string(font, Vector2(value_rect.position.x, baseline), value_text, HORIZONTAL_ALIGNMENT_LEFT, value_rect.size.x, font_size, color)
@@ -892,28 +981,21 @@ static func draw_equipment_card(canvas: Control, rect: Rect2, card_data: Diction
 	var info_rect: Rect2 = shell["info_rect"]
 	var equipment_type := str(card_data.get("type", "equipment"))
 	var display_name := str(card_data.get("display_name", equipment_type.replace("_", " ").capitalize()))
+	var stats := _resolve_equipment_stats(card_data)
 	_draw_framed_panel(canvas, art_rect, 8.0, Color(0.90, 0.84, 0.69))
 	if not _draw_texture_fit(canvas, _get_equipment_texture(equipment_type), _fit_rect(art_rect, 6.0)):
 		_draw_art_label(canvas, Rect2(Vector2(art_rect.position.x + 16.0, art_rect.position.y + 20.0), Vector2(art_rect.size.x - 32.0, 42.0)), _get_equipment_token_text(equipment_type), null, null, FONT_SIZE_CARD_TITLE + 2)
-	_draw_card_text(canvas, Rect2(Vector2(art_rect.position.x + 6.0, art_rect.end.y - 26.0), Vector2(art_rect.size.x - 12.0, 16.0)), _format_equipment_stat_summary(_get_equipment_stats(equipment_type)), "meta_center", TAPE_SHADE)
 	_draw_band_title(canvas, face_rect, _trim_card_label(display_name.to_upper(), 18), STEEL_DARK)
-	_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "EQUIPMENT", "meta_center", TAPE_SHADE)
+	_draw_equipment_stat_impact_panel(canvas, info_rect, stats)
 
 static func draw_blueprint_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "blueprint")
 	var face_rect: Rect2 = shell["face_rect"]
 	var art_rect: Rect2 = shell["art_rect"]
-	_draw_band_title(canvas, face_rect, "BLUEPRINT", STEEL_DARK)
-	_draw_framed_panel(canvas, art_rect, 6.0, Color(0.90, 0.84, 0.69))
-	var page_rect := _draw_framed_panel(canvas, art_rect, 8.0, Color(0.92, 0.87, 0.73))
-	var fold_poly := PackedVector2Array([
-		page_rect.position + Vector2(page_rect.size.x - 18.0, 0.0),
-		page_rect.end + Vector2(0.0, -18.0),
-		page_rect.end,
-	])
-	canvas.draw_colored_polygon(fold_poly, Color(0.82, 0.74, 0.57))
-	_draw_poly_outline(canvas, fold_poly, PANEL_BORDER, 1.0)
-	_draw_blueprint_formula(canvas, page_rect.grow(-6.0), Array(card_data.get("formula_parts", [])))
+	var result_name := str(card_data.get("display_name", card_data.get("result", "Blueprint"))).to_upper()
+	var result_label := _trim_card_label(result_name, 18)
+	_draw_band_title(canvas, face_rect, result_label, STEEL_DARK)
+	draw_formula_token_chips(canvas, art_rect.grow(-2.0), Array(card_data.get("formula_parts", [])))
 
 static func _draw_blueprint_formula(canvas: Control, rect: Rect2, formula_parts: Array) -> void:
 	var tokens: Array = _parse_blueprint_formula_tokens(formula_parts)
@@ -1068,6 +1150,8 @@ static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: S
 		"location":
 			var location_type := str(spec.get("value", ""))
 			var location_texture: Texture2D = location_textures.get(location_type, null)
+			if location_texture == null:
+				location_texture = _get_formula_location_texture(location_type)
 			if not _draw_texture_fit(canvas, location_texture, rect, 1.0):
 				_draw_text_token(canvas, rect, _get_location_blueprint_token_label(location_type), FONT_SIZE_CARD_META, STEEL_DARK)
 			return
@@ -1371,6 +1455,54 @@ static func _get_equipment_token_text(equipment_type: String) -> String:
 		_:
 			return equipment_type.replace("_", " ").to_upper()
 
+static func _draw_equipment_stat_impact_panel(canvas: Control, rect: Rect2, stats: Dictionary) -> void:
+	var entries := _build_equipment_stat_entries(stats)
+	if entries.is_empty():
+		_draw_card_text(canvas, _get_info_slot(rect, "meta"), "EQUIPMENT", "meta_center", TAPE_SHADE)
+		return
+	var rows: int = 1 if entries.size() <= 2 else 2
+	var columns: int = mini(entries.size(), 2)
+	var outer_rect: Rect2 = Rect2(rect.position + Vector2(1.0, 1.0), rect.size - Vector2(2.0, 2.0))
+	var column_gap: float = 4.0
+	var row_gap: float = 2.0
+	var cell_width: float = floorf((outer_rect.size.x - column_gap * float(columns - 1)) / float(columns))
+	var cell_height: float = floorf((outer_rect.size.y - row_gap * float(rows - 1)) / float(rows))
+	var total_height: float = cell_height * float(rows) + row_gap * float(rows - 1)
+	var start_y: float = outer_rect.position.y + (outer_rect.size.y - total_height) * 0.5
+	for entry_index in range(entries.size()):
+		var row: int = int(entry_index / columns)
+		var column: int = entry_index % columns
+		var current_row_count: int = columns if row < rows - 1 else mini(columns, entries.size() - row * columns)
+		var current_row_width: float = cell_width * float(current_row_count) + column_gap * float(maxi(current_row_count - 1, 0))
+		var row_start_x: float = outer_rect.position.x + (outer_rect.size.x - current_row_width) * 0.5
+		var cell_rect: Rect2 = Rect2(
+			Vector2(row_start_x + float(column) * (cell_width + column_gap), start_y + float(row) * (cell_height + row_gap)),
+			Vector2(cell_width, cell_height)
+		)
+		_draw_equipment_stat_chip(canvas, cell_rect, Dictionary(entries[entry_index]))
+
+static func _draw_equipment_stat_chip(canvas: Control, rect: Rect2, entry: Dictionary) -> void:
+	var value := int(entry.get("value", 0))
+	var positive := value > 0
+	var fill := Color(0.86, 0.89, 0.76) if positive else Color(0.90, 0.78, 0.72)
+	var border := Color(0.39, 0.51, 0.24) if positive else Color(0.56, 0.23, 0.17)
+	var text_color := Color(0.20, 0.30, 0.12) if positive else Color(0.39, 0.16, 0.12)
+	canvas.draw_rect(rect, fill)
+	canvas.draw_rect(rect, border, false, 1.0)
+	_draw_stat_icon_value(canvas, rect, str(entry.get("icon", "")), _format_signed_stat(value), text_color)
+
+static func _build_equipment_stat_entries(stats: Dictionary) -> Array:
+	var entries: Array = []
+	for stat_name in ["attack", "armor", "stealth", "utility"]:
+		var value := int(stats.get(stat_name, 0))
+		if value == 0:
+			continue
+		entries.append({
+			"icon": stat_name,
+			"value": value,
+		})
+	return entries
+
 static func _format_equipment_stat_summary(stats: Dictionary) -> String:
 	var parts: Array[String] = []
 	var attack := int(stats.get("attack", 0))
@@ -1416,6 +1548,12 @@ static func _get_equipment_stats(equipment_type: String) -> Dictionary:
 			return {"attack": 0, "armor": 4, "stealth": -2, "utility": 0}
 		_:
 			return {}
+
+static func _resolve_equipment_stats(card_data: Dictionary) -> Dictionary:
+	var explicit_stats := Dictionary(card_data.get("stats", {})).duplicate(true)
+	if not explicit_stats.is_empty():
+		return explicit_stats
+	return _get_equipment_stats(str(card_data.get("type", "")))
 
 static func draw_table_drone_card(canvas: Control, rect: Rect2, slot: Dictionary, selected: bool, drag_ready: bool) -> void:
 	var loaded_cartridge: Dictionary = slot.get("loaded_cartridge", {})
@@ -1467,13 +1605,15 @@ static func _draw_card_shell(canvas: Control, rect: Rect2, card_class: String, s
 		"info_rect": info_rect,
 	}
 
-static func _draw_card_template(canvas: Control, rect: Rect2, card_class: String, selected: bool, hovered: bool, face_fill: Variant = null, art_fill: Variant = null, art_border: Variant = null, info_rule_color: Variant = null) -> Dictionary:
+static func _draw_card_template(canvas: Control, rect: Rect2, card_class: String, selected: bool, hovered: bool, face_fill: Variant = null, art_fill: Variant = null, art_border: Variant = null, info_rule_color: Variant = null, band_fill: Variant = null) -> Dictionary:
 	var shell := _draw_card_shell(canvas, rect, card_class, selected, hovered)
 	var face_rect: Rect2 = shell["face_rect"]
 	var art_rect: Rect2 = shell["art_rect"]
 	var info_rect: Rect2 = shell["info_rect"]
 	if face_fill != null:
 		canvas.draw_rect(face_rect, face_fill)
+	if band_fill != null:
+		canvas.draw_rect(Rect2(face_rect.position, Vector2(face_rect.size.x, 12.0)), band_fill)
 	if art_fill != null:
 		canvas.draw_rect(art_rect, art_fill)
 	if art_border != null:
@@ -1493,7 +1633,8 @@ static func _draw_card_variant(canvas: Control, rect: Rect2, variant_name: Strin
 		variant.get("face_fill", null),
 		variant.get("art_fill", null),
 		variant.get("art_border", null),
-		variant.get("info_rule_color", null)
+		variant.get("info_rule_color", null),
+		variant.get("band_fill", null)
 	)
 
 static func _get_card_class_colors(card_class: String) -> Dictionary:

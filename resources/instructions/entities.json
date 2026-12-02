@@ -13,6 +13,7 @@
       "id": "bench",
       "label": "Programming Bench",
       "card_kind": "machine",
+      "aliases": ["Bench"],
       "role": "punch/program media and bench-based crafting"
     },
     {
@@ -31,6 +32,7 @@
       "id": "journal",
       "label": "Journal",
       "card_kind": "machine",
+      "researchable": false,
       "role": "research, recipe discovery, blueprint generation"
     },
     {
@@ -70,6 +72,7 @@
     {
       "id": "blank",
       "label": "Blank Tape",
+      "aliases": ["Fresh Tape"],
       "card_kind": "tape",
       "role": "empty media for new programs"
     }
@@ -206,6 +209,7 @@
     {
       "id": "power_unit",
       "label": "Power Unit",
+      "aliases": ["Spring Charge"],
       "card_kind": "material",
       "role": "portable stored charge"
     },
@@ -393,6 +397,40 @@
       "hp": 12,
       "threat_level": 6,
       "loot_key": "warden"
+    }
+  ],
+  "mechanisms": [
+    {
+      "id": "tank",
+      "label": "Tank",
+      "card_kind": "mechanism",
+      "role": "portable bioprocess mechanism"
+    },
+    {
+      "id": "leak_detector",
+      "label": "Leak Detector",
+      "card_kind": "mechanism",
+      "role": "analog shelter diagnostic board"
+    }
+  ],
+  "structures": [
+    {
+      "id": "tool_chest",
+      "label": "Tool Chest",
+      "card_kind": "structure",
+      "role": "heavy workshop storage"
+    },
+    {
+      "id": "brood_cage",
+      "label": "Brood Cage",
+      "card_kind": "structure",
+      "role": "containment cage for hostile biological subjects"
+    },
+    {
+      "id": "archive_shelf",
+      "label": "Archive Shelf",
+      "card_kind": "structure",
+      "role": "paper and archive storage"
     }
   ],
   "structure_results": [

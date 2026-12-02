@@ -276,7 +276,6 @@ Saved state currently includes:
 
 These systems are partially defined but not fully live yet:
 
-- equipment cards can exist in recipes/journal, but real equipping/stat application is not finished
 - enemy-in-cage research rules are not enforced yet
 - the journal still needs stronger partial-vs-complete recipe gating
 - the second-operator idea does not exist in runtime yet

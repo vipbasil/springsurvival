@@ -22,10 +22,14 @@ Important constraint:
   - first leak producers
   - leak detector card
   - first encounter weighting
-- Structural refactor into helper scripts has started
+- Structural refactor into helper scripts has completed the planned extraction order
 - Completed so far:
   - leak helper extraction
-- Next work should focus on extracting stable subsystems, not adding random new splits
+  - tank helper extraction
+  - journal builder extraction
+  - workshop enemy runtime extraction
+  - storage/state-table/overlay extraction
+- Future cleanup can stay opportunistic; the tracked subsystem split pass is complete
 
 ## Order
 
@@ -87,7 +91,7 @@ Implemented so far:
 - `GameState.gd` now delegates journal subject-key mapping and recipe-related subject expansion to that helper
 
 ### 4. Workshop Enemy Runtime
-Status: `in_progress`
+Status: `completed`
 
 Goal:
 - move enemy wander, hostile card interactions, and fight-side table process helpers out of `workshop_main.gd`
@@ -105,11 +109,12 @@ Implemented so far:
 - `workshop_main.gd` now delegates hostile card-target selection, hostile action classification, hostile target naming/id lookup, and wander collision clearance to that helper
 - `workshop_main.gd` now also delegates enemy fight-state assembly and fight feedback emission to that helper
 - `workshop_main.gd` now also delegates enemy interaction-state assembly and wander-candidate assembly to that helper
+- `workshop_main.gd` now also routes enemy fight ticks, enemy interaction ticks, and wander cooldown stepping through the shared enemy-process runtime instead of inline cooldown logic
 - `scripts/ui/WorkshopCombatRuntime.gd`
 - `workshop_main.gd` now delegates enemy fight leak/outcome assembly and hostile card-interaction resolution to that helper
 
 ### 5. Storage Runtime
-Status: `in_progress`
+Status: `completed`
 
 Goal:
 - move chest/shelf interaction rules and storage modal logic out of `workshop_main.gd`
@@ -135,9 +140,11 @@ Implemented so far:
 - `workshop_main.gd` now also delegates the main special drop branches for equipment, material, structure, and blueprint handling to that helper
 - `workshop_main.gd` now also delegates enemy-to-cage and empty-cage-to-enemy capture-start resolution to that helper
 - `workshop_main.gd` now also delegates non-state-table drag handling (`cartridge`, `bot`, `blank`) to that helper
+- `scripts/ui/WorkshopOverlayRuntime.gd`
+- `workshop_main.gd` now delegates storage overlay drawing, bot-log overlay drawing, and journal overlay drawing/click model assembly to that helper
 
 Current size snapshot:
-- `scripts/workshop_main.gd`: `4219` lines
+- `scripts/workshop_main.gd`: `4054` lines
 - `scripts/core/GameState.gd`: `6121` lines
 
 ## Progress Notes
@@ -208,4 +215,11 @@ Current size snapshot:
     - `_complete_table_card_drag()` and the non-state-table drag functions are now mostly routers
     - next drag/drop split should target shared unit interactions and route/location targeting helpers
   - shared unit interactions and route/location targeting helpers are now extracted
-  - current best next target in `workshop_main.gd` is storage/journal drawing or visual card data builders, because shared unit runtime and enemy tick ownership are now materially cleaner
+
+- `2026-04-10`
+  - moved the remaining journal overlay drawing block into `scripts/ui/WorkshopOverlayRuntime.gd`
+  - moved journal overlay modal click routing into the same overlay helper, leaving `workshop_main.gd` to handle state updates and side effects only
+  - completed the planned workshop-side runtime extraction pass:
+    - enemy runtime marked complete
+    - storage/state-table/overlay runtime marked complete
+  - current tracked refactor pass is now complete; future reductions can be handled as isolated follow-up cleanups instead of keeping this plan open-ended

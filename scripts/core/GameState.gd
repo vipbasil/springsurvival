@@ -8,6 +8,7 @@ const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
 const JournalCrossrefsData = preload("res://scripts/data/JournalCrossrefs.gd")
+const ResearchSubjectCatalogData = preload("res://scripts/data/ResearchSubjectCatalog.gd")
 const StateTableCardRegistryData = preload("res://scripts/data/StateTableCardRegistry.gd")
 
 const RECIPE_CATALOG_PATH := "res://resources/instructions/recipes.json"
@@ -52,16 +53,7 @@ const LOCATION_NAME_CORPUS := [
 	"nestfield",
 	"vaultgate",
 ]
-const RESEARCH_MATERIAL_TYPES := ["metal", "spring", "paper", "fiber", "biomass", "dry_rations", "medicine", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "bone_meal", "hide", "bone", "power_unit"]
-const RESEARCH_LOCATION_TYPES := ["pond", "crater", "tower", "surveillance_zone", "facility", "bunker", "field", "dump", "cache", "nest", "ruin"]
-const RESEARCH_ENEMY_TYPES := ["surveillance_drone", "infantry_drone", "stalker", "grizzly", "wolf_pack", "warden"]
-const RESEARCH_MACHINE_TYPES := ["bench", "route", "charge", "trash"]
 const START_BOT_TYPES := ["spider", "butterfly"]
-const RESEARCH_TAPE_TYPES := ["programmed", "blank"]
-const RESEARCH_RESOURCE_TYPES: Array[String] = []
-const RESEARCH_EQUIPMENT_TYPES := ["knife", "bow", "plate_mail", "hide_cloak", "tool_kit", "machete", "scrap_vest", "shock_baton", "rifle", "riot_gear"]
-const RESEARCH_CRAFTED_TYPES := ["tool_chest", "brood_cage", "archive_shelf"]
-const RESEARCH_MECHANISM_TYPES := ["tank", "leak_detector"]
 const START_OPERATOR_PROFILES := [
 	{
 		"id": "lera",
@@ -1428,8 +1420,24 @@ func is_journal_recipe_unread(subject_key: String, recipe_id: String) -> bool:
 			var recipe: Dictionary = recipe_variant
 			if str(recipe.get("id", "")) == recipe_id:
 				return bool(recipe.get("unread", false))
-		return false
+			return false
 	return false
+
+func _get_discovered_journal_recipe_ids() -> Dictionary:
+	var discovered_recipe_ids := {}
+	for entry_variant in journal_entries:
+		if typeof(entry_variant) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = Dictionary(entry_variant)
+		for recipe_variant in Array(entry.get("recipes", [])):
+			if typeof(recipe_variant) != TYPE_DICTIONARY:
+				continue
+			var recipe: Dictionary = Dictionary(recipe_variant)
+			var recipe_id := str(recipe.get("id", ""))
+			if recipe_id.is_empty():
+				continue
+			discovered_recipe_ids[recipe_id] = true
+	return discovered_recipe_ids
 
 func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key.is_empty():
@@ -2566,12 +2574,7 @@ func resolve_journal_research(subject: Dictionary) -> Dictionary:
 		created_entry = true
 	var entry: Dictionary = journal_entries[entry_index].duplicate(true)
 	entry["attempts"] = int(entry.get("attempts", 0)) + 1
-	var known_recipe_ids := {}
-	for recipe_variant in Array(entry.get("recipes", [])):
-		if typeof(recipe_variant) != TYPE_DICTIONARY:
-			continue
-		var recipe: Dictionary = recipe_variant
-		known_recipe_ids[str(recipe.get("id", ""))] = true
+	var known_recipe_ids := _get_discovered_journal_recipe_ids()
 	var undiscovered: Array = []
 	for recipe_variant in Array(subject_def.get("recipes", [])):
 		if typeof(recipe_variant) != TYPE_DICTIONARY:
@@ -4187,6 +4190,7 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 			"id": str(entry.get("id", "")),
 			"type": equipment_type,
 			"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
+			"stats": Dictionary(spec.get("stats", {})).duplicate(true),
 		})
 	return result
 
@@ -4645,18 +4649,14 @@ func _load_enemy_loot_catalog():
 
 func _get_loaded_research_recipes(subject_key: String) -> Array:
 	var loaded: Array = []
-	if recipe_catalog.is_empty():
+	if subject_key.is_empty() or recipe_catalog.is_empty():
 		return loaded
-	for recipe_variant in Array(recipe_catalog.get(subject_key, [])):
+	for recipe_variant in _get_all_loaded_research_recipes():
 		if typeof(recipe_variant) != TYPE_DICTIONARY:
 			continue
-		var recipe: Dictionary = recipe_variant
-		loaded.append(_build_recipe(
-			str(recipe.get("id", "")),
-			str(recipe.get("result", "")),
-			Array(recipe.get("parts", [])).duplicate(true),
-			subject_key
-		))
+		var recipe: Dictionary = Dictionary(recipe_variant)
+		if subject_key in _get_recipe_related_subject_keys(recipe):
+			loaded.append(recipe.duplicate(true))
 	return loaded
 
 func _get_loaded_enemy_loot_table(enemy_type: String) -> Array:
@@ -4686,29 +4686,7 @@ func _get_loaded_recipe_by_id(recipe_id: String) -> Dictionary:
 	return {}
 
 func _get_all_research_subjects() -> Array:
-	var subjects: Array = []
-	for material_type in RESEARCH_MATERIAL_TYPES:
-		subjects.append({"kind": "material", "type": material_type})
-	for location_type in RESEARCH_LOCATION_TYPES:
-		subjects.append({"kind": "location", "type": location_type})
-	for enemy_type in RESEARCH_ENEMY_TYPES:
-		subjects.append({"kind": "enemy", "type": enemy_type})
-	for machine_type in RESEARCH_MACHINE_TYPES:
-		subjects.append({"kind": "machine", "type": machine_type})
-	for drone_type_variant in get_research_drone_types():
-		var drone_type := str(drone_type_variant)
-		subjects.append({"kind": "drone", "type": drone_type})
-	for tape_type in RESEARCH_TAPE_TYPES:
-		subjects.append({"kind": "tape", "type": tape_type})
-	for resource_type in RESEARCH_RESOURCE_TYPES:
-		subjects.append({"kind": "resource", "type": resource_type})
-	for equipment_type in RESEARCH_EQUIPMENT_TYPES:
-		subjects.append({"kind": "equipment", "type": equipment_type})
-	for crafted_type in RESEARCH_CRAFTED_TYPES:
-		subjects.append({"kind": "structure", "type": crafted_type})
-	for mechanism_type in RESEARCH_MECHANISM_TYPES:
-		subjects.append({"kind": "mechanism", "type": mechanism_type})
-	return subjects
+	return ResearchSubjectCatalogData.get_all_research_subjects()
 
 func _get_all_loaded_research_recipes() -> Array:
 	var loaded: Array = []
@@ -6049,10 +6027,12 @@ func _add_equipment_card(entry: Dictionary) -> Dictionary:
 	var spec := _get_equipment_type_spec(equipment_type)
 	if spec.is_empty():
 		return {}
+	var stats := Dictionary(spec.get("stats", {})).duplicate(true)
 	var card := {
 		"id": "equipment_%d_%d" % [int(Time.get_unix_time_from_system()), equipment_cards.size()],
 		"type": equipment_type,
 		"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
+		"stats": stats,
 	}
 	equipment_cards.append(card)
 	return card.duplicate(true)
