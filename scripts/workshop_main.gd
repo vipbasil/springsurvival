@@ -70,6 +70,8 @@ const MACHINE_CARD_SHADE := Color(0.26, 0.11, 0.10)
 const CARD_SIZE := Vector2(128.0, 156.0)
 const DRAG_THRESHOLD := 6.0
 const DROP_OVERLAP_RATIO := 0.18
+# Shift between cards in a stack: enough to keep each card's title strip visible.
+const STACK_OFFSET := Vector2(0.0, 24.0)
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
@@ -2220,14 +2222,14 @@ func _complete_cartridge_drag(drop_root: Vector2):
 			return
 		"unloaded":
 			var source_bot := int(cartridge_drop_result.get("source_bot", -1))
-			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE)
+			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE, true)
 			EventBus.log_message.emit("%s unloaded" % _bot_display_name(source_bot))
 			return
 		"recycled":
 			EventBus.log_message.emit("Tape card recycled into blank stock")
 			return
 		"table_place":
-			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE)
+			_place_table_card(_table_cartridge_positions, cartridge_id, drop_root, CARD_SIZE, true)
 			return
 
 func _complete_bot_drag(drop_root: Vector2):
@@ -2260,7 +2262,7 @@ func _complete_bot_drag(drop_root: Vector2):
 			EventBus.log_message.emit("%s launched" % _bot_display_name(bot_index))
 			return
 		"table_place":
-			_place_table_card(_table_drone_positions, bot_index, drop_root, CARD_SIZE)
+			_place_table_card(_table_drone_positions, bot_index, drop_root, CARD_SIZE, true)
 
 func _complete_blank_drag(drop_root: Vector2):
 	var blank_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_blank_drop(
@@ -2270,7 +2272,7 @@ func _complete_blank_drag(drop_root: Vector2):
 	if not bool(blank_drop_result.get("handled", false)):
 		return
 	var blank_index := int(_active_drag.get("blank_index", -1))
-	_place_table_card(_table_blank_positions, blank_index, drop_root, CARD_SIZE)
+	_place_table_card(_table_blank_positions, blank_index, drop_root, CARD_SIZE, true)
 
 func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vector2):
 	var drop_rect := _get_drop_rect(drop_root)
@@ -2437,6 +2439,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
 	var clamped := _clamp_table_position(drop_root - _drag_pickup_offset, card_size, workspace)
 	if kind == "operator":
+		clamped = _snap_drop_to_stack(clamped, card_size)
 		_table_operator_position = clamped
 		GameState.set_workshop_card_position("operator_card", clamped)
 	elif kind in ["location", "enemy", "material", "blueprint", "mechanism", "structure", "dog", "equipment"]:
@@ -2451,7 +2454,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			Callable(self, "_get_material_merge_target"),
 			Callable(GameState, "merge_material_cards"),
 			Callable(self, "_remove_state_table_card_from_table"),
-			Callable(self, "_set_state_table_card_position")
+			Callable(self, "_set_dropped_state_card_position")
 		)
 		if bool(workspace_drop_result.get("merged", false)):
 			var merged: Dictionary = Dictionary(workspace_drop_result.get("merged_card", {}))
@@ -2465,6 +2468,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 		if bool(workspace_drop_result.get("handled", false)):
 			return
 	elif kind == "trash":
+		clamped = _snap_drop_to_stack(clamped, card_size)
 		_table_trash_position = clamped
 		GameState.set_workshop_card_position("trash_card", clamped)
 
@@ -2610,9 +2614,45 @@ func _has_meaningful_overlap(target_rect: Rect2, drop_rect: Rect2, min_ratio: fl
 	var overlap := target_rect.intersection(drop_rect)
 	return overlap.size.x * overlap.size.y >= CARD_SIZE.x * CARD_SIZE.y * min_ratio
 
-func _place_table_card(store: Dictionary, key, drop_root: Vector2, card_size: Vector2):
+# Dropping a card onto another card snaps it into a tidy column: same x as the
+# card it was dropped on, shifted down by STACK_OFFSET so the title strip of
+# every card above stays visible. Dropping onto any card of an existing column
+# adds the card at the end of that column. Cards still overlap, so every
+# overlap-driven process (research, crafting, fights, capture) works as before.
+func _snap_drop_to_stack(position: Vector2, card_size: Vector2) -> Vector2:
+	var table_rect := _rect_in_root(map_region)
+	var cards := _get_table_visual_cards(table_rect)
+	var drop_rect := Rect2(position, card_size)
+	var target_rect := Rect2()
+	var found := false
+	# Cards are sorted bottom-to-top, so the last overlapping card is the top one.
+	for card_info in cards:
+		var card_rect := Rect2(card_info.get("rect", Rect2()))
+		if _has_meaningful_overlap(card_rect, drop_rect):
+			target_rect = card_rect
+			found = true
+	if not found:
+		return position
+	var snapped := target_rect.position + STACK_OFFSET
+	for _step in range(cards.size()):
+		var slot_taken := false
+		for card_info in cards:
+			if Rect2(card_info.get("rect", Rect2())).position.distance_to(snapped) < 8.0:
+				slot_taken = true
+				break
+		if not slot_taken:
+			break
+		snapped += STACK_OFFSET
+	return _clamp_table_position(snapped, card_size, _get_table_workspace_rect(table_rect))
+
+func _set_dropped_state_card_position(kind: String, card_id: String, position: Vector2) -> void:
+	_set_state_table_card_position(kind, card_id, _snap_drop_to_stack(position, CARD_SIZE))
+
+func _place_table_card(store: Dictionary, key, drop_root: Vector2, card_size: Vector2, snap_to_stack: bool = false):
 	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
 	var clamped := _clamp_table_position(drop_root - _drag_pickup_offset, card_size, workspace)
+	if snap_to_stack:
+		clamped = _snap_drop_to_stack(clamped, card_size)
 	store[key] = clamped
 	if store == _table_cartridge_positions:
 		_set_non_state_table_card_position("cartridge", key, clamped)
@@ -2830,7 +2870,7 @@ func _complete_machine_card_drag(kind: String, drop_root: Vector2, card_size: Ve
 	if not _is_point_in_table_workspace(drop_root):
 		return
 	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
-	var clamped := _clamp_table_position(drop_root - _drag_pickup_offset, card_size, workspace)
+	var clamped := _snap_drop_to_stack(_clamp_table_position(drop_root - _drag_pickup_offset, card_size, workspace), card_size)
 	if kind == "bench":
 		_table_machine_position = clamped
 		GameState.set_workshop_card_position("machine_bench", clamped)
