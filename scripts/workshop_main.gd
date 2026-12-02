@@ -165,6 +165,7 @@ var _journal_index_rect := Rect2()
 var _journal_close_rect := Rect2()
 var _journal_recipe_page_index := 0
 var _journal_viewed_subject_key := ""
+var _campaign_check_cooldown := 0.0
 var _bot_log_open := false
 var _bot_log_bot_index := 0
 var _bot_log_page_index := 0
@@ -487,6 +488,12 @@ func _process(delta: float):
 	_tick_combat_feedback(delta)
 	if not GameState.is_run_active():
 		return
+	_campaign_check_cooldown -= delta
+	if _campaign_check_cooldown <= 0.0:
+		_campaign_check_cooldown = 1.0
+		for goal in GameState.update_campaign():
+			EventBus.log_message.emit("GOAL DONE: %s. Reward: %s" % [str(goal.get("title", "")), CampaignGoals.reward_text(goal)])
+			queue_redraw()
 	_shelter_leak_tick_cooldown -= delta
 	if _shelter_leak_tick_cooldown <= 0.0:
 		GameState.tick_shelter_leaks(SHELTER_LEAK_TICK_INTERVAL)
@@ -2044,7 +2051,7 @@ func _complete_click_candidate(candidate: Dictionary):
 			_bot_log_page_index = _get_latest_bot_log_page_index(_bot_log_bot_index)
 			_bot_log_open = true
 		"bench_card":
-			_open_programming_scene()
+			EventBus.log_message.emit("Drop a blank tape on the BENCH to punch a program")
 		"journal_card":
 			_bot_log_open = false
 			_storage_open = false
@@ -2235,6 +2242,12 @@ func _complete_blank_drag(drop_root: Vector2):
 		int(_active_drag.get("blank_index", -1))
 	)
 	if not bool(blank_drop_result.get("handled", false)):
+		return
+	# A blank tape dropped on the BENCH goes into the punch machine. It stays
+	# where it was on the table: punched and saved, it becomes a tape card;
+	# left empty, it is still a blank.
+	if _has_meaningful_overlap(Rect2(_table_machine_position, CARD_SIZE), _get_drop_rect(drop_root), 0.30):
+		_open_programming_scene()
 		return
 	var blank_index := int(_active_drag.get("blank_index", -1))
 	_place_table_card(_table_blank_positions, blank_index, drop_root, CARD_SIZE, true)
@@ -3305,7 +3318,7 @@ func _get_current_journal_subject_key() -> String:
 func _get_journal_display_entries() -> Array:
 	var entries := GameState.get_journal_display_entries()
 	var index_entry := _build_journal_index_entry(entries)
-	var display_entries: Array = [index_entry]
+	var display_entries: Array = [index_entry, _build_journal_goals_entry()]
 	display_entries.append_array(entries)
 	return display_entries
 
@@ -3323,6 +3336,22 @@ func _build_journal_index_entry(entries: Array) -> Dictionary:
 		"recipes": [],
 		"recipe_ids": [],
 		"categories": categories,
+	}
+
+func _build_journal_goals_entry() -> Dictionary:
+	var view := GameState.get_campaign_view()
+	return {
+		"subject_key": GameState.CAMPAIGN_PAGE_KEY,
+		"subject_kind": "goals",
+		"subject_type": "goals",
+		"title": "GOALS",
+		"locked": false,
+		"unread": bool(view.get("unread", false)),
+		"attempts": 0,
+		"recipes": [],
+		"recipe_ids": [],
+		"goal_index": int(view.get("goal_index", 0)),
+		"goals": Array(view.get("goals", [])),
 	}
 
 func _find_journal_page_index_by_subject_key(subject_key: String) -> int:
@@ -3366,7 +3395,7 @@ func _build_journal_index_categories(entries: Array) -> Array:
 			if bool(entry.get("unread", false)):
 				unread = true
 			if first_page_index == -1:
-				first_page_index = entry_index + 1
+				first_page_index = entry_index + 2  # after the INDEX and GOALS pages
 		if total <= 0:
 			continue
 		if kind == "operator" and total == 0:

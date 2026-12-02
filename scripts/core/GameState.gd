@@ -5,6 +5,7 @@ const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
+const CampaignGoalsData = preload("res://scripts/data/CampaignGoals.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
 const JournalCrossrefsData = preload("res://scripts/data/JournalCrossrefs.gd")
@@ -310,6 +311,8 @@ var journal_entries: Array = []
 var workshop_layout: Dictionary = {}
 var operator_state: Dictionary = {}
 var shelter_leaks: Dictionary = {}
+## The run's campaign: {"goal_index", "stats", "unread"}. See CampaignGoals.
+var campaign: Dictionary = {}
 var recipe_catalog: Dictionary = {}
 var enemy_loot_catalog: Dictionary = {}
 var _research_definitions: ResearchDefinitionsData = null
@@ -928,6 +931,8 @@ func save_programmed_cartridge(label: String, rows: Array) -> Dictionary:
 	var trimmed_label := label.strip_edges()
 	if trimmed_label.is_empty():
 		trimmed_label = get_default_cartridge_label()
+	if trimmed_label != "START LOOP":
+		bump_campaign_stat("tapes_written")
 
 	var normalized_rows := _duplicate_rows(rows)
 	var cartridge := {
@@ -1644,6 +1649,8 @@ func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 	}
 
 func has_unread_journal_entries() -> bool:
+	if bool(campaign.get("unread", false)):
+		return true
 	for entry_variant in journal_entries:
 		if typeof(entry_variant) != TYPE_DICTIONARY:
 			continue
@@ -1712,6 +1719,10 @@ func _get_discovered_journal_recipe_ids() -> Dictionary:
 func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key.is_empty():
 		return false
+	if subject_key == CAMPAIGN_PAGE_KEY:
+		var was_unread := bool(campaign.get("unread", false))
+		campaign["unread"] = false
+		return was_unread
 	for entry_index in range(journal_entries.size()):
 		var entry: Dictionary = journal_entries[entry_index]
 		if str(entry.get("subject_key", "")) != subject_key:
@@ -2417,6 +2428,7 @@ func capture_enemy_in_cage(cage_id: String, enemy_id: String) -> Dictionary:
 	enemy_cards.remove_at(enemy_index)
 	cage_card["captive_enemy"] = enemy_card
 	crafted_cards[cage_index] = cage_card
+	bump_campaign_stat("captures")
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
 	return {
@@ -2748,6 +2760,10 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 			return {}
 		if not _consume_material_quantity(material_id, quantity):
 			return {}
+	bump_campaign_stat("crafts")
+	bump_campaign_stat("crafted_%s" % _result_name_to_type(result_name))
+	if result_kind == "equipment":
+		bump_campaign_stat("equipment_crafted")
 	if result_kind == "blank":
 		blank_cartridge_slots.append(true)
 		blueprint_cards.remove_at(blueprint_index)
@@ -2874,6 +2890,8 @@ func resolve_journal_research(subject: Dictionary) -> Dictionary:
 		failure_penalty = _apply_operator_research_penalty(randi_range(1, 2), 1 if randf() < 0.45 else 0)
 	entry["recipe_ids"] = _get_related_recipe_ids(subject_key)
 	journal_entries[entry_index] = entry
+	if success and not discovered_recipe.is_empty():
+		bump_campaign_stat("recipes_learned")
 	save_programmed_cartridges()
 	EventBus.operator_state_changed.emit(get_operator_state())
 	EventBus.outside_world_changed.emit()
@@ -3011,6 +3029,8 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 	var drop_card := {}
 	if defeated:
 		enemy_cards.remove_at(enemy_index)
+		bump_campaign_stat("enemies_defeated")
+		bump_campaign_stat("defeated_%s" % str(enemy_card.get("type", "")))
 		drop_card = _build_enemy_drop_card(str(enemy_card.get("type", "")))
 		if not drop_card.is_empty() and str(drop_card.get("kind", "")) == "material":
 			material_cards.append(drop_card)
@@ -3065,6 +3085,7 @@ func load_programmed_cartridges():
 	_initialize_operator_state()
 	_initialize_bot_loadouts()
 	shelter_leaks = _default_shelter_leaks()
+	campaign = _default_campaign()
 	_initialize_outside_objects()
 	location_cards = []
 	enemy_cards = []
@@ -3196,6 +3217,7 @@ func load_programmed_cartridges():
 	if typeof(saved_equipment_cards) == TYPE_ARRAY:
 		equipment_cards = _normalize_saved_equipment_cards(saved_equipment_cards)
 	shelter_leaks = _normalize_saved_shelter_leaks(Dictionary(parsed.get("shelter_leaks", {})))
+	campaign = _normalize_campaign(Dictionary(parsed.get("campaign", {})))
 	_migrate_stackable_crafted_cards_to_materials()
 	_migrate_equipment_like_crafted_cards_to_equipment()
 
@@ -3266,6 +3288,7 @@ func save_programmed_cartridges():
 		"mechanism_cards": saved_mechanism_cards,
 		"equipment_cards": equipment_cards,
 		"shelter_leaks": _normalize_saved_shelter_leaks(shelter_leaks),
+		"campaign": _normalize_campaign(campaign),
 		"journal_entries": journal_entries,
 		"workshop_layout": workshop_layout,
 		"operator_state": operator_state,
@@ -3880,6 +3903,79 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 	var end_position := Vector2(Dictionary(steps[-1]).get("position", shelter))
 	return {"steps": steps, "end": "home" if end_position == shelter else "out"}
 
+# --- Campaign ----------------------------------------------------------------
+
+const CAMPAIGN_PAGE_KEY := "__goals__"
+
+func _default_campaign() -> Dictionary:
+	return {"goal_index": 0, "stats": {}, "unread": true}
+
+func _normalize_campaign(entry: Dictionary) -> Dictionary:
+	if entry.is_empty():
+		# Runs saved before the campaign existed start it now, unread.
+		return _default_campaign()
+	return {
+		"goal_index": clampi(int(entry.get("goal_index", 0)), 0, CampaignGoalsData.GOALS.size()),
+		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
+		"unread": bool(entry.get("unread", false)),
+	}
+
+func bump_campaign_stat(key: String, amount: int = 1) -> void:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
+	stats[key] = int(stats.get(key, 0)) + amount
+	campaign["stats"] = stats
+
+func _is_campaign_goal_done(goal: Dictionary) -> bool:
+	var check: Dictionary = Dictionary(goal.get("check", {}))
+	if check.has("locations"):
+		return location_cards.size() >= int(check.get("locations", 1))
+	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
+	return int(stats.get(str(check.get("stat", "")), 0)) >= int(check.get("at_least", 1))
+
+## Completes every goal that now holds, in order: pays its reward onto the
+## table and opens the next one. Returns the goals just completed.
+func update_campaign() -> Array:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	var completed: Array = []
+	var goals: Array = CampaignGoalsData.GOALS
+	while int(campaign.get("goal_index", 0)) < goals.size():
+		var goal: Dictionary = goals[int(campaign.get("goal_index", 0))]
+		if not _is_campaign_goal_done(goal):
+			break
+		for reward_variant in Array(goal.get("reward", [])):
+			var reward: Dictionary = reward_variant
+			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
+		campaign["goal_index"] = int(campaign.get("goal_index", 0)) + 1
+		campaign["unread"] = true
+		completed.append(goal.duplicate(true))
+	if not completed.is_empty():
+		save_programmed_cartridges()
+		EventBus.outside_world_changed.emit()
+	return completed
+
+## Adds to the table's card of that material, or makes one.
+func _grant_material(material_type: String, quantity: int) -> void:
+	if material_type.is_empty() or quantity <= 0:
+		return
+	for card_index in range(material_cards.size()):
+		if str(Dictionary(material_cards[card_index]).get("type", "")) == material_type:
+			material_cards[card_index]["quantity"] = maxi(int(material_cards[card_index].get("quantity", 0)), 0) + quantity
+			return
+	_add_material_card({"type": material_type, "quantity": quantity})
+
+## For the journal's GOALS page.
+func get_campaign_view() -> Dictionary:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	return {
+		"goal_index": int(campaign.get("goal_index", 0)),
+		"goals": CampaignGoalsData.GOALS.duplicate(true),
+		"unread": bool(campaign.get("unread", false)),
+	}
+
 func get_material_total(material_type: String) -> int:
 	return _get_total_material_quantity(material_type)
 
@@ -4251,6 +4347,8 @@ func _commit_pending_salvage(state: Dictionary) -> Dictionary:
 			committed += 1
 			material_count += 1
 	state["pending_salvage_drops"] = []
+	if committed > 0:
+		bump_campaign_stat("salvage_hauls")
 	return {
 		"count": committed,
 		"materials": material_count,
@@ -5669,6 +5767,7 @@ func tick_tank_processes() -> Array:
 		crafted_cards[tank_index] = crafted_card
 		changed = true
 		if not created_material.is_empty():
+			bump_campaign_stat("tank_batches")
 			created_material["kind"] = "material"
 			completions.append({
 				"tank_id": str(crafted_card.get("id", "")),

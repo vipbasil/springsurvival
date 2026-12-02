@@ -109,6 +109,11 @@ static func draw_journal_overlay(
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
 		return result
 
+	if str(entry.get("subject_kind", "")) == "goals":
+		_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
+		return result
+
 	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
 	if bool(entry.get("unread", false)) and not entry_locked:
 		draw_unread_badge.call(Rect2(Vector2(left_page.end.x - 24.0, left_page.position.y - 4.0), Vector2(18.0, 18.0)))
@@ -472,6 +477,70 @@ static func _draw_journal_index_page(
 		click_rects.append({"rect": item_rect, "page_index": int(category.get("page_index", 0))})
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(left_page.position.x, left_page.end.y - 10.0), "DISCOVERED / TOTAL", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
 	return click_rects
+
+## GOALS: the current goal with how to do it and its reward on the left; the
+## campaign list on the right - done goals ticked, the next ones by title.
+static func _draw_journal_goals_page(
+	canvas: Control,
+	left_page: Rect2,
+	right_page: Rect2,
+	entry: Dictionary,
+	panel_border: Color,
+	steel_dark: Color,
+	tape_shade: Color,
+	accent_dim: Color,
+	font_size_banner: int,
+	font_size_card_value: int,
+	font_size_card_meta: int,
+	wrap_text: Callable,
+	draw_outlined_text: Callable
+) -> void:
+	var font := ThemeDB.fallback_font
+	var goals: Array = Array(entry.get("goals", []))
+	var current := int(entry.get("goal_index", 0))
+	var paper_hi := Color(0.96, 0.92, 0.84)
+	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), "GOALS", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, paper_hi)
+	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "CAMPAIGN  %d / %d" % [mini(current, goals.size()), goals.size()], HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, paper_hi)
+	var y := left_page.position.y + 44.0
+	if current >= goals.size():
+		canvas.draw_string(font, Vector2(left_page.position.x, y), "Every goal is done.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_value + 2, steel_dark)
+	else:
+		var goal: Dictionary = Dictionary(goals[current])
+		canvas.draw_string(font, Vector2(left_page.position.x, y), "NOW", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+		var card := Rect2(Vector2(left_page.position.x, y + 8.0), Vector2(left_page.size.x - 8.0, 0.0))
+		var how_lines := Array(wrap_text.call(str(goal.get("how", "")), card.size.x - 20.0, font_size_card_value + 1, 8))
+		card.size.y = 44.0 + float(how_lines.size()) * 18.0 + 48.0
+		canvas.draw_rect(card, Color(0.84, 0.78, 0.62))
+		canvas.draw_rect(card, panel_border, false, 2.0)
+		canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 26.0), str(goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_banner, steel_dark)
+		for line_index in range(how_lines.size()):
+			canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 50.0 + float(line_index) * 18.0), str(how_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, steel_dark)
+		var reward_y := card.end.y - 16.0
+		canvas.draw_line(Vector2(card.position.x + 10.0, reward_y - 22.0), Vector2(card.end.x - 10.0, reward_y - 22.0), tape_shade, 1.0)
+		canvas.draw_string(font, Vector2(card.position.x + 10.0, reward_y), "REWARD  " + CampaignGoals.reward_text(goal), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, accent_dim)
+	canvas.draw_string(font, Vector2(left_page.position.x, left_page.end.y - 10.0), "Goals tick themselves; rewards land on the table.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+	# Campaign list: last done goals, the current one, then what comes next.
+	var row_height := 22.0
+	var max_rows := int((right_page.size.y - 44.0) / row_height)
+	var first := clampi(current - 4, 0, maxi(goals.size() - max_rows, 0))
+	var row_y := right_page.position.y + 40.0
+	for goal_index in range(first, mini(goals.size(), first + max_rows)):
+		var goal: Dictionary = Dictionary(goals[goal_index])
+		var box := Rect2(Vector2(right_page.position.x, row_y - 12.0), Vector2(13.0, 13.0))
+		var title := str(goal.get("title", ""))
+		if goal_index < current:
+			canvas.draw_rect(box, panel_border, false, 1.5)
+			canvas.draw_line(box.position + Vector2(2.0, 7.0), box.position + Vector2(5.5, 11.0), steel_dark, 2.0)
+			canvas.draw_line(box.position + Vector2(5.5, 11.0), box.position + Vector2(12.0, 1.0), steel_dark, 2.0)
+			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, tape_shade)
+		elif goal_index == current:
+			canvas.draw_rect(Rect2(Vector2(right_page.position.x - 4.0, row_y - 16.0), Vector2(right_page.size.x - 4.0, row_height)), Color(0.84, 0.78, 0.62))
+			canvas.draw_rect(box, steel_dark, false, 2.0)
+			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value + 1, steel_dark)
+		else:
+			canvas.draw_rect(box, tape_shade, false, 1.0)
+			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, Color(steel_dark, 0.55))
+		row_y += row_height
 
 static func _draw_journal_entry_sections(
 	canvas: Control,
