@@ -75,6 +75,7 @@ const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
 const ARK_SCENE_PATH := "res://scenes/main/ArkDeployment.tscn"
 # After the operator dies, the RUN ENDED plaque shows this long before the Ark.
 const RUN_END_TO_ARK_DELAY := 2.5
+const ASCENT_SECONDS := 1.6
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
@@ -124,6 +125,12 @@ var _table_charge_position := Vector2.ZERO
 var _table_journal_position := Vector2.ZERO
 var _table_operator_position := Vector2.ZERO
 var _table_trash_position := Vector2.ZERO
+var _table_satellite_position := Vector2.ZERO
+# Seconds the operator has sat on the SATELLITE card; at ASCENT_SECONDS the run saves and goes to the Ark.
+var _ascent_elapsed := 0.0
+# Set by a drop during play, so an operator saved on the satellite stays put
+# when the run is continued until the player drops them there again.
+var _ascent_armed := false
 var _table_drone_positions := {}
 var _table_cartridge_positions := {}
 var _table_blank_positions := {}
@@ -463,6 +470,8 @@ func _notification(what: int):
 		_set_cursor_shape(Control.CURSOR_ARROW)
 
 func _process(delta: float):
+	if _update_ascent(delta):
+		return
 	if GameState.has_active_run() and not GameState.is_run_active():
 		_run_end_elapsed += delta
 		if _run_end_elapsed >= RUN_END_TO_ARK_DELAY:
@@ -1435,7 +1444,7 @@ func _get_journal_research_subject(rect: Rect2) -> Dictionary:
 	for card_index in range(cards.size() - 1, -1, -1):
 		var card_info: Dictionary = cards[card_index]
 		var kind := str(card_info.get("kind", ""))
-		if kind in ["journal_card", "operator", "trash_card", "blueprint"]:
+		if kind in ["journal_card", "operator", "trash_card", "satellite_card", "blueprint"]:
 			continue
 		if not _has_meaningful_overlap(journal_rect, Rect2(card_info.get("rect", Rect2())), 0.30):
 			continue
@@ -1527,7 +1536,7 @@ func _get_active_blueprint_craft_state(rect: Rect2) -> Dictionary:
 		var operator_present := false
 		for card_info in visual_cards:
 			var kind := str(card_info.get("kind", ""))
-			if kind in ["bench_card", "route_card", "charge_card", "journal_card", "trash_card"]:
+			if kind in ["bench_card", "route_card", "charge_card", "journal_card", "trash_card", "satellite_card"]:
 				continue
 			if not _has_meaningful_overlap(machine_rect, Rect2(card_info.get("rect", Rect2())), 0.30):
 				continue
@@ -1720,9 +1729,6 @@ func _parse_material_requirement(part: String) -> Dictionary:
 	}
 
 func _input(event: InputEvent):
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _get_ark_button_rect().has_point(event.position):
-		_go_to_ark()
-		return
 	if _journal_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var modal_click: InputEventMouseButton = event
@@ -1764,6 +1770,8 @@ func _input(event: InputEvent):
 			var lead_id = WorkshopStackRuntimeData.get_drag_identifier(_active_drag)
 			_complete_drag(_drag_mouse_root)
 			_place_stack_followers(lead_kind, lead_id)
+			if lead_kind == "operator" or lead_kind == "satellite_card":
+				_ascent_armed = true
 			_active_drag.clear()
 			_drag_candidate.clear()
 			_drag_pickup_offset = Vector2.ZERO
@@ -1790,16 +1798,57 @@ func _draw():
 		_draw_storage_overlay()
 	if not GameState.is_run_active():
 		_draw_run_end_overlay()
-	_draw_ark_button()
 
-func _get_ark_button_rect() -> Rect2:
-	return Rect2(Vector2(size.x - 24.0 - 52.0, 3.0), Vector2(52.0, 18.0))
+## Puts a run's first SATELLITE card on an empty spot of the table (right side
+## first), so it does not land on a card the player already placed there.
+func _place_new_satellite_card() -> void:
+	var rect := _rect_in_root(map_region)
+	var workspace := _get_table_workspace_rect(rect)
+	var occupied: Array = []
+	for card_info in _get_table_visual_cards(rect):
+		if str(card_info.get("kind", "")) != "satellite_card":
+			occupied.append(Rect2(card_info.get("rect", Rect2())))
+	var step := 16.0
+	var x := workspace.end.x - CARD_SIZE.x - 12.0
+	while x >= workspace.position.x:
+		var y := workspace.position.y + 12.0
+		while y + CARD_SIZE.y <= workspace.end.y:
+			var candidate := Rect2(Vector2(x, y), CARD_SIZE)
+			var free := true
+			for other in occupied:
+				if Rect2(other).intersects(candidate):
+					free = false
+					break
+			if free:
+				_set_table_card_position("satellite_card", 0, candidate.position)
+				queue_redraw()
+				return
+			y += step
+		x -= step
+	_set_table_card_position("satellite_card", 0, _table_satellite_position)
 
-func _draw_ark_button() -> void:
-	var button_rect := _get_ark_button_rect()
-	draw_rect(button_rect, STEEL_DARK)
-	draw_rect(button_rect, ACCENT_DIM, false, 1.0)
-	draw_string(ThemeDB.fallback_font, Vector2(button_rect.position.x, button_rect.position.y + 13.0), "ARK", HORIZONTAL_ALIGNMENT_CENTER, button_rect.size.x, FONT_SIZE_CARD_VALUE + 1, TEXT)
+## The operator dropped onto the SATELLITE card (or the satellite onto the
+## operator) and left there for ASCENT_SECONDS saves the run and goes back up
+## to the Ark. Returns true once the scene is changing.
+func _update_ascent(delta: float) -> bool:
+	var on_satellite := _ascent_armed and GameState.is_run_active() \
+		and not _is_dragging_table_card("operator", 0) \
+		and not _is_dragging_table_card("satellite_card", 0) \
+		and _has_meaningful_overlap(Rect2(_table_satellite_position, CARD_SIZE), Rect2(_table_operator_position, CARD_SIZE), 0.30)
+	if not on_satellite:
+		_ascent_armed = _ascent_armed and (_is_dragging_table_card("operator", 0) or _is_dragging_table_card("satellite_card", 0))
+		if _ascent_elapsed > 0.0:
+			_ascent_elapsed = 0.0
+			queue_redraw()
+		return false
+	_ascent_elapsed += delta
+	queue_redraw()
+	if _ascent_elapsed < ASCENT_SECONDS:
+		return false
+	_ascent_elapsed = 0.0
+	_ascent_armed = false
+	_go_to_ark()
+	return true
 
 ## Saves the deployment and returns to the Ark deployment scene.
 func _go_to_ark() -> void:
@@ -1868,6 +1917,13 @@ func _ensure_table_layout(rect: Rect2):
 		CARD_SIZE,
 		workspace
 	)
+	if _table_satellite_position == Vector2.ZERO:
+		var satellite_default := Vector2(workspace.end.x - CARD_SIZE.x - 20.0, workspace.position.y + workspace.size.y * 0.5 - CARD_SIZE.y * 0.5)
+		if GameState.get_workshop_card_position("satellite_card", _UNSAVED_POSITION) == _UNSAVED_POSITION:
+			# First time in this run (saves from before the satellite existed):
+			# look for an empty spot once the other cards are laid out.
+			call_deferred("_place_new_satellite_card")
+		_table_satellite_position = _clamp_table_position(GameState.get_workshop_card_position("satellite_card", satellite_default), CARD_SIZE, workspace)
 
 	_sync_drone_card_positions(workspace)
 	_sync_programmed_cartridge_positions(workspace)
@@ -2028,6 +2084,8 @@ func _complete_drag(drop_root: Vector2):
 			_complete_machine_card_drag("journal", drop_root, CARD_SIZE)
 		"trash_card":
 			_complete_machine_card_drag("trash", drop_root, CARD_SIZE)
+		"satellite_card":
+			_complete_machine_card_drag("satellite", drop_root, CARD_SIZE)
 
 func _update_cursor_state(root_point: Vector2):
 	_set_cursor_shape(_cursor_shape_for_point(root_point))
@@ -2545,6 +2603,8 @@ func _get_table_card_position(kind: String, identifier):
 			return _table_journal_position
 		"trash_card":
 			return _table_trash_position
+		"satellite_card":
+			return _table_satellite_position
 		"operator":
 			return _table_operator_position
 		"cartridge":
@@ -2573,6 +2633,9 @@ func _set_table_card_position(kind: String, identifier, position: Vector2) -> vo
 		"trash_card":
 			_table_trash_position = position
 			GameState.set_workshop_card_position("trash_card", position)
+		"satellite_card":
+			_table_satellite_position = position
+			GameState.set_workshop_card_position("satellite_card", position)
 		"operator":
 			_table_operator_position = position
 			GameState.set_workshop_card_position("operator_card", position)
@@ -2847,6 +2910,9 @@ func _complete_machine_card_drag(kind: String, drop_root: Vector2, card_size: Ve
 	elif kind == "trash":
 		_table_trash_position = clamped
 		GameState.set_workshop_card_position("trash_card", clamped)
+	elif kind == "satellite":
+		_table_satellite_position = clamped
+		GameState.set_workshop_card_position("satellite_card", clamped)
 
 func _draw_table_visual_card(card_info: Dictionary) -> void:
 	match str(card_info.get("kind", "")):
@@ -2893,6 +2959,8 @@ func _draw_table_visual_card(card_info: Dictionary) -> void:
 			_draw_table_drone_card(Dictionary(card_info["slot"]))
 		"trash_card":
 			WorkshopArtData.draw_trash_card(self, Rect2(card_info["rect"]), _active_drag.is_empty() == false and _is_point_in_recycle_zone(_drag_mouse_root))
+		"satellite_card":
+			WorkshopArtData.draw_satellite_card(self, Rect2(card_info["rect"]), _ascent_elapsed > 0.0)
 
 func _draw_map_bay(rect: Rect2):
 	var workspace := _get_table_workspace_rect(rect)
@@ -2905,6 +2973,8 @@ func _draw_map_bay(rect: Rect2):
 		_draw_table_visual_card(card_info)
 	for process_info in _get_active_process_overlays(rect):
 		_draw_process_bar(Rect2(process_info["rect"]), float(process_info["progress"]))
+	if _ascent_elapsed > 0.0:
+		_draw_process_bar(Rect2(_table_satellite_position, CARD_SIZE), _ascent_elapsed / ASCENT_SECONDS)
 	if GameState.has_unread_journal_entries():
 		_draw_unread_badge(Rect2(Vector2(_table_journal_position.x + CARD_SIZE.x - 18.0, _table_journal_position.y - 6.0), Vector2(18.0, 18.0)))
 
@@ -3007,6 +3077,8 @@ func _draw_drag_overlay():
 		WorkshopArtData.draw_operator_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), operator_drag_state, _get_operator_card_name(), _get_operator_card_focus(), _get_current_operator_photo())
 	elif drag_kind == "trash_card":
 		WorkshopArtData.draw_trash_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), false)
+	elif drag_kind == "satellite_card":
+		WorkshopArtData.draw_satellite_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), false)
 	elif drag_kind == "bench_card":
 		WorkshopArtData.draw_machine_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), "bench")
 	elif drag_kind == "route_card":
@@ -3745,6 +3817,13 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 			"kind": "trash_card",
 			"rect": trash_rect,
 			"z": trash_rect.end.y,
+		})
+	if not _is_dragging_table_card("satellite_card", 0):
+		var satellite_rect := Rect2(_table_satellite_position, CARD_SIZE)
+		cards.append({
+			"kind": "satellite_card",
+			"rect": satellite_rect,
+			"z": satellite_rect.end.y,
 		})
 	for kind in WorkshopCardRuntimeData.STATE_TABLE_CARD_KINDS:
 		_append_state_table_visual_cards(cards, kind, rect)

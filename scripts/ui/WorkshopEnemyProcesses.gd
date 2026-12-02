@@ -46,7 +46,7 @@ static func get_card_interaction_target(
 	for card_index in range(cards.size() - 1, -1, -1):
 		var card_info: Dictionary = Dictionary(cards[card_index])
 		var kind := str(card_info.get("kind", ""))
-		if kind in ["enemy", "operator", "bot", "dog", "bench_card", "route_card", "charge_card", "journal_card", "trash_card"]:
+		if kind in ["enemy", "operator", "bot", "dog", "bench_card", "route_card", "charge_card", "journal_card", "trash_card", "satellite_card"]:
 			continue
 		if kind == "enemy" and str(card_info.get("enemy_id", "")) == enemy_id:
 			continue

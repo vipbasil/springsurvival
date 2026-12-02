@@ -882,6 +882,40 @@ static func draw_earth_card(canvas: Control, rect: Rect2, active: bool) -> void:
 	canvas.draw_arc(center, radius + 1.0, 0.0, TAU, 48, Color(0.55, 0.70, 0.82, 0.8), 1.5)
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "DROP ZONE", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
 
+## SATELLITE: the uplink back to the Ark. Stack the operator on it to go up.
+static func draw_satellite_card(canvas: Control, rect: Rect2, active: bool) -> void:
+	var shell := _draw_card_variant(canvas, rect, "location", active)
+	var face_rect: Rect2 = shell["face_rect"]
+	var art_rect: Rect2 = shell["art_rect"]
+	var info_rect: Rect2 = shell["info_rect"]
+	_draw_band_title(canvas, face_rect, "SATELLITE", Color(0.14, 0.16, 0.20))
+	canvas.draw_rect(art_rect, Color(0.06, 0.07, 0.10))
+	for star in [Vector2(0.10, 0.20), Vector2(0.84, 0.14), Vector2(0.72, 0.84), Vector2(0.22, 0.76), Vector2(0.90, 0.60), Vector2(0.46, 0.10)]:
+		canvas.draw_rect(Rect2(art_rect.position + art_rect.size * star, Vector2(2.0, 2.0)), Color(0.85, 0.84, 0.76))
+	# A sliver of Earth below, the satellite above it.
+	canvas.draw_arc(art_rect.get_center() + Vector2(0.0, art_rect.size.y * 1.15), art_rect.size.y * 0.80, PI * 1.32, PI * 1.68, 24, Color(0.19, 0.36, 0.55), 6.0)
+	var c := art_rect.get_center() + Vector2(0.0, -4.0)
+	var u := 4.0
+	var panel := Color(0.24, 0.34, 0.58)
+	var panel_line := Color(0.50, 0.62, 0.82)
+	var body := Color(0.80, 0.70, 0.40)
+	for side in [-1.0, 1.0]:
+		var panel_rect := Rect2(c + Vector2(side * u * 2.5 - (u * 6.0 if side < 0.0 else 0.0), -u * 1.5), Vector2(u * 6.0, u * 3.0))
+		canvas.draw_rect(panel_rect, panel)
+		for i in range(1, 3):
+			var x := panel_rect.position.x + panel_rect.size.x * float(i) / 3.0
+			canvas.draw_line(Vector2(x, panel_rect.position.y), Vector2(x, panel_rect.end.y), panel_line, 1.0)
+		canvas.draw_rect(panel_rect, panel_line, false, 1.0)
+		canvas.draw_line(c + Vector2(side * u * 1.5, 0.0), c + Vector2(side * u * 2.5, 0.0), body, 2.0)
+	canvas.draw_rect(Rect2(c - Vector2(u * 1.5, u * 2.0), Vector2(u * 3.0, u * 4.0)), body)
+	canvas.draw_rect(Rect2(c - Vector2(u * 1.5, u * 2.0), Vector2(u * 3.0, u * 4.0)), Color(0.45, 0.38, 0.20), false, 1.0)
+	canvas.draw_line(c + Vector2(0.0, u * 2.0), c + Vector2(0.0, u * 3.5), body, 2.0)
+	canvas.draw_arc(c + Vector2(0.0, u * 4.5), u * 1.2, 0.0, PI, 8, body, 2.0)
+	if active:
+		for ring in range(1, 3):
+			canvas.draw_arc(c + Vector2(0.0, -u * 2.0), u * (1.5 + float(ring) * 1.4), PI * 1.15, PI * 1.85, 10, Color(0.94, 0.86, 0.50, 0.9), 1.0)
+	canvas.draw_string(ThemeDB.fallback_font, Vector2(info_rect.position.x, info_rect.position.y + 15.0), "UPLINK: ARK", HORIZONTAL_ALIGNMENT_CENTER, info_rect.size.x, 9, Color(0.30, 0.27, 0.18))
+
 static func _earth_land_noise(x: int, y: int) -> float:
 	# Smooth value noise from a few hashed lattice points: continents, not static.
 	var fx := float(x) / 3.0

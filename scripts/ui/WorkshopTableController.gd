@@ -8,6 +8,7 @@ const CONTROL_CARD_KINDS := {
 	"charge_card": true,
 	"journal_card": true,
 	"trash_card": true,
+	"satellite_card": true,
 	"operator": true,
 }
 
@@ -115,7 +116,7 @@ static func build_top_card_drag_state(root_point: Vector2, top_card: Dictionary)
 			var bot_index2 := int(top_card.get("bot_index", -1))
 			base["identifier"] = bot_index2
 			base["bot_index"] = bot_index2
-		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card":
+		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card", "satellite_card":
 			pass
 		_:
 			return {}
@@ -137,6 +138,6 @@ static func is_valid_drop_target(active_drag: Dictionary, drop_rect: Rect2, opti
 			return bool(options.get("in_table_workspace", false)) or bool(options.get("in_recycle_zone", false)) or bool(options.get("overlaps_operator", false))
 		"bot", "blank", "operator", "enemy":
 			return bool(options.get("in_table_workspace", false)) or bool(options.get("in_route_machine", false))
-		"bench_card", "route_card", "charge_card", "trash_card":
+		"bench_card", "route_card", "charge_card", "trash_card", "satellite_card":
 			return bool(options.get("in_table_workspace", false))
 	return false

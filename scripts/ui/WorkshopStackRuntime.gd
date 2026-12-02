@@ -15,7 +15,7 @@ class_name WorkshopStackRuntime
 const STACK_OFFSET := Vector2(0.0, 24.0)
 # How close a card must be to a column slot to count as sitting in it.
 const SLOT_TOLERANCE := 8.0
-const CONTROL_CARD_KINDS := ["bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card"]
+const CONTROL_CARD_KINDS := ["bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card", "satellite_card"]
 
 static func get_visual_card_identifier(card_info: Dictionary):
 	var kind := str(card_info.get("kind", ""))
