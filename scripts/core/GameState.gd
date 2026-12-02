@@ -493,6 +493,39 @@ func start_new_run_with_operator(profile_id: String) -> bool:
 	EventBus.outside_world_changed.emit()
 	return true
 
+# Full fresh start, unlike a redeployment after death (start_new_run_with_operator
+# keeps the journal). Backs up the save file, then clears the run, the journal
+# and the shelter leaks in memory so the next screen is operator selection.
+# Returns the backup path ("" when there was no save).
+func start_new_game() -> String:
+	var backup_path := ""
+	if FileAccess.file_exists(CARTRIDGE_STORAGE_PATH):
+		var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
+		backup_path = "%s.newgame_%s.bak" % [CARTRIDGE_STORAGE_PATH, stamp]
+		var source := ProjectSettings.globalize_path(CARTRIDGE_STORAGE_PATH)
+		if DirAccess.copy_absolute(source, ProjectSettings.globalize_path(backup_path)) != OK:
+			push_error("New game: could not back up the save, keeping it")
+			return ""
+		DirAccess.remove_absolute(source)
+	programmed_cartridges.clear()
+	_initialize_operator_state()
+	_initialize_bot_loadouts()
+	_initialize_outside_objects()
+	location_cards = []
+	enemy_cards = []
+	dog_cards = []
+	material_cards = []
+	blueprint_cards = []
+	crafted_cards = []
+	equipment_cards = []
+	journal_entries = []
+	shelter_leaks = _default_shelter_leaks()
+	workshop_layout = {}
+	_initialize_power_unit_slots()
+	_initialize_blank_slots()
+	selected_cartridge_id = ""
+	return backup_path
+
 func _get_start_operator_profile(profile_id: String) -> Dictionary:
 	var normalized_id := profile_id.strip_edges().to_lower()
 	if normalized_id.is_empty():

@@ -72,6 +72,7 @@ const CARD_SIZE := Vector2(128.0, 156.0)
 const DRAG_THRESHOLD := 6.0
 const DROP_OVERLAP_RATIO := 0.18
 const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
+const NEW_GAME_CONFIRM_MS := 3000
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
@@ -131,6 +132,8 @@ var _table_cartridge_positions := {}
 var _table_blank_positions := {}
 # Cards stacked on the dragged card; they move with it (see _collect_stack_followers).
 var _drag_followers: Array = []
+# NEW GAME button: first click arms it, a second click within NEW_GAME_CONFIRM_MS starts over.
+var _new_game_armed_until_ms := 0
 var _table_location_positions := {}
 var _table_enemy_positions := {}
 var _table_dog_positions := {}
@@ -463,6 +466,9 @@ func _notification(what: int):
 		_set_cursor_shape(Control.CURSOR_ARROW)
 
 func _process(delta: float):
+	if _new_game_armed_until_ms > 0 and Time.get_ticks_msec() > _new_game_armed_until_ms:
+		_new_game_armed_until_ms = 0
+		queue_redraw()
 	if _operator_selection_open:
 		return
 	_tick_combat_feedback(delta)
@@ -1723,6 +1729,9 @@ func _input(event: InputEvent):
 			_handle_operator_selection_click(operator_click.position)
 			queue_redraw()
 		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _get_new_game_button_rect().has_point(event.position):
+		_handle_new_game_click()
+		return
 	if _journal_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var modal_click: InputEventMouseButton = event
@@ -1793,6 +1802,34 @@ func _draw():
 		_draw_storage_overlay()
 	if not GameState.is_run_active():
 		_draw_run_end_overlay()
+	_draw_new_game_button()
+
+func _is_new_game_armed() -> bool:
+	return _new_game_armed_until_ms > 0 and Time.get_ticks_msec() <= _new_game_armed_until_ms
+
+func _get_new_game_button_rect() -> Rect2:
+	var width := 150.0 if _is_new_game_armed() else 78.0
+	return Rect2(Vector2(size.x - 24.0 - width, 3.0), Vector2(width, 18.0))
+
+func _draw_new_game_button() -> void:
+	var button_rect := _get_new_game_button_rect()
+	var armed := _is_new_game_armed()
+	draw_rect(button_rect, Color(0.45, 0.16, 0.12) if armed else STEEL_DARK)
+	draw_rect(button_rect, ACCENT if armed else ACCENT_DIM, false, 1.0)
+	var label := "CLICK AGAIN TO RESTART" if armed else "NEW GAME"
+	draw_string(ThemeDB.fallback_font, Vector2(button_rect.position.x, button_rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_CENTER, button_rect.size.x, FONT_SIZE_CARD_VALUE + 1, TEXT)
+
+func _handle_new_game_click() -> void:
+	if not _is_new_game_armed():
+		_new_game_armed_until_ms = Time.get_ticks_msec() + NEW_GAME_CONFIRM_MS
+		queue_redraw()
+		return
+	_new_game_armed_until_ms = 0
+	var backup_path := GameState.start_new_game()
+	if not backup_path.is_empty():
+		print("New game: previous save backed up to ", ProjectSettings.globalize_path(backup_path))
+	# Reload so every table position, timer and process starts clean.
+	get_tree().reload_current_scene()
 
 func _open_programming_scene():
 	var blocker := _get_programming_bench_blocker()
