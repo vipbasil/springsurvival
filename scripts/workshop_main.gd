@@ -12,6 +12,7 @@ const WorkshopUnitInteractionsRuntimeData := preload("res://scripts/ui/WorkshopU
 const WorkshopUnitRuntimeData := preload("res://scripts/ui/WorkshopUnitRuntime.gd")
 const WorkshopTableCardDataRuntimeData := preload("res://scripts/ui/WorkshopTableCardDataRuntime.gd")
 const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
+const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
 const PROGRAMMING_SCENE_PATH := "res://scenes/main/ProgrammingMain.tscn"
 const MACHINE_CAPACITY := 48.0
@@ -70,8 +71,6 @@ const MACHINE_CARD_SHADE := Color(0.26, 0.11, 0.10)
 const CARD_SIZE := Vector2(128.0, 156.0)
 const DRAG_THRESHOLD := 6.0
 const DROP_OVERLAP_RATIO := 0.18
-# Shift between cards in a stack: enough to keep each card's title strip visible.
-const STACK_OFFSET := Vector2(0.0, 24.0)
 const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
@@ -245,15 +244,14 @@ func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 	# Cards without a saved position start as a tidy column at the kind's
 	# default spot, moved up just enough for the whole column to fit.
 	if not unsaved_ids.is_empty():
-		var anchor := _get_default_state_table_card_position(kind, 0, workspace)
-		var column_height := STACK_OFFSET.y * float(unsaved_ids.size() - 1)
-		var start_y := maxf(minf(anchor.y, workspace.end.y - CARD_SIZE.y - column_height), workspace.position.y)
+		var column_positions := WorkshopStackRuntimeData.build_column_positions(
+			_get_default_state_table_card_position(kind, 0, workspace),
+			unsaved_ids.size(),
+			CARD_SIZE,
+			workspace
+		)
 		for column_index in range(unsaved_ids.size()):
-			store[unsaved_ids[column_index]] = _clamp_table_position(
-				Vector2(anchor.x, start_y) + STACK_OFFSET * float(column_index),
-				CARD_SIZE,
-				workspace
-			)
+			store[unsaved_ids[column_index]] = _clamp_table_position(Vector2(column_positions[column_index]), CARD_SIZE, workspace)
 	for card_id in store.keys():
 		if not valid_ids.has(card_id):
 			store.erase(card_id)
@@ -1763,7 +1761,7 @@ func _input(event: InputEvent):
 		_drag_mouse_root = mouse_button.position
 		if not _active_drag.is_empty():
 			var lead_kind := str(_active_drag.get("kind", ""))
-			var lead_id = _get_drag_identifier(_active_drag)
+			var lead_id = WorkshopStackRuntimeData.get_drag_identifier(_active_drag)
 			_complete_drag(_drag_mouse_root)
 			_place_stack_followers(lead_kind, lead_id)
 			_active_drag.clear()
@@ -2632,63 +2630,15 @@ func _has_meaningful_overlap(target_rect: Rect2, drop_rect: Rect2, min_ratio: fl
 	return overlap.size.x * overlap.size.y >= CARD_SIZE.x * CARD_SIZE.y * min_ratio
 
 # --- Stacks -----------------------------------------------------------------
-# A stack is a tidy column: each card sits STACK_OFFSET below the one under it.
+# Rules live in WorkshopStackRuntime; this file owns positions and saving.
 # Moving any card moves it together with every card stacked on top of it.
 
-func _get_visual_card_identifier(card_info: Dictionary):
-	var kind := str(card_info.get("kind", ""))
-	match kind:
-		"cartridge":
-			return str(card_info.get("cartridge_id", ""))
-		"blank":
-			return int(card_info.get("blank_index", -1))
-		"bot":
-			return int(card_info.get("bot_index", -1))
-		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card":
-			return 0
-		_:
-			return str(card_info.get("%s_id" % kind, ""))
-
-func _get_drag_identifier(drag_state: Dictionary):
-	var kind := str(drag_state.get("kind", ""))
-	match kind:
-		"blank", "bot":
-			return int(drag_state.get("identifier", -1))
-		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card":
-			return 0
-		_:
-			return str(drag_state.get("identifier", ""))
-
 func _collect_stack_followers(drag_state: Dictionary) -> Array:
-	var followers: Array = []
-	var lead_rect := Rect2(drag_state.get("rect", Rect2()))
-	if lead_rect == Rect2():
-		return followers
-	var cards := _get_table_visual_cards(_rect_in_root(map_region))
-	var lead_kind := str(drag_state.get("kind", ""))
-	var lead_id = _get_drag_identifier(drag_state)
-	var next_position := lead_rect.position + STACK_OFFSET
-	for _step in range(cards.size()):
-		var next_card: Dictionary = {}
-		for card_info in cards:
-			if Rect2(card_info.get("rect", Rect2())).position.distance_to(next_position) < 8.0:
-				next_card = card_info
-		if next_card.is_empty():
-			break
-		var kind := str(next_card.get("kind", ""))
-		var identifier = _get_visual_card_identifier(next_card)
-		if kind == lead_kind and str(identifier) == str(lead_id):
-			break
-		if _is_card_locked_by_active_process(kind, identifier):
-			break
-		followers.append({
-			"kind": kind,
-			"identifier": identifier,
-			"card_info": next_card,
-			"offset": Rect2(next_card["rect"]).position - lead_rect.position,
-		})
-		next_position = Rect2(next_card["rect"]).position + STACK_OFFSET
-	return followers
+	return WorkshopStackRuntimeData.collect_followers(
+		_get_table_visual_cards(_rect_in_root(map_region)),
+		drag_state,
+		Callable(self, "_is_card_locked_by_active_process")
+	)
 
 func _place_stack_followers(lead_kind: String, lead_id) -> void:
 	var followers := _drag_followers
@@ -2704,18 +2654,6 @@ func _place_stack_followers(lead_kind: String, lead_id) -> void:
 	for follower in followers:
 		var target := _clamp_table_position(Vector2(lead_position) + Vector2(follower.get("offset", Vector2.ZERO)), CARD_SIZE, workspace)
 		_set_table_card_position(str(follower.get("kind", "")), follower.get("identifier"), target)
-
-func _shift_visual_card(card_info: Dictionary, delta: Vector2) -> Dictionary:
-	var moved := card_info.duplicate(true)
-	moved["rect"] = Rect2(Rect2(card_info.get("rect", Rect2())).position + delta, CARD_SIZE)
-	if moved.has("slot"):
-		var slot: Dictionary = Dictionary(moved["slot"])
-		for key in ["rect", "body_hotspot", "tape_badge_rect"]:
-			if slot.has(key):
-				var r := Rect2(slot[key])
-				slot[key] = Rect2(r.position + delta, r.size)
-		moved["slot"] = slot
-	return moved
 
 func _get_table_card_position(kind: String, identifier):
 	match kind:
@@ -2769,45 +2707,19 @@ func _set_table_card_position(kind: String, identifier, position: Vector2) -> vo
 		_:
 			_set_state_table_card_position(kind, str(identifier), position)
 
-# Dropping a card onto another card snaps it into a tidy column: same x as the
-# card it was dropped on, shifted down by STACK_OFFSET so the title strip of
-# every card above stays visible. Dropping onto any card of an existing column
-# adds the card at the end of that column. Cards still overlap, so every
-# overlap-driven process (research, crafting, fights, capture) works as before.
+# Dropping a card onto another card snaps it into that card's column (see
+# WorkshopStackRuntime.find_stack_position). exclude_* skips a card that is not
+# placed yet, such as a freshly generated one.
 func _snap_drop_to_stack(position: Vector2, card_size: Vector2, exclude_kind: String = "", exclude_id: String = "") -> Vector2:
 	var table_rect := _rect_in_root(map_region)
 	var cards: Array = []
 	for card_info in _get_table_visual_cards(table_rect):
-		if not exclude_kind.is_empty() and str(card_info.get("kind", "")) == exclude_kind and str(_get_visual_card_identifier(card_info)) == exclude_id:
+		if not exclude_kind.is_empty() and str(card_info.get("kind", "")) == exclude_kind and str(WorkshopStackRuntimeData.get_visual_card_identifier(card_info)) == exclude_id:
 			continue
 		cards.append(card_info)
-	var drop_rect := Rect2(position, card_size)
-	var target_rect := Rect2()
-	var found := false
-	var best_area := 0.0
-	# The target is the card the drop covers most. Cards are sorted
-	# bottom-to-top, so on a tie the card drawn on top wins.
-	for card_info in cards:
-		var card_rect := Rect2(card_info.get("rect", Rect2()))
-		if not _has_meaningful_overlap(card_rect, drop_rect):
-			continue
-		var area := card_rect.intersection(drop_rect).get_area()
-		if area >= best_area:
-			best_area = area
-			target_rect = card_rect
-			found = true
-	if not found:
+	var snapped := WorkshopStackRuntimeData.find_stack_position(cards, position, card_size, Callable(self, "_has_meaningful_overlap"))
+	if snapped == position:
 		return position
-	var snapped := target_rect.position + STACK_OFFSET
-	for _step in range(cards.size()):
-		var slot_taken := false
-		for card_info in cards:
-			if Rect2(card_info.get("rect", Rect2())).position.distance_to(snapped) < 8.0:
-				slot_taken = true
-				break
-		if not slot_taken:
-			break
-		snapped += STACK_OFFSET
 	return _clamp_table_position(snapped, card_size, _get_table_workspace_rect(table_rect))
 
 func _set_dropped_state_card_position(kind: String, card_id: String, position: Vector2) -> void:
@@ -3226,7 +3138,9 @@ func _draw_drag_overlay():
 	elif drag_kind == "journal_card":
 		WorkshopArtData.draw_machine_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), "journal")
 	for follower in _drag_followers:
-		_draw_table_visual_card(_shift_visual_card(Dictionary(follower.get("card_info", {})), preview_rect.position + Vector2(follower.get("offset", Vector2.ZERO)) - Rect2(Dictionary(follower.get("card_info", {})).get("rect", Rect2())).position))
+		var follower_card := Dictionary(follower.get("card_info", {}))
+		var follower_target := preview_rect.position + Vector2(follower.get("offset", Vector2.ZERO))
+		_draw_table_visual_card(WorkshopStackRuntimeData.shift_visual_card(follower_card, follower_target - Rect2(follower_card.get("rect", Rect2())).position))
 
 func _get_active_process_overlays(rect: Rect2) -> Array:
 	var overlays: Array = []
@@ -3961,12 +3875,9 @@ func _get_top_table_card_at_point(rect: Rect2, root_point: Vector2) -> Dictionar
 func _is_dragging_table_card(kind: String, identifier) -> bool:
 	if WorkshopTableControllerData.is_dragging_table_card(_active_drag, kind, identifier):
 		return true
-	if _active_drag.is_empty() or _drag_followers.is_empty():
+	if _active_drag.is_empty():
 		return false
-	for follower in _drag_followers:
-		if str(follower.get("kind", "")) == kind and str(follower.get("identifier")) == str(identifier):
-			return true
-	return false
+	return WorkshopStackRuntimeData.is_follower(_drag_followers, kind, identifier)
 
 func _draw_table_drone_card(slot: Dictionary):
 	var card_index: int = int(slot["index"])
