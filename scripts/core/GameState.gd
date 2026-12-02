@@ -3834,6 +3834,55 @@ func _predict_bot_trail(bot_index: int) -> Array:
 			predicted_trail.pop_front()
 	return predicted_trail
 
+## A dry run of a punched tape for the programming bench: the drone starts
+## at the shelter facing north and runs the tape with no effect on the world.
+## Returns {"steps": [{position, facing, op}], "end": "home" | "out" | "empty"};
+## steps[0] is the start, then one entry per instruction executed.
+func simulate_tape_rows(rows: Array) -> Dictionary:
+	var program := _decode_program_from_rows(rows)
+	var shelter := get_shelter_position()
+	var steps: Array = [{"position": shelter, "facing": START_FACING, "op": ""}]
+	if program.is_empty():
+		return {"steps": steps, "end": "empty"}
+	var state: Dictionary = {}
+	for loadout in bot_loadouts:
+		if str(Dictionary(loadout).get("drone_type", "spider")) == "spider":
+			state = Dictionary(loadout).duplicate(true)
+			break
+	if state.is_empty() and not bot_loadouts.is_empty():
+		state = Dictionary(bot_loadouts[0]).duplicate(true)
+	state["drone_type"] = "spider"
+	state["outside_status"] = "active"
+	state["outside_position"] = shelter
+	state["outside_facing"] = START_FACING
+	state["outside_acc"] = 0
+	state["outside_ptr"] = 0
+	state["outside_trail"] = [shelter]
+	state["power_charge"] = BOT_POWER_CAPACITY
+	state["max_power_charge"] = BOT_POWER_CAPACITY
+	_clear_bot_mission_state(state)
+	for _step_index in range(MAX_PREDICTION_STEPS):
+		var pointer := int(state.get("outside_ptr", 0))
+		var op := ""
+		if pointer >= 0 and pointer < program.size():
+			op = str(Dictionary(program[pointer]).get("name", ""))
+		var result := _execute_instruction_on_state(state, program, false, false)
+		state = result["state"]
+		steps.append({
+			"position": Vector2(state.get("outside_position", shelter)),
+			"facing": str(state.get("outside_facing", START_FACING)),
+			"op": op,
+		})
+		if str(state.get("outside_status", "active")) != "active":
+			break
+		if int(state.get("outside_ptr", 0)) >= program.size():
+			break
+	var end_position := Vector2(Dictionary(steps[-1]).get("position", shelter))
+	return {"steps": steps, "end": "home" if end_position == shelter else "out"}
+
+func get_material_total(material_type: String) -> int:
+	return _get_total_material_quantity(material_type)
+
 func _get_direction_vector(facing: String) -> Vector2:
 	match facing:
 		"north":

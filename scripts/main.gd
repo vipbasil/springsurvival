@@ -1,106 +1,62 @@
 extends Node2D
 
-const CELL_SIZE := 32.0
-const STEP_INTERVAL := 0.45
+## The programming bench: the punch machine, the outside map that dry-runs the
+## tape as it is punched, a PAPER card to patch the last row, and EXIT.
+
 const WORKSHOP_SCENE_PATH := "res://scenes/main/Main.tscn"
 
-@onready var automaton = $World/Automata/Automaton
-@onready var grid = $World/GridMap
-@onready var back_button: Button = get_node_or_null("UI/BackToWorkshopButton")
-@onready var punch_machine = get_node_or_null("UI/PunchMachine")
-@onready var save_cartridge_dialog: ConfirmationDialog = get_node_or_null("UI/SaveCartridgeDialog")
-@onready var cartridge_label_edit: LineEdit = get_node_or_null("UI/SaveCartridgeDialog/DialogVBox/CartridgeLabelEdit")
-
-var _step_cooldown := 0.0
+@onready var exit_button: Button = $UI/ExitButton
+@onready var punch_machine = $UI/PunchMachine
+@onready var bench_map = $UI/BenchMap
+@onready var paper_card = $UI/PaperCard
+@onready var save_cartridge_dialog: ConfirmationDialog = $UI/SaveCartridgeDialog
+@onready var cartridge_label_edit: LineEdit = $UI/SaveCartridgeDialog/DialogVBox/CartridgeLabelEdit
 
 func _ready():
-	EventBus.step_executed.connect(_on_step_executed)
-	EventBus.automaton_moved.connect(_on_automaton_moved)
-	EventBus.energy_changed.connect(_on_energy_changed)
-	EventBus.status_changed.connect(_on_status_changed)
-	EventBus.acc_changed.connect(_on_acc_changed)
-	EventBus.ptr_changed.connect(_on_ptr_changed)
-	if back_button:
-		back_button.pressed.connect(_on_back_to_workshop_pressed)
-	if save_cartridge_dialog:
-		save_cartridge_dialog.confirmed.connect(_on_save_cartridge_confirmed)
-		save_cartridge_dialog.close_requested.connect(_on_save_cartridge_canceled)
+	exit_button.pressed.connect(_on_exit_pressed)
+	punch_machine.tape_changed.connect(_on_tape_changed)
+	paper_card.dropped.connect(_on_paper_dropped)
+	save_cartridge_dialog.confirmed.connect(_on_save_cartridge_confirmed)
+	cartridge_label_edit.text_submitted.connect(func(_text): _on_save_cartridge_confirmed())
 
-	update_automaton()
-	grid.queue_redraw()
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and not save_cartridge_dialog.visible:
+		_on_exit_pressed()
 
-func _process(delta: float):
-	if not TapeExecutionSystem.is_executing:
-		_step_cooldown = 0.0
+func _on_tape_changed(rows: Array) -> void:
+	bench_map.set_rows(rows)
+
+## PAPER dropped somewhere: over the tape it glues a patch on the last row.
+func _on_paper_dropped(global_drop_rect: Rect2) -> void:
+	var tape_rect: Rect2 = punch_machine.get_tape_drop_rect()
+	tape_rect.position += punch_machine.global_position
+	if not tape_rect.intersects(global_drop_rect):
 		return
-
-	_step_cooldown -= delta
-	if _step_cooldown > 0.0:
+	if not punch_machine.has_punched_tape():
 		return
-
-	_step_cooldown = STEP_INTERVAL
-	TapeExecutionSystem.execute_next_instruction()
-
-func _on_step_executed(_instruction: Dictionary, log_message: String):
-	EventBus.log_message.emit(log_message)
-
-func _on_automaton_moved(new_position: Vector2, new_facing: String):
-	automaton.position = new_position * CELL_SIZE
-	automaton.facing = new_facing
-	automaton.queue_redraw()
-	grid.queue_redraw()
-
-func _on_energy_changed(new_energy: int):
-	automaton.spring_energy.current_energy = new_energy
-
-func _on_status_changed(new_status: String):
-	automaton.status = new_status
-
-func _on_acc_changed(new_acc: int):
-	automaton.acc = new_acc
-
-func _on_ptr_changed(new_ptr: int):
-	automaton.pointer = new_ptr
-
-func update_automaton():
-	automaton.update_from_gamestate()
-	automaton.position = GameState.automaton_position * CELL_SIZE
-	automaton.queue_redraw()
-	grid.queue_redraw()
-
-func _on_back_to_workshop_pressed():
-	if punch_machine and punch_machine.has_method("has_punched_tape") and punch_machine.has_punched_tape():
-		_open_save_cartridge_dialog()
+	if GameState.consume_material_type_quantity("paper", 1) <= 0:
 		return
-	get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
+	punch_machine.remove_last_row()
+	paper_card.refresh()
 
-func _open_save_cartridge_dialog():
-	if save_cartridge_dialog == null or cartridge_label_edit == null:
-		get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
+func _on_exit_pressed():
+	if punch_machine.has_punched_tape():
+		cartridge_label_edit.text = GameState.get_default_cartridge_label()
+		save_cartridge_dialog.popup_centered()
+		cartridge_label_edit.grab_focus()
+		cartridge_label_edit.select_all()
 		return
-
-	cartridge_label_edit.text = GameState.get_default_cartridge_label()
-	save_cartridge_dialog.popup_centered()
-	cartridge_label_edit.grab_focus()
-	cartridge_label_edit.select_all()
+	_leave()
 
 func _on_save_cartridge_confirmed():
-	if punch_machine == null or not punch_machine.has_method("get_tape_rows_copy"):
-		get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
-		return
-
-	var label := cartridge_label_edit.text if cartridge_label_edit else ""
 	var rows: Array = punch_machine.get_tape_rows_copy()
-	if not rows.is_empty():
-		var cartridge := GameState.save_programmed_cartridge(label, rows)
-		if cartridge.is_empty():
-			EventBus.log_message.emit("Cannot save cartridge: no blank stock or no free programmed slot")
-			if save_cartridge_dialog:
-				save_cartridge_dialog.hide()
-			return
-		EventBus.log_message.emit("Cartridge saved: " + str(cartridge.get("label", "")))
-	get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)
+	var cartridge := GameState.save_programmed_cartridge(cartridge_label_edit.text, rows)
+	if cartridge.is_empty():
+		EventBus.log_message.emit("Cannot save cartridge: no blank tape left")
+	save_cartridge_dialog.hide()
+	_leave()
 
-func _on_save_cartridge_canceled():
-	if save_cartridge_dialog:
-		save_cartridge_dialog.hide()
+func _leave() -> void:
+	# Saves paper spent on patches even when no tape was saved.
+	GameState.save_programmed_cartridges()
+	get_tree().change_scene_to_file(WORKSHOP_SCENE_PATH)

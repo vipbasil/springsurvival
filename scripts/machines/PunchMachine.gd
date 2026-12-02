@@ -38,16 +38,9 @@ const CARTRIDGE_CAPACITY := 48.0
 @onready var linkage_bar: Control = $MechanicalSection/LinkageBar
 @onready var horizontal_beam: Control = $MechanicalSection/LinkageBar/HorizontalBeam
 @onready var linkage_decor: Control = $MechanicalSection/LinkageBar/LinkageDecor
-@onready var tape_control_section: Control = $TapeControlSection
-@onready var rewind_button: Button = $TapeControlSection/RewindButton
-@onready var clear_tape_button: Button = $TapeControlSection/ClearTapeButton
-@onready var load_to_automaton_button: Button = $TapeControlSection/LoadToAutomatonButton
-@onready var decode_preview_button: Button = $TapeControlSection/DecodePreviewButton
-@onready var example_tape_button: Button = $TapeControlSection/ExampleTapeButton
-@onready var output_section: Control = $OutputSection
-@onready var tape_rows_list: ItemList = $OutputSection/TapeRowsList
-@onready var decoded_instructions_label: RichTextLabel = $OutputSection/DecodedInstructionsLabel
-@onready var status_label: Label = $OutputSection/StatusLabel
+
+## Emitted whenever a row is punched or glued over, with a copy of the rows.
+signal tape_changed(rows: Array)
 
 var keyboard_buttons: Array[Button] = []
 var code_table: Array[Dictionary] = []
@@ -58,15 +51,15 @@ var punch_head_offset := 0.0
 var tape_shift := 0.0
 var feed_rotation := 0.0
 var linkage_offset := 0.0
+var patch_flash := 0.0
 
 func _ready():
-	custom_minimum_size = Vector2(980, 620)
+	custom_minimum_size = Vector2(760, 620)
 	# title_label.text = "Punch Machine"
 	# subtitle_label.text = "5-channel bench punch for automaton tape"
 	_rebuild_code_table()
 	_build_keyboard()
 	_style_buttons()
-	_wire_controls()
 	_refresh_keyboard()
 	_refresh_output()
 	_set_status("Ready")
@@ -79,8 +72,6 @@ func _notification(what: int):
 func _draw():
 	_draw_panel(_rect_in_root(frame), FRAME_COLOR, BORDER_COLOR, 3.0)
 	_draw_machine_body()
-	_draw_panel(_rect_in_root(tape_control_section), PANEL_COLOR, BORDER_COLOR)
-	_draw_panel(_rect_in_root(output_section), PANEL_COLOR, BORDER_COLOR)
 
 func _rebuild_code_table():
 	code_table = PunchEncodingData.get_codes()
@@ -106,9 +97,6 @@ func _style_buttons():
 	var key_normal := _make_stylebox(BAKELITE_COLOR, BRASS_DARK, 2, 18)
 	var key_hover := _make_stylebox(BAKELITE_HOVER, BRASS_COLOR, 2, 18)
 	var key_pressed := _make_stylebox(BAKELITE_PRESS, BRASS_COLOR, 3, 18)
-	var control_normal := _make_stylebox(ENAMEL_COLOR, BORDER_DARK, 2, 8)
-	var control_hover := _make_stylebox(Color(0.20, 0.21, 0.23), BRASS_COLOR, 2, 8)
-	var control_pressed := _make_stylebox(Color(0.11, 0.12, 0.14), BRASS_COLOR, 3, 8)
 
 	for button in keyboard_buttons:
 		button.add_theme_stylebox_override("normal", key_normal.duplicate())
@@ -118,22 +106,6 @@ func _style_buttons():
 		button.add_theme_color_override("font_color", Color(0.93, 0.90, 0.82))
 		button.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.82))
 		button.add_theme_font_size_override("font_size", 11)
-
-	for button in [rewind_button, clear_tape_button, load_to_automaton_button, decode_preview_button, example_tape_button]:
-		button.add_theme_stylebox_override("normal", control_normal.duplicate())
-		button.add_theme_stylebox_override("hover", control_hover.duplicate())
-		button.add_theme_stylebox_override("pressed", control_pressed.duplicate())
-		button.add_theme_stylebox_override("focus", control_hover.duplicate())
-		button.add_theme_color_override("font_color", Color(0.92, 0.90, 0.84))
-		button.add_theme_font_size_override("font_size", 12)
-
-func _wire_controls():
-	rewind_button.pressed.connect(_on_rewind_pressed)
-	clear_tape_button.pressed.connect(_on_clear_tape_pressed)
-	load_to_automaton_button.pressed.connect(_on_load_to_automaton_pressed)
-	decode_preview_button.pressed.connect(_on_decode_preview_pressed)
-	example_tape_button.pressed.connect(_on_example_tape_pressed)
-	tape_rows_list.item_selected.connect(_on_row_selected)
 
 func _refresh_keyboard():
 	_rebuild_code_table()
@@ -177,111 +149,33 @@ func _on_code_key_pressed(index: int):
 	EventBus.log_message.emit("PunchMachine: tape advanced")
 	_set_status("Punched %02d %s" % [index, bits])
 
-func _on_rewind_pressed():
-	tape_cursor = 0
-	_animate_feed(-22.0, -0.24)
-	_refresh_output()
-	EventBus.log_message.emit("PunchMachine: tape rewound")
-	_set_status("Tape rewound")
-
-func _on_clear_tape_pressed():
-	tape_rows.clear()
-	tape_cursor = 0
-	_refresh_output()
-	EventBus.tape_cleared.emit()
-	EventBus.log_message.emit("PunchMachine: tape cleared")
-	_set_status("Tape cleared")
-
-func _on_load_to_automaton_pressed():
+## Glue a paper patch over the last punched row: the row is gone and the tape
+## feeds back one step. Returns false when there is nothing to patch.
+func remove_last_row() -> bool:
 	if tape_rows.is_empty():
-		_set_status("Nothing to load")
-		EventBus.log_message.emit("PunchMachine: no tape to load")
-		return
-
-	var decode_result := _refresh_output()
-	var unknown_rows: Array = decode_result["unknown_rows"]
-	if not unknown_rows.is_empty():
-		var unknown_text := _join_with_separator(unknown_rows, ", ")
-		_set_status("Unknown rows block loading")
-		EventBus.log_message.emit("PunchMachine: load failed, unknown rows " + unknown_text)
-		return
-
-	var instruction_lines: Array = decode_result["program_lines"]
-	var tape_text := _join_with_separator(instruction_lines, "\n")
-	var program := TapeDecoder.decode_tape(tape_text)
-	if program.is_empty():
-		_set_status("Decode produced no runnable program")
-		EventBus.log_message.emit("PunchMachine: load failed, no program decoded")
-		return
-
-	TapeExecutionSystem.is_executing = false
-	GameState.tape_program = program
-	GameState.automaton_ptr = 0
-	GameState.automaton_status = "idle"
-	EventBus.tape_loaded.emit(program)
-	EventBus.ptr_changed.emit(GameState.automaton_ptr)
-	EventBus.status_changed.emit(GameState.automaton_status)
-	EventBus.tape_loaded_to_automaton.emit(program, instruction_lines)
-	EventBus.log_message.emit("PunchMachine: tape loaded into automaton")
-	_set_status("Tape loaded into automaton")
-
-func _on_decode_preview_pressed():
-	var decode_result := _refresh_output()
-	EventBus.log_message.emit("PunchMachine: decoded " + str(Array(decode_result["program_lines"]).size()) + " instructions")
-	_set_status("Decoded " + str(Array(decode_result["program_lines"]).size()) + " instructions")
-
-func _on_example_tape_pressed():
-	tape_rows = PunchEncodingData.get_example_rows()
-	if not tape_rows.is_empty():
-		active_code_index = int(tape_rows[-1].get("index", 0))
-		_refresh_keyboard()
+		return false
+	tape_rows.pop_back()
 	tape_cursor = tape_rows.size()
+	_animate_feed(-20.0, -0.30)
+	var tween := create_tween()
+	tween.tween_method(Callable(self, "_set_patch_flash"), 1.0, 0.0, 0.6)
 	_refresh_output()
-	EventBus.log_message.emit("PunchMachine: example tape loaded")
-	_set_status("Example tape loaded")
+	_set_status("Last row patched")
+	return true
 
-func _on_row_selected(index: int):
-	if index < 0 or index >= tape_rows.size():
-		return
-	tape_cursor = index
-	active_code_index = int(tape_rows[index].get("index", 0))
-	_refresh_keyboard()
-	_refresh_output()
-	_set_status("Inspecting row " + str(index))
+## The tape and punch head area, in this control's coordinates: drop target
+## for the PAPER patch.
+func get_tape_drop_rect() -> Rect2:
+	return _rect_in_root(mechanical_section)
 
 func _refresh_output() -> Dictionary:
 	var decode_result := PunchEncodingData.decode_rows(tape_rows)
-	var row_labels: Array = decode_result["row_labels"]
-	var program_lines: Array = decode_result["program_lines"]
-	var unknown_rows: Array = decode_result["unknown_rows"]
-
-	tape_rows_list.clear()
-	for index in range(tape_rows.size()):
-		var row: Dictionary = tape_rows[index]
-		tape_rows_list.add_item("%02d  %s  %s" % [index, str(row.get("bits", "")), str(row_labels[index])])
-
-	tape_rows_list.deselect_all()
-	if not tape_rows.is_empty():
-		var selected_index := clampi(tape_cursor if tape_cursor < tape_rows.size() else tape_rows.size() - 1, 0, tape_rows.size() - 1)
-		tape_rows_list.select(selected_index)
-
-	decoded_instructions_label.clear()
-	if program_lines.is_empty():
-		decoded_instructions_label.append_text("Decode preview:\n(no tape rows punched)")
-	else:
-		var preview_lines := PackedStringArray()
-		for index in range(program_lines.size()):
-			preview_lines.append("%02d  %s" % [index, str(program_lines[index])])
-		decoded_instructions_label.append_text("Decode preview:\n" + "\n".join(preview_lines))
-		if not unknown_rows.is_empty():
-			decoded_instructions_label.append_text("\n\nUnknown rows: " + _join_with_separator(unknown_rows, ", "))
-
-	EventBus.decode_preview_generated.emit(program_lines, unknown_rows)
+	EventBus.decode_preview_generated.emit(decode_result["program_lines"], decode_result["unknown_rows"])
+	tape_changed.emit(get_tape_rows_copy())
 	queue_redraw()
 	return decode_result
 
 func _set_status(status: String):
-	status_label.text = "Status: " + status
 	EventBus.machine_status_changed.emit(status)
 
 func _key_face_label(label: String) -> String:
@@ -338,6 +232,10 @@ func _set_feed_rotation(value: float):
 	feed_rotation = value
 	queue_redraw()
 
+func _set_patch_flash(value: float):
+	patch_flash = value
+	queue_redraw()
+
 func _set_linkage_offset(value: float):
 	linkage_offset = value
 	queue_redraw()
@@ -387,6 +285,11 @@ func _draw_tape_path():
 	draw_rect(current_row_rect, PREVIEW_COLOR)
 	draw_rect(current_row_rect, BRASS_COLOR, false, 1.0)
 	_draw_tape_row(current_row_rect, str(selected_code.get("bits", "00000")), true)
+
+	if patch_flash > 0.0:
+		var patch_rect := Rect2(current_row_rect.position + Vector2(-4.0, -1.0), current_row_rect.size + Vector2(8.0, 2.0))
+		draw_rect(patch_rect, Color(0.97, 0.93, 0.80, patch_flash))
+		draw_rect(patch_rect, Color(0.68, 0.61, 0.42, patch_flash), false, 1.0)
 
 	_draw_roller(feed_wheel_left, 1.0)
 	_draw_roller(feed_wheel_right, -1.0)

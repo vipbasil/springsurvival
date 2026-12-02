@@ -3,9 +3,9 @@
 [ext_resource type="Script" path="res://scripts/machines/PunchMachine.gd" id="1"]
 
 [node name="PunchMachine" type="Control"]
-custom_minimum_size = Vector2(980, 620)
+custom_minimum_size = Vector2(760, 620)
 layout_mode = 1
-offset_right = 980.0
+offset_right = 760.0
 offset_bottom = 620.0
 script = ExtResource("1")
 
@@ -20,7 +20,7 @@ mouse_filter = 2
 layout_mode = 1
 offset_left = 22.0
 offset_top = 16.0
-offset_right = 958.0
+offset_right = 738.0
 offset_bottom = 74.0
 mouse_filter = 2
 
@@ -158,99 +158,3 @@ anchors_preset = 15
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-
-[node name="TapeControlSection" type="Control" parent="."]
-layout_mode = 1
-offset_left = 778.0
-offset_top = 472.0
-offset_right = 958.0
-offset_bottom = 612.0
-mouse_filter = 2
-
-[node name="RewindButton" type="Button" parent="TapeControlSection"]
-layout_mode = 1
-offset_left = 10.0
-offset_top = 8.0
-offset_right = 170.0
-offset_bottom = 34.0
-text = "Rewind"
-
-[node name="ClearTapeButton" type="Button" parent="TapeControlSection"]
-layout_mode = 1
-offset_left = 10.0
-offset_top = 38.0
-offset_right = 170.0
-offset_bottom = 64.0
-text = "Clear Tape"
-
-[node name="LoadToAutomatonButton" type="Button" parent="TapeControlSection"]
-layout_mode = 1
-offset_left = 10.0
-offset_top = 68.0
-offset_right = 170.0
-offset_bottom = 94.0
-text = "Load to Automaton"
-
-[node name="DecodePreviewButton" type="Button" parent="TapeControlSection"]
-layout_mode = 1
-offset_left = 10.0
-offset_top = 98.0
-offset_right = 170.0
-offset_bottom = 124.0
-text = "Decode Preview"
-
-[node name="ExampleTapeButton" type="Button" parent="TapeControlSection"]
-layout_mode = 1
-offset_left = 10.0
-offset_top = 128.0
-offset_right = 170.0
-offset_bottom = 154.0
-text = "Example Tape"
-
-[node name="OutputSection" type="Control" parent="."]
-layout_mode = 1
-offset_left = 778.0
-offset_top = 92.0
-offset_right = 958.0
-offset_bottom = 456.0
-mouse_filter = 2
-
-[node name="TapeRowsHeading" type="Label" parent="OutputSection"]
-layout_mode = 1
-offset_left = 14.0
-offset_top = 12.0
-offset_right = 154.0
-offset_bottom = 34.0
-text = "Punched Rows"
-
-[node name="TapeRowsList" type="ItemList" parent="OutputSection"]
-layout_mode = 1
-offset_left = 14.0
-offset_top = 38.0
-offset_right = 166.0
-offset_bottom = 170.0
-
-[node name="DecodeHeading" type="Label" parent="OutputSection"]
-layout_mode = 1
-offset_left = 14.0
-offset_top = 184.0
-offset_right = 154.0
-offset_bottom = 206.0
-text = "Decode Preview"
-
-[node name="DecodedInstructionsLabel" type="RichTextLabel" parent="OutputSection"]
-layout_mode = 1
-offset_left = 14.0
-offset_top = 210.0
-offset_right = 166.0
-offset_bottom = 332.0
-scroll_active = true
-
-[node name="StatusLabel" type="Label" parent="OutputSection"]
-layout_mode = 1
-offset_left = 14.0
-offset_top = 340.0
-offset_right = 166.0
-offset_bottom = 372.0
-autowrap_mode = 3
-text = "Status: Ready"
