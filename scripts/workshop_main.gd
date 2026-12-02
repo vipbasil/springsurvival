@@ -72,6 +72,7 @@ const DRAG_THRESHOLD := 6.0
 const DROP_OVERLAP_RATIO := 0.18
 # Shift between cards in a stack: enough to keep each card's title strip visible.
 const STACK_OFFSET := Vector2(0.0, 24.0)
+const _UNSAVED_POSITION := Vector2(-100000.0, -100000.0)
 const FONT_SIZE_REGION := 24
 const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
@@ -129,6 +130,8 @@ var _table_trash_position := Vector2.ZERO
 var _table_drone_positions := {}
 var _table_cartridge_positions := {}
 var _table_blank_positions := {}
+# Cards stacked on the dragged card; they move with it (see _collect_stack_followers).
+var _drag_followers: Array = []
 var _table_location_positions := {}
 var _table_enemy_positions := {}
 var _table_dog_positions := {}
@@ -226,21 +229,31 @@ func _get_default_state_table_card_position(kind: String, visible_index: int, wo
 func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 	var store := _get_state_table_position_store(kind)
 	var valid_ids := {}
-	var visible_index := 0
+	var unsaved_ids: Array[String] = []
 	for card_data in GameState.get_state_table_cards(kind):
 		var card_id := str(card_data.get("id", ""))
 		if card_id.is_empty():
 			continue
 		valid_ids[card_id] = true
 		if not store.has(card_id):
-			var fallback := _get_default_state_table_card_position(kind, visible_index, workspace)
 			var layout_key := GameState.get_state_table_card_layout_key(kind, card_id)
-			store[card_id] = _clamp_table_position(
-				GameState.get_workshop_card_position(layout_key, fallback),
+			var saved := GameState.get_workshop_card_position(layout_key, _UNSAVED_POSITION)
+			if saved == _UNSAVED_POSITION:
+				unsaved_ids.append(card_id)
+			else:
+				store[card_id] = _clamp_table_position(saved, CARD_SIZE, workspace)
+	# Cards without a saved position start as a tidy column at the kind's
+	# default spot, moved up just enough for the whole column to fit.
+	if not unsaved_ids.is_empty():
+		var anchor := _get_default_state_table_card_position(kind, 0, workspace)
+		var column_height := STACK_OFFSET.y * float(unsaved_ids.size() - 1)
+		var start_y := maxf(minf(anchor.y, workspace.end.y - CARD_SIZE.y - column_height), workspace.position.y)
+		for column_index in range(unsaved_ids.size()):
+			store[unsaved_ids[column_index]] = _clamp_table_position(
+				Vector2(anchor.x, start_y) + STACK_OFFSET * float(column_index),
 				CARD_SIZE,
 				workspace
 			)
-		visible_index += 1
 	for card_id in store.keys():
 		if not valid_ids.has(card_id):
 			store.erase(card_id)
@@ -1737,6 +1750,7 @@ func _input(event: InputEvent):
 		_drag_mouse_root = motion.position
 		if not _drag_candidate.is_empty() and _active_drag.is_empty() and _drag_start_root.distance_to(_drag_mouse_root) > DRAG_THRESHOLD:
 			_active_drag = _drag_candidate.duplicate(true)
+			_drag_followers = _collect_stack_followers(_active_drag)
 			_update_cursor_state(_drag_mouse_root)
 			queue_redraw()
 		elif not _active_drag.is_empty():
@@ -1748,7 +1762,10 @@ func _input(event: InputEvent):
 		var mouse_button: InputEventMouseButton = event
 		_drag_mouse_root = mouse_button.position
 		if not _active_drag.is_empty():
+			var lead_kind := str(_active_drag.get("kind", ""))
+			var lead_id = _get_drag_identifier(_active_drag)
 			_complete_drag(_drag_mouse_root)
+			_place_stack_followers(lead_kind, lead_id)
 			_active_drag.clear()
 			_drag_candidate.clear()
 			_drag_pickup_offset = Vector2.ZERO
@@ -2614,21 +2631,169 @@ func _has_meaningful_overlap(target_rect: Rect2, drop_rect: Rect2, min_ratio: fl
 	var overlap := target_rect.intersection(drop_rect)
 	return overlap.size.x * overlap.size.y >= CARD_SIZE.x * CARD_SIZE.y * min_ratio
 
+# --- Stacks -----------------------------------------------------------------
+# A stack is a tidy column: each card sits STACK_OFFSET below the one under it.
+# Moving any card moves it together with every card stacked on top of it.
+
+func _get_visual_card_identifier(card_info: Dictionary):
+	var kind := str(card_info.get("kind", ""))
+	match kind:
+		"cartridge":
+			return str(card_info.get("cartridge_id", ""))
+		"blank":
+			return int(card_info.get("blank_index", -1))
+		"bot":
+			return int(card_info.get("bot_index", -1))
+		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card":
+			return 0
+		_:
+			return str(card_info.get("%s_id" % kind, ""))
+
+func _get_drag_identifier(drag_state: Dictionary):
+	var kind := str(drag_state.get("kind", ""))
+	match kind:
+		"blank", "bot":
+			return int(drag_state.get("identifier", -1))
+		"bench_card", "route_card", "charge_card", "journal_card", "operator", "trash_card":
+			return 0
+		_:
+			return str(drag_state.get("identifier", ""))
+
+func _collect_stack_followers(drag_state: Dictionary) -> Array:
+	var followers: Array = []
+	var lead_rect := Rect2(drag_state.get("rect", Rect2()))
+	if lead_rect == Rect2():
+		return followers
+	var cards := _get_table_visual_cards(_rect_in_root(map_region))
+	var lead_kind := str(drag_state.get("kind", ""))
+	var lead_id = _get_drag_identifier(drag_state)
+	var next_position := lead_rect.position + STACK_OFFSET
+	for _step in range(cards.size()):
+		var next_card: Dictionary = {}
+		for card_info in cards:
+			if Rect2(card_info.get("rect", Rect2())).position.distance_to(next_position) < 8.0:
+				next_card = card_info
+		if next_card.is_empty():
+			break
+		var kind := str(next_card.get("kind", ""))
+		var identifier = _get_visual_card_identifier(next_card)
+		if kind == lead_kind and str(identifier) == str(lead_id):
+			break
+		if _is_card_locked_by_active_process(kind, identifier):
+			break
+		followers.append({
+			"kind": kind,
+			"identifier": identifier,
+			"card_info": next_card,
+			"offset": Rect2(next_card["rect"]).position - lead_rect.position,
+		})
+		next_position = Rect2(next_card["rect"]).position + STACK_OFFSET
+	return followers
+
+func _place_stack_followers(lead_kind: String, lead_id) -> void:
+	var followers := _drag_followers
+	_drag_followers = []
+	if followers.is_empty():
+		return
+	var lead_position = _get_table_card_position(lead_kind, lead_id)
+	if lead_position == null:
+		# The lead card left the table (stored, merged, equipped, loaded...):
+		# the cards that were on it stay where they were.
+		return
+	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
+	for follower in followers:
+		var target := _clamp_table_position(Vector2(lead_position) + Vector2(follower.get("offset", Vector2.ZERO)), CARD_SIZE, workspace)
+		_set_table_card_position(str(follower.get("kind", "")), follower.get("identifier"), target)
+
+func _shift_visual_card(card_info: Dictionary, delta: Vector2) -> Dictionary:
+	var moved := card_info.duplicate(true)
+	moved["rect"] = Rect2(Rect2(card_info.get("rect", Rect2())).position + delta, CARD_SIZE)
+	if moved.has("slot"):
+		var slot: Dictionary = Dictionary(moved["slot"])
+		for key in ["rect", "body_hotspot", "tape_badge_rect"]:
+			if slot.has(key):
+				var r := Rect2(slot[key])
+				slot[key] = Rect2(r.position + delta, r.size)
+		moved["slot"] = slot
+	return moved
+
+func _get_table_card_position(kind: String, identifier):
+	match kind:
+		"bench_card":
+			return _table_machine_position
+		"route_card":
+			return _table_route_position
+		"charge_card":
+			return _table_charge_position
+		"journal_card":
+			return _table_journal_position
+		"trash_card":
+			return _table_trash_position
+		"operator":
+			return _table_operator_position
+		"cartridge":
+			return _table_cartridge_positions.get(str(identifier))
+		"blank":
+			return _table_blank_positions.get(int(identifier))
+		"bot":
+			return _table_drone_positions.get(int(identifier))
+		_:
+			return _get_state_table_position_store(kind).get(str(identifier))
+
+func _set_table_card_position(kind: String, identifier, position: Vector2) -> void:
+	match kind:
+		"bench_card":
+			_table_machine_position = position
+			GameState.set_workshop_card_position("machine_bench", position)
+		"route_card":
+			_table_route_position = position
+			GameState.set_workshop_card_position("machine_route", position)
+		"charge_card":
+			_table_charge_position = position
+			GameState.set_workshop_card_position("machine_charge", position)
+		"journal_card":
+			_table_journal_position = position
+			GameState.set_workshop_card_position("machine_journal", position)
+		"trash_card":
+			_table_trash_position = position
+			GameState.set_workshop_card_position("trash_card", position)
+		"operator":
+			_table_operator_position = position
+			GameState.set_workshop_card_position("operator_card", position)
+		"cartridge":
+			_set_non_state_table_card_position("cartridge", str(identifier), position)
+		"blank":
+			_set_non_state_table_card_position("blank", int(identifier), position)
+		"bot":
+			_set_non_state_table_card_position("bot", int(identifier), position)
+		_:
+			_set_state_table_card_position(kind, str(identifier), position)
+
 # Dropping a card onto another card snaps it into a tidy column: same x as the
 # card it was dropped on, shifted down by STACK_OFFSET so the title strip of
 # every card above stays visible. Dropping onto any card of an existing column
 # adds the card at the end of that column. Cards still overlap, so every
 # overlap-driven process (research, crafting, fights, capture) works as before.
-func _snap_drop_to_stack(position: Vector2, card_size: Vector2) -> Vector2:
+func _snap_drop_to_stack(position: Vector2, card_size: Vector2, exclude_kind: String = "", exclude_id: String = "") -> Vector2:
 	var table_rect := _rect_in_root(map_region)
-	var cards := _get_table_visual_cards(table_rect)
+	var cards: Array = []
+	for card_info in _get_table_visual_cards(table_rect):
+		if not exclude_kind.is_empty() and str(card_info.get("kind", "")) == exclude_kind and str(_get_visual_card_identifier(card_info)) == exclude_id:
+			continue
+		cards.append(card_info)
 	var drop_rect := Rect2(position, card_size)
 	var target_rect := Rect2()
 	var found := false
-	# Cards are sorted bottom-to-top, so the last overlapping card is the top one.
+	var best_area := 0.0
+	# The target is the card the drop covers most. Cards are sorted
+	# bottom-to-top, so on a tie the card drawn on top wins.
 	for card_info in cards:
 		var card_rect := Rect2(card_info.get("rect", Rect2()))
-		if _has_meaningful_overlap(card_rect, drop_rect):
+		if not _has_meaningful_overlap(card_rect, drop_rect):
+			continue
+		var area := card_rect.intersection(drop_rect).get_area()
+		if area >= best_area:
+			best_area = area
 			target_rect = card_rect
 			found = true
 	if not found:
@@ -2647,6 +2812,12 @@ func _snap_drop_to_stack(position: Vector2, card_size: Vector2) -> Vector2:
 
 func _set_dropped_state_card_position(kind: String, card_id: String, position: Vector2) -> void:
 	_set_state_table_card_position(kind, card_id, _snap_drop_to_stack(position, CARD_SIZE))
+
+# Cards created during play land next to their source as before; if that spot
+# is on another card, they join that card's column instead of hiding it.
+func _set_generated_state_card_position(kind: String, card_id: String, position: Vector2) -> void:
+	var normalized := StateTableCardRegistryData.normalize_kind(kind)
+	_set_state_table_card_position(kind, card_id, _snap_drop_to_stack(position, CARD_SIZE, normalized, card_id))
 
 func _place_table_card(store: Dictionary, key, drop_root: Vector2, card_size: Vector2, snap_to_stack: bool = false):
 	var workspace := _get_table_workspace_rect(_rect_in_root(map_region))
@@ -2695,7 +2866,7 @@ func _place_generated_location_card(location_id: String, route_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
@@ -2706,7 +2877,7 @@ func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_material_card(material_id: String, source_rect: Rect2):
@@ -2717,7 +2888,7 @@ func _place_generated_material_card(material_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position"),
+		Callable(self, "_set_generated_state_card_position"),
 		Callable(self, "_try_autostack_generated_material")
 	)
 
@@ -2729,7 +2900,7 @@ func _place_generated_blueprint_card(blueprint_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_structure_card(crafted_id: String, source_rect: Rect2):
@@ -2740,7 +2911,7 @@ func _place_generated_structure_card(crafted_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_mechanism_card(mechanism_id: String, source_rect: Rect2):
@@ -2751,7 +2922,7 @@ func _place_generated_mechanism_card(mechanism_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_equipment_card(equipment_id: String, source_rect: Rect2):
@@ -2762,7 +2933,7 @@ func _place_generated_equipment_card(equipment_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_generated_dog_card(dog_id: String, source_rect: Rect2):
@@ -2773,7 +2944,7 @@ func _place_generated_dog_card(dog_id: String, source_rect: Rect2):
 		_get_table_workspace_rect(_rect_in_root(map_region)),
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
-		Callable(self, "_set_state_table_card_position")
+		Callable(self, "_set_generated_state_card_position")
 	)
 
 func _place_withdrawn_storage_card(withdrawn: Dictionary, source_rect: Rect2) -> void:
@@ -2887,6 +3058,52 @@ func _complete_machine_card_drag(kind: String, drop_root: Vector2, card_size: Ve
 		_table_trash_position = clamped
 		GameState.set_workshop_card_position("trash_card", clamped)
 
+func _draw_table_visual_card(card_info: Dictionary) -> void:
+	match str(card_info.get("kind", "")):
+		"bench_card":
+			WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "bench")
+		"route_card":
+			WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "route", Callable(self, "_draw_route_card_overlay"))
+		"charge_card":
+			WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "charge")
+		"journal_card":
+			WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "journal")
+		"operator":
+			var operator_card_state := GameState.get_operator_state()
+			operator_card_state["equipment_totals"] = GameState.get_operator_equipment_totals()
+			WorkshopArtData.draw_operator_card(self, Rect2(card_info["rect"]), operator_card_state, _get_operator_card_name(), _get_operator_card_focus(), _get_current_operator_photo())
+		"cartridge":
+			WorkshopArtData.draw_tape_card(self, Rect2(card_info["rect"]), true, str(card_info.get("label", "")), bool(card_info.get("selected", false)))
+		"blank":
+			WorkshopArtData.draw_tape_card(self, Rect2(card_info["rect"]), false, "", false)
+		"location":
+			_draw_location_target_card_pulse(Rect2(card_info["rect"]), str(Dictionary(card_info["card_data"]).get("id", "")))
+			WorkshopArtData.draw_location_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]), _location_bunker_texture, _location_cache_texture, _location_pond_texture, _location_crater_texture, _location_tower_texture, _location_surveillance_texture, _location_facility_texture, _location_field_texture, _location_dump_texture, _location_nest_texture, _location_ruin_texture)
+		"enemy":
+			WorkshopArtData.draw_enemy_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
+		"material":
+			WorkshopArtData.draw_material_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
+		"dog":
+			var dog_card_state := Dictionary(card_info["card_data"]).duplicate(true)
+			var dog_id := str(dog_card_state.get("id", ""))
+			dog_card_state["equipment_totals"] = GameState.get_dog_combat_totals(dog_id)
+			WorkshopArtData.draw_dog_card(self, Rect2(card_info["rect"]), dog_card_state)
+		"equipment":
+			WorkshopArtData.draw_equipment_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
+		"blueprint":
+			WorkshopArtData.draw_blueprint_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
+		"mechanism":
+			var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
+			if str(mechanism_card_state.get("type", "")) == "leak_detector":
+				mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
+			WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
+		"structure":
+			WorkshopArtData.draw_structure_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
+		"bot":
+			_draw_table_drone_card(Dictionary(card_info["slot"]))
+		"trash_card":
+			WorkshopArtData.draw_trash_card(self, Rect2(card_info["rect"]), _active_drag.is_empty() == false and _is_point_in_recycle_zone(_drag_mouse_root))
+
 func _draw_map_bay(rect: Rect2):
 	var workspace := _get_table_workspace_rect(rect)
 	_ensure_table_layout(rect)
@@ -2895,50 +3112,7 @@ func _draw_map_bay(rect: Rect2):
 	draw_rect(workspace.grow(-4.0), Color(0.20, 0.17, 0.13))
 	draw_rect(workspace, PANEL_BORDER, false, 2.0)
 	for card_info in _get_table_visual_cards(rect):
-		match str(card_info.get("kind", "")):
-			"bench_card":
-				WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "bench")
-			"route_card":
-				WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "route", Callable(self, "_draw_route_card_overlay"))
-			"charge_card":
-				WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "charge")
-			"journal_card":
-				WorkshopArtData.draw_machine_card(self, Rect2(card_info["rect"]), "journal")
-			"operator":
-				var operator_card_state := GameState.get_operator_state()
-				operator_card_state["equipment_totals"] = GameState.get_operator_equipment_totals()
-				WorkshopArtData.draw_operator_card(self, Rect2(card_info["rect"]), operator_card_state, _get_operator_card_name(), _get_operator_card_focus(), _get_current_operator_photo())
-			"cartridge":
-				WorkshopArtData.draw_tape_card(self, Rect2(card_info["rect"]), true, str(card_info.get("label", "")), bool(card_info.get("selected", false)))
-			"blank":
-				WorkshopArtData.draw_tape_card(self, Rect2(card_info["rect"]), false, "", false)
-			"location":
-				_draw_location_target_card_pulse(Rect2(card_info["rect"]), str(Dictionary(card_info["card_data"]).get("id", "")))
-				WorkshopArtData.draw_location_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]), _location_bunker_texture, _location_cache_texture, _location_pond_texture, _location_crater_texture, _location_tower_texture, _location_surveillance_texture, _location_facility_texture, _location_field_texture, _location_dump_texture, _location_nest_texture, _location_ruin_texture)
-			"enemy":
-				WorkshopArtData.draw_enemy_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
-			"material":
-				WorkshopArtData.draw_material_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
-			"dog":
-				var dog_card_state := Dictionary(card_info["card_data"]).duplicate(true)
-				var dog_id := str(dog_card_state.get("id", ""))
-				dog_card_state["equipment_totals"] = GameState.get_dog_combat_totals(dog_id)
-				WorkshopArtData.draw_dog_card(self, Rect2(card_info["rect"]), dog_card_state)
-			"equipment":
-				WorkshopArtData.draw_equipment_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
-			"blueprint":
-				WorkshopArtData.draw_blueprint_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
-			"mechanism":
-				var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
-				if str(mechanism_card_state.get("type", "")) == "leak_detector":
-					mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
-				WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
-			"structure":
-				WorkshopArtData.draw_structure_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
-			"bot":
-				_draw_table_drone_card(Dictionary(card_info["slot"]))
-			"trash_card":
-				WorkshopArtData.draw_trash_card(self, Rect2(card_info["rect"]), _active_drag.is_empty() == false and _is_point_in_recycle_zone(_drag_mouse_root))
+		_draw_table_visual_card(card_info)
 	for process_info in _get_active_process_overlays(rect):
 		_draw_process_bar(Rect2(process_info["rect"]), float(process_info["progress"]))
 	if GameState.has_unread_journal_entries():
@@ -3051,6 +3225,8 @@ func _draw_drag_overlay():
 		WorkshopArtData.draw_machine_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), "charge")
 	elif drag_kind == "journal_card":
 		WorkshopArtData.draw_machine_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), "journal")
+	for follower in _drag_followers:
+		_draw_table_visual_card(_shift_visual_card(Dictionary(follower.get("card_info", {})), preview_rect.position + Vector2(follower.get("offset", Vector2.ZERO)) - Rect2(Dictionary(follower.get("card_info", {})).get("rect", Rect2())).position))
 
 func _get_active_process_overlays(rect: Rect2) -> Array:
 	var overlays: Array = []
@@ -3783,7 +3959,14 @@ func _get_top_table_card_at_point(rect: Rect2, root_point: Vector2) -> Dictionar
 	return WorkshopTableControllerData.get_top_table_card_at_point(_get_table_visual_cards(rect), root_point)
 
 func _is_dragging_table_card(kind: String, identifier) -> bool:
-	return WorkshopTableControllerData.is_dragging_table_card(_active_drag, kind, identifier)
+	if WorkshopTableControllerData.is_dragging_table_card(_active_drag, kind, identifier):
+		return true
+	if _active_drag.is_empty() or _drag_followers.is_empty():
+		return false
+	for follower in _drag_followers:
+		if str(follower.get("kind", "")) == kind and str(follower.get("identifier")) == str(identifier):
+			return true
+	return false
 
 func _draw_table_drone_card(slot: Dictionary):
 	var card_index: int = int(slot["index"])
