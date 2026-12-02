@@ -591,8 +591,10 @@ func _build_starter_demo_cartridge_rows() -> Array:
 	var rows: Array = []
 	for row_number in range(row_indices.size()):
 		var opcode_index := int(row_indices[row_number])
+		# "index" is the row's code index (same as its bits), as the punch
+		# machine stores it; decode_rows reads it as the opcode.
 		rows.append({
-			"index": row_number,
+			"index": opcode_index,
 			"bits": PunchEncodingData.bits_for_index(opcode_index),
 		})
 	return rows
