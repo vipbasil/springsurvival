@@ -117,6 +117,7 @@ var _enemy_wander_cooldowns := {}
 var _bot_recovery_process := {}
 var _enemy_cage_capture_process := {}
 var _dog_taming_process := {}
+var _recovery_warned_bot := -1
 var _selected_bot_index := 0
 var _drag_candidate := {}
 var _active_drag := {}
@@ -988,6 +989,16 @@ func _tick_bot_recovery(delta: float):
 		_bot_recovery_process.clear()
 		return
 	if int(_bot_recovery_process.get("bot_index", -999)) != bot_index:
+		# A walk the operator cannot survive does not start: it would cost the
+		# rest of their energy and then their life.
+		var walk_cost := int(candidate.get("energy_cost", 1))
+		var operator_now := GameState.get_operator_state()
+		if walk_cost >= int(operator_now.get("energy", 0)) + int(operator_now.get("hp", 0)):
+			if _recovery_warned_bot != bot_index:
+				_recovery_warned_bot = bot_index
+				EventBus.log_message.emit("Too far to fetch %s now: the walk costs %d energy. Eat first." % [_bot_display_name(bot_index), walk_cost])
+			return
+		_recovery_warned_bot = -1
 		var duration := float(candidate.get("duration", BOT_RECOVERY_BASE_INTERVAL))
 		_bot_recovery_process = {
 			"bot_index": bot_index,
