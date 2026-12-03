@@ -608,6 +608,41 @@ func shred_run(run_id: String) -> bool:
 	_save_ark_archive()
 	return true
 
+const ARCHIVE_BACKUP_DIR := "user://backup"
+
+## A fresh campaign: the Ark archive (journal, logbook, fallen) and every
+## deployment move to ARCHIVE_BACKUP_DIR/archive_<time>, never deleted.
+func wipe_ark_archive() -> bool:
+	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
+	var backup_dir := "%s/archive_%s" % [ARCHIVE_BACKUP_DIR, stamp]
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(backup_dir)) != OK:
+		return false
+	var moves: Array = []
+	if FileAccess.file_exists(ARK_ARCHIVE_PATH):
+		moves.append([ARK_ARCHIVE_PATH, "%s/ark_archive.json" % backup_dir])
+	if FileAccess.file_exists(LEGACY_SAVE_PATH):
+		moves.append([LEGACY_SAVE_PATH, "%s/%s" % [backup_dir, LEGACY_SAVE_PATH.get_file()]])
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
+		for file_name in DirAccess.get_files_at(RUNS_DIR):
+			if file_name.ends_with(".json"):
+				moves.append(["%s/%s" % [RUNS_DIR, file_name], "%s/%s" % [backup_dir, file_name]])
+	for move in moves:
+		if DirAccess.rename_absolute(ProjectSettings.globalize_path(str(move[0])), ProjectSettings.globalize_path(str(move[1]))) != OK:
+			return false
+	active_run_id = ""
+	run_meta = {}
+	campaign = {}
+	journal_entries = []
+	_ark_archive_journal = []
+	fallen_operators = []
+	ark_layout = {}
+	story_log = []
+	story_unread = false
+	_ark_archive_loaded = true
+	_save_ark_archive()
+	load_programmed_cartridges()
+	return true
+
 ## Saves the current deployment and returns to "no run loaded" (the Ark).
 func leave_run() -> void:
 	if not active_run_id.is_empty():

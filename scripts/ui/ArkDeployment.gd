@@ -13,7 +13,8 @@ extends Control
 ## fills, then the game saves and closes (in a browser, which cannot close its
 ## own tab, it shows a "saved" screen instead). Pulling the card away cancels
 ## any of these processes. Click the JOURNAL to read what every deployment
-## has recorded.
+## has recorded; stack it on TRASH to erase the whole archive and start a new
+## campaign (everything goes to user://backup, nothing is deleted).
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const OperatorProfileArtData := preload("res://scripts/ui/OperatorProfileArt.gd")
@@ -29,6 +30,7 @@ const STACK_OVERLAP := 0.30
 const DESCENT_SECONDS := 1.6
 const SHRED_SECONDS := 1.6
 const EXIT_SECONDS := 1.6
+const WIPE_SECONDS := 4.0
 # Cards that act on an operator card stacked on them.
 const TARGET_KINDS := ["earth", "trash", "exit"]
 
@@ -210,6 +212,9 @@ func _on_card_dropped(card: Dictionary) -> void:
 	var kind := str(card["kind"])
 	var key := str(card["key"])
 	if kind == "journal":
+		if _is_stacked_on(card, "trash"):
+			_on_stacked(card, "trash")
+			return
 		_move_card(card, Rect2(card["rect"]).position)
 		return
 	if not (kind in TARGET_KINDS):
@@ -251,6 +256,10 @@ func _on_stacked(card: Dictionary, target_key: String) -> void:
 		"elapsed": 0.0,
 		"duration": {"earth": DESCENT_SECONDS, "trash": SHRED_SECONDS, "exit": EXIT_SECONDS}[target_key],
 	}
+	if kind == "journal":
+		_stack_process["duration"] = WIPE_SECONDS
+		_message = "Erasing the whole archive: journal, logbook, every deployment. Pull the JOURNAL away to stop."
+		return
 	match target_key:
 		"earth":
 			_message = "Descent: %s." % _card_name(card)
@@ -293,7 +302,10 @@ func _process(delta: float) -> void:
 		"earth":
 			_deploy(card)
 		"trash":
-			_shred(card)
+			if str(card["kind"]) == "journal":
+				_wipe_archive(card)
+			else:
+				_shred(card)
 		"exit":
 			_exit_game(card)
 
@@ -331,6 +343,17 @@ func _shred(card: Dictionary) -> void:
 		_message = "%s's deployment shredded." % str(data.get("name", "The"))
 	else:
 		_message = "Could not shred that deployment."
+
+## A new campaign: everything the Ark kept goes to a backup folder.
+func _wipe_archive(_card: Dictionary) -> void:
+	if not GameState.wipe_ark_archive():
+		_message = "Could not erase the archive."
+		return
+	_build_cards()
+	var journal := _find_card("journal")
+	if not journal.is_empty():
+		_move_card(journal, Rect2(journal["rect"]).position)
+	_message = "Archive erased. A new campaign begins: nothing is known yet."
 
 # --- drawing ----------------------------------------------------------------
 
