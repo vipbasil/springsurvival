@@ -32,6 +32,12 @@ const CHARGE_MACHINE_TRANSFER_UNITS := 50
 const UNIT_EQUIPMENT_SLOT_COUNT := 3
 const OPERATOR_MAX_ENERGY := 12
 const OPERATOR_MAX_HP := 6
+## The day timer: a day lasts DAY_LENGTH_SECONDS of unpaused play. When it
+## ends, the operator and every dog eat one meal from the table, first type
+## first; whoever goes without loses 1 HP.
+const DAY_LENGTH_SECONDS := 180.0
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}]
+const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
 const DOG_BASE_ATTACK := 2
@@ -4083,6 +4089,9 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
+		"done_unseen": int(entry.get("done_unseen", 0)),
+		"day": maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1),
+		"clock": maxf(float(entry.get("clock", -1.0)), 0.0) if entry.has("clock") else float(maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1) - 1) * DAY_LENGTH_SECONDS,
 	}
 
 func bump_campaign_stat(key: String, amount: int = 1) -> void:
@@ -4166,9 +4175,104 @@ func _get_story_year() -> int:
 		campaign["log_year"] = year
 	return year
 
-## Day of the deployment: one more each time a drone comes home.
+## Day of the deployment, from the day timer.
 func _get_story_day() -> int:
-	return 1 + int(Dictionary(campaign.get("stats", {})).get("sorties", 0))
+	return get_day()
+
+func get_run_clock() -> float:
+	return float(campaign.get("clock", 0.0))
+
+func get_day() -> int:
+	return maxi(int(campaign.get("day", 1)), 1)
+
+## 0..1: how far the current day has run.
+func get_day_progress() -> float:
+	var day_start := float(get_day() - 1) * DAY_LENGTH_SECONDS
+	return clampf((get_run_clock() - day_start) / DAY_LENGTH_SECONDS, 0.0, 1.0)
+
+## Moves the run clock on by delta seconds of play. Every day that ends on the
+## way is resolved (meals); returns one report per night.
+func advance_run_clock(delta: float) -> Array:
+	var nights: Array = []
+	if delta <= 0.0 or not is_run_active():
+		return nights
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	campaign["clock"] = get_run_clock() + delta
+	while is_run_active() and get_run_clock() >= float(get_day()) * DAY_LENGTH_SECONDS:
+		nights.append(_resolve_night())
+		campaign["day"] = get_day() + 1
+	if not nights.is_empty():
+		save_programmed_cartridges()
+		EventBus.outside_world_changed.emit()
+	return nights
+
+## Eats the first meal type in the list that is on the table; {} when none.
+func _eat_meal(meals: Array) -> Dictionary:
+	for meal_variant in meals:
+		var meal: Dictionary = meal_variant
+		if consume_material_type_quantity(str(meal.get("type", "")), 1) > 0:
+			return meal
+	return {}
+
+func _resolve_night() -> Dictionary:
+	var day := get_day()
+	var lines: Array[String] = []
+	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
+	var operator_meal := _eat_meal(OPERATOR_MEALS)
+	var operator_hungry := operator_meal.is_empty()
+	if operator_hungry:
+		operator_state["hp"] = maxi(int(operator_state.get("hp", 0)) - 1, 0)
+		lines.append("%s had nothing to eat: -1 HP" % operator_name)
+		if int(operator_state.get("hp", 0)) <= 0:
+			operator_state["status"] = "dead"
+			_record_operator_death("starved")
+			lines.append("%s starved." % operator_name)
+	else:
+		var max_energy_value := int(operator_state.get("max_energy", OPERATOR_MAX_ENERGY))
+		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + int(operator_meal.get("energy", 0)), max_energy_value)
+		if int(operator_state.get("hp", 0)) > 0:
+			operator_state["status"] = "active"
+		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
+	var dogs_lost: Array[String] = []
+	for dog_index in range(dog_cards.size() - 1, -1, -1):
+		var dog_card: Dictionary = Dictionary(dog_cards[dog_index]).duplicate(true)
+		var dog_name := str(dog_card.get("display_name", "DOG"))
+		var dog_meal := _eat_meal(DOG_MEALS)
+		if dog_meal.is_empty():
+			dog_card["hp"] = maxi(int(dog_card.get("hp", 0)) - 1, 0)
+			if int(dog_card.get("hp", 0)) <= 0:
+				dog_cards.remove_at(dog_index)
+				dogs_lost.append(str(dog_card.get("id", "")))
+				lines.append("%s starved and ran off" % dog_name)
+				continue
+			lines.append("%s went hungry: -1 HP" % dog_name)
+		else:
+			dog_card["energy"] = mini(int(dog_card.get("energy", 0)) + int(dog_meal.get("energy", 0)), int(dog_card.get("max_energy", DOG_MAX_ENERGY)))
+		dog_cards[dog_index] = dog_card
+	return {
+		"day": day,
+		"lines": lines,
+		"operator_hungry": operator_hungry,
+		"dogs_lost": dogs_lost,
+		"food_left": count_food_for_days(),
+	}
+
+## How many nights the food on the table lasts for the operator and the dogs.
+func count_food_for_days() -> int:
+	var mouths := 1 + dog_cards.size()
+	var meals := 0
+	var counted := {}
+	for meal_variant in OPERATOR_MEALS + DOG_MEALS:
+		var meal_type := str(Dictionary(meal_variant).get("type", ""))
+		if counted.has(meal_type):
+			continue
+		counted[meal_type] = true
+		for material_variant in material_cards:
+			var material: Dictionary = material_variant
+			if str(material.get("type", "")) == meal_type:
+				meals += maxi(int(material.get("quantity", 0)), 0)
+	return floori(float(meals) / float(mouths))
 
 ## author "" means this deployment's operator.
 func _add_story_entry(author: String, text: String) -> void:
@@ -5915,7 +6019,7 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	for crafted_card_variant in crafted_cards:
 		if typeof(crafted_card_variant) != TYPE_DICTIONARY:
 			continue
@@ -5938,7 +6042,7 @@ func get_active_tank_batches() -> Array:
 
 func start_available_tank_processes() -> Array:
 	var started: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	var changed := false
 	for tank_index in range(crafted_cards.size()):
 		var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
@@ -5971,7 +6075,7 @@ func start_available_tank_processes() -> Array:
 
 func tick_tank_processes() -> Array:
 	var completions: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	var changed := false
 	for tank_index in range(crafted_cards.size()):
 		var crafted_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
@@ -5980,7 +6084,16 @@ func tick_tank_processes() -> Array:
 		var tank_batch: Dictionary = Dictionary(crafted_card.get("tank_batch", {}))
 		if tank_batch.is_empty():
 			continue
-		if float(tank_batch.get("ends_at", now + 1.0)) > now:
+		var batch_ends_at := float(tank_batch.get("ends_at", now + 1.0))
+		var batch_duration := maxf(float(tank_batch.get("duration", TANK_PROCESS_DEFAULT_DURATION)), 0.1)
+		if batch_ends_at - now > batch_duration + 1.0:
+			# Saved with the old wall-clock time: restart the batch on the run clock.
+			tank_batch["ends_at"] = now + batch_duration
+			crafted_card["tank_batch"] = tank_batch
+			crafted_cards[tank_index] = crafted_card
+			changed = true
+			continue
+		if batch_ends_at > now:
 			continue
 		var result_type := str(tank_batch.get("result_type", ""))
 		if result_type.is_empty():

@@ -158,6 +158,12 @@ var _location_marker_fx := {}
 var _floating_numbers := []
 var _floating_announcements := []
 var _journal_open := false
+## Day timer: Space pauses, the speed button cycles x1/x2/x3. Time also stops
+## while the journal, the drone log or storage is open.
+var _time_paused := false
+var _time_speed := 1
+var _day_pause_rect := Rect2()
+var _day_speed_rect := Rect2()
 var _journal_page_index := 0
 var _journal_recipe_click_rects := []
 var _journal_index_click_rects := []
@@ -497,6 +503,16 @@ func _process(delta: float):
 	_tick_combat_feedback(delta)
 	if not GameState.is_run_active():
 		return
+	if _is_time_stopped():
+		return
+	delta *= float(_time_speed)
+	for night_variant in GameState.advance_run_clock(delta):
+		_announce_night(Dictionary(night_variant))
+	if not GameState.is_run_active():
+		queue_redraw()
+		return
+	if int(Engine.get_process_frames()) % 10 == 0:
+		queue_redraw()
 	_campaign_check_cooldown -= delta
 	if _campaign_check_cooldown <= 0.0:
 		_campaign_check_cooldown = 1.0
@@ -530,6 +546,66 @@ func _process(delta: float):
 		return
 	_outside_step_cooldown = OUTSIDE_STEP_INTERVAL
 	GameState.tick_active_bots()
+
+func _is_time_stopped() -> bool:
+	return _time_paused or _journal_open or _bot_log_open or _storage_open
+
+func _toggle_time_pause() -> void:
+	_time_paused = not _time_paused
+	queue_redraw()
+
+func _cycle_time_speed() -> void:
+	_time_speed = _time_speed % 3 + 1
+	queue_redraw()
+
+## The night that ends a day: the meals are in the log, the day shows over the
+## operator, and hunger shows as a red line under it.
+func _announce_night(night: Dictionary) -> void:
+	for line_variant in Array(night.get("lines", [])):
+		EventBus.log_message.emit(str(line_variant))
+	var food_left := int(night.get("food_left", 0))
+	var subtext := "FOOD FOR %d DAY%s" % [food_left, "" if food_left == 1 else "S"]
+	if bool(night.get("operator_hungry", false)):
+		subtext = "NOTHING TO EAT  -1 HP"
+	_floating_announcements.append({
+		"position": Vector2(size.x * 0.5, size.y * 0.42),
+		"text": "DAY %d" % (int(night.get("day", 1)) + 1) if GameState.is_run_active() else "STARVED",
+		"subtext": subtext,
+		"timer": DISCOVERY_BANNER_DURATION,
+		"duration": DISCOVERY_BANNER_DURATION,
+	})
+	if bool(night.get("operator_hungry", false)):
+		_trigger_research_failure_card_feedback("operator", 0)
+	queue_redraw()
+
+## The day bar in the frame above the table: DAY N, the day's progress, food
+## left in days, pause and speed.
+func _draw_day_bar() -> void:
+	if not GameState.has_active_run():
+		return
+	var bar_width := 220.0
+	var origin := Vector2(size.x * 0.5 - bar_width * 0.5, 27.0)
+	var label_rect := Rect2(origin - Vector2(70.0, 0.0), Vector2(64.0, 13.0))
+	_draw_outlined_text(label_rect.position + Vector2(0.0, 11.0), "DAY %d" % GameState.get_day(), HORIZONTAL_ALIGNMENT_RIGHT, label_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
+	var bar_rect := Rect2(origin + Vector2(0.0, 2.0), Vector2(bar_width, 9.0))
+	draw_rect(bar_rect, STEEL_DARK)
+	var progress := GameState.get_day_progress()
+	var fill_color := ACCENT if progress < 0.8 else Color("#D56E0C")
+	draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * progress, bar_rect.size.y)).grow(-1.0), fill_color)
+	draw_rect(bar_rect, PANEL_BORDER, false, 1.0)
+	var food_days := GameState.count_food_for_days()
+	var food_color := TEXT if food_days >= 2 else Color(0.90, 0.24, 0.20)
+	_draw_outlined_text(bar_rect.position + Vector2(bar_width + 8.0, 9.0), "FOOD %dd" % food_days, HORIZONTAL_ALIGNMENT_LEFT, 70.0, FONT_SIZE_VALUE, food_color, STEEL_DARK)
+	_day_pause_rect = Rect2(bar_rect.position + Vector2(bar_width + 78.0, -2.0), Vector2(22.0, 14.0))
+	_day_speed_rect = Rect2(_day_pause_rect.position + Vector2(26.0, 0.0), Vector2(26.0, 14.0))
+	for button_rect in [_day_pause_rect, _day_speed_rect]:
+		draw_rect(button_rect, STEEL)
+		draw_rect(button_rect, PANEL_BORDER, false, 1.0)
+	var pause_glyph := ">" if _time_paused else "II"
+	_draw_outlined_text(_day_pause_rect.position + Vector2(0.0, 11.0), pause_glyph, HORIZONTAL_ALIGNMENT_CENTER, _day_pause_rect.size.x, FONT_SIZE_VALUE, ACCENT if _time_paused else TEXT, STEEL_DARK)
+	_draw_outlined_text(_day_speed_rect.position + Vector2(0.0, 11.0), "x%d" % _time_speed, HORIZONTAL_ALIGNMENT_CENTER, _day_speed_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
+	if _time_paused:
+		_draw_outlined_text(Vector2(size.x * 0.5 - 100.0, 66.0), "PAUSED  -  SPACE TO GO ON", HORIZONTAL_ALIGNMENT_CENTER, 200.0, FONT_SIZE_BANNER, ACCENT, STEEL_DARK)
 
 func _tick_charge_machine(delta: float):
 	if not is_instance_valid(map_region):
@@ -1846,6 +1922,20 @@ func _input(event: InputEvent):
 		return
 	if not GameState.is_run_active():
 		return
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_SPACE:
+		_toggle_time_pause()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _active_drag.is_empty():
+		var day_click := (event as InputEventMouseButton).position
+		if _day_pause_rect.has_point(day_click):
+			_toggle_time_pause()
+			get_viewport().set_input_as_handled()
+			return
+		if _day_speed_rect.has_point(day_click):
+			_cycle_time_speed()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and _active_drag.is_empty():
 		if _open_journal_for_card_at((event as InputEventMouseButton).position):
 			queue_redraw()
@@ -1901,6 +1991,7 @@ func _draw():
 	_draw_drag_overlay()
 	_draw_floating_numbers()
 	_draw_floating_announcements()
+	_draw_day_bar()
 	if _journal_open:
 		_draw_journal_overlay()
 	if _bot_log_open:
@@ -3496,7 +3587,8 @@ func _draw_floating_announcements():
 		var timer := float(entry.get("timer", DISCOVERY_BANNER_DURATION))
 		var duration := maxf(float(entry.get("duration", DISCOVERY_BANNER_DURATION)), 0.001)
 		var progress := 1.0 - timer / duration
-		var position := Vector2(entry.get("position", Vector2.ZERO)) + Vector2(0.0, -18.0 * progress)
+		# position is the centre: the text box is 220 wide.
+		var position := Vector2(entry.get("position", Vector2.ZERO)) + Vector2(-110.0, -18.0 * progress)
 		var color := Color(0.90, 0.24, 0.20, clampf(1.0 - progress * 0.9, 0.0, 1.0))
 		var outline := Color(0.12, 0.05, 0.05, color.a)
 		_draw_outlined_text(position, str(entry.get("text", "")), HORIZONTAL_ALIGNMENT_CENTER, 220.0, FONT_SIZE_BANNER + 2, color, outline)
