@@ -33,10 +33,18 @@ static func assemble(front_pages: Array, entries: Array) -> Array:
 			log_page = 1 + page_index
 			log_unread = bool(page.get("unread", false))
 			log_lines += Array(page.get("log_lines", [])).size()
+	var categories: Array = Array(index_entry.get("categories", []))
 	if log_page != -1:
-		var categories: Array = Array(index_entry.get("categories", []))
 		categories.push_front({"kind": "logbook", "label": "LOGBOOK", "total": log_lines, "discovered": log_lines, "unread": log_unread, "page_index": log_page, "count_text": "%d ENTRIES" % log_lines})
-		index_entry["categories"] = categories
+	# GOALS on top: it was reachable only by turning one page from the INDEX.
+	for page_index in range(front_pages.size()):
+		var page: Dictionary = Dictionary(front_pages[page_index])
+		if str(page.get("subject_kind", "")) == "goals":
+			var goals: Array = Array(page.get("goals", []))
+			var done := mini(int(page.get("goal_index", 0)), goals.size())
+			categories.push_front({"kind": "goals", "label": "GOALS", "total": goals.size(), "discovered": done, "unread": bool(page.get("unread", false)), "badge": str(page.get("badge", "goal_new")), "page_index": 1 + page_index, "count_text": "%d / %d DONE" % [done, goals.size()]})
+			break
+	index_entry["categories"] = categories
 	var pages: Array = [index_entry]
 	pages.append_array(front_pages)
 	pages.append_array(entries)
@@ -72,7 +80,7 @@ static func build_index_entry(entries: Array, front_page_count: int) -> Dictiona
 		"subject_kind": "index",
 		"subject_type": "index",
 		"title": "INDEX",
-		"description": "Use the index to jump between knowledge families. Locked entries still appear inside each family, so the journal shows both what is known and what remains unknown.",
+		"description": "",
 		"locked": false,
 		"unread": false,
 		"attempts": 0,
@@ -99,15 +107,18 @@ static func _build_index_categories(entries: Array, front_page_count: int) -> Ar
 				discovered += 1
 			if bool(entry.get("unread", false)):
 				unread = true
-			if first_page_index == -1:
+			# Land on the first known subject, not on a "??" page.
+			if first_page_index == -1 and not bool(entry.get("locked", true)):
 				first_page_index = entry_index + front_page_count
 		if total <= 0:
 			continue
+		# Nothing known yet: the row is shown dimmed and does not open a page.
 		categories.append({
 			"kind": kind,
 			"label": str(spec.get("label", kind.to_upper())),
 			"total": total,
 			"discovered": discovered,
+			"count_text": "%d / %d KNOWN" % [discovered, total],
 			"unread": unread,
 			"page_index": first_page_index,
 		})

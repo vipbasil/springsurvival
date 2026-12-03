@@ -1703,6 +1703,17 @@ func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 		"type": normalized_key.substr(split_index + 1, normalized_key.length() - split_index - 1),
 	}
 
+## Which sign the JOURNAL card shows: "goal_done" (ochre "!"), "goal_new"
+## (steel "?"), "news" (red "!") or "" for nothing new.
+func get_journal_badge_style() -> String:
+	if campaign.is_empty():
+		return ""
+	if int(campaign.get("done_unseen", 0)) > 0:
+		return "goal_done"
+	if bool(campaign.get("unread", false)):
+		return "goal_new"
+	return "news" if has_unread_journal_entries() else ""
+
 func has_unread_journal_entries() -> bool:
 	if bool(campaign.get("unread", false)) or story_unread:
 		return true
@@ -1752,7 +1763,7 @@ func is_journal_recipe_unread(subject_key: String, recipe_id: String) -> bool:
 			var recipe: Dictionary = recipe_variant
 			if str(recipe.get("id", "")) == recipe_id:
 				return bool(recipe.get("unread", false))
-			return false
+		return false
 	return false
 
 func _get_discovered_journal_recipe_ids() -> Dictionary:
@@ -1777,6 +1788,7 @@ func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key == CAMPAIGN_PAGE_KEY:
 		var was_unread := bool(campaign.get("unread", false))
 		campaign["unread"] = false
+		campaign["done_unseen"] = 0
 		return was_unread
 	if subject_key == STORY_PAGE_KEY:
 		var log_was_unread := story_unread
@@ -4103,6 +4115,7 @@ func update_campaign() -> Array:
 			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
 		campaign["goal_index"] = int(campaign.get("goal_index", 0)) + 1
 		campaign["unread"] = true
+		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
 		completed.append(goal.duplicate(true))
 		_ensure_story_deploy_entry()
 		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(str(goal.get("id", "")), [])):
@@ -4131,6 +4144,7 @@ func get_campaign_view() -> Dictionary:
 		"goal_index": int(campaign.get("goal_index", 0)),
 		"goals": CampaignGoalsData.GOALS.duplicate(true),
 		"unread": bool(campaign.get("unread", false)),
+		"done_unseen": int(campaign.get("done_unseen", 0)),
 	}
 
 # --- Logbook -----------------------------------------------------------------

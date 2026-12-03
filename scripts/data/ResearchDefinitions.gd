@@ -455,6 +455,7 @@ func _get_machine_research_definition(machine_type: String) -> Dictionary:
 				"subject_type": machine_type,
 				"title": "PROGRAMMING BENCH",
 				"description": "Punch-driven media station. Best for discovering recording layouts and tape handling procedures.",
+				"notes_sections": _how_it_works_sections("bench", "Punch-driven media station. Best for discovering recording layouts and tape handling procedures."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"route":
@@ -463,6 +464,7 @@ func _get_machine_research_definition(machine_type: String) -> Dictionary:
 				"subject_type": machine_type,
 				"title": "ROUTE TABLE",
 				"description": "Paper plotting station. Useful for route slips, survey marks, and path abstractions.",
+				"notes_sections": _how_it_works_sections("route", "Paper plotting station. Useful for route slips, survey marks, and path abstractions."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"charge":
@@ -471,6 +473,7 @@ func _get_machine_research_definition(machine_type: String) -> Dictionary:
 				"subject_type": machine_type,
 				"title": "CHARGE MACHINE",
 				"description": "Spring winding apparatus. A direct reference for charge handling and tension storage.",
+				"notes_sections": _how_it_works_sections("charge", "Spring winding apparatus. A direct reference for charge handling and tension storage."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"trash":
@@ -479,6 +482,7 @@ func _get_machine_research_definition(machine_type: String) -> Dictionary:
 				"subject_type": machine_type,
 				"title": "TRASH",
 				"description": "Sorting and discard point. Good for learning reclamation, pulping, and material separation.",
+				"notes_sections": _how_it_works_sections("trash", "Sorting and discard point. Good for learning reclamation, pulping, and material separation."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		_:
@@ -493,6 +497,7 @@ func _get_mechanism_research_definition(mechanism_type: String) -> Dictionary:
 				"subject_type": mechanism_type,
 				"title": "TANK",
 				"description": "Portable bioprocess mechanism. Holds a living culture, a consumable feed stock, and a recipe blueprint for continuous slow output.",
+				"notes_sections": _how_it_works_sections("tank", "Portable bioprocess mechanism. Holds a living culture, a consumable feed stock, and a recipe blueprint for continuous slow output."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"leak_detector":
@@ -501,6 +506,7 @@ func _get_mechanism_research_definition(mechanism_type: String) -> Dictionary:
 				"subject_type": mechanism_type,
 				"title": "LEAK DETECTOR",
 				"description": "Analog shelter diagnostic board. Reads the current leak profile across trace, noise, waste, and heat without creating any of it.",
+				"notes_sections": _how_it_works_sections("leak_detector", "Analog shelter diagnostic board. Reads the current leak profile across trace, noise, waste, and heat without creating any of it."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		_:
@@ -658,6 +664,7 @@ func _get_structure_research_definition(crafted_type: String) -> Dictionary:
 				"subject_type": crafted_type,
 				"title": "BROOD CAGE",
 				"description": "Containment cage for hostile biological subjects. Empty or occupied, and valid for enemy research when loaded.",
+				"notes_sections": _how_it_works_sections("brood_cage", "Containment cage for hostile biological subjects. Empty or occupied, and valid for enemy research when loaded."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"archive_shelf":
@@ -666,6 +673,7 @@ func _get_structure_research_definition(crafted_type: String) -> Dictionary:
 				"subject_type": crafted_type,
 				"title": "ARCHIVE SHELF",
 				"description": "Paper and archive storage. Keeps knowledge stock organized without consuming active table area.",
+				"notes_sections": _how_it_works_sections("archive_shelf", "Paper and archive storage. Keeps knowledge stock organized without consuming active table area."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		_:
@@ -673,3 +681,35 @@ func _get_structure_research_definition(crafted_type: String) -> Dictionary:
 
 func _get_crafted_research_definition(crafted_type: String) -> Dictionary:
 	return _get_structure_research_definition(crafted_type)
+
+## WHAT IT IS + HOW IT WORKS for the shelter's machines, mechanisms and
+## structures (the journal had only a one-line description). The TANK's
+## processes come from TankProcessRules, so the page cannot drift from the rules.
+const HOW_IT_WORKS := {
+	"bench": "Drop a blank tape here to punch a program. Watch its test walk on the map, then EXIT and name the tape. Blueprints that list the BENCH are crafted on it with the operator.",
+	"route": "Drop a drone with a loaded tape on the ROUTE TABLE to send it out. The tape decides where it walks and what it does there.",
+	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
+	"trash": "Drop a card here to throw it away. It is gone for good.",
+	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. It runs by itself and each batch lands next to it. Double-click the tank to stop it and take everything back.",
+	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
+	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
+	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",
+}
+
+func _how_it_works_sections(subject_type: String, description: String) -> Array:
+	var sections: Array = [{"title": "WHAT IT IS", "text": description}]
+	if HOW_IT_WORKS.has(subject_type):
+		sections.append({"title": "HOW IT WORKS", "text": str(HOW_IT_WORKS[subject_type]), "max_lines": 5})
+	if subject_type == "tank":
+		var lines: PackedStringArray = []
+		for process_id in TankProcessRules.PROCESS_SPECS.keys():
+			var spec: Dictionary = TankProcessRules.PROCESS_SPECS[process_id]
+			lines.append("%s + %s > %s  %ds  %s" % [
+				str(spec.get("culture_type", "")).replace("_", " ").to_upper(),
+				str(spec.get("feed_type", "")).replace("_", " ").to_upper(),
+				str(spec.get("result_type", "")).replace("_", " ").to_upper(),
+				int(spec.get("duration", 0.0)),
+				"feed used" if bool(spec.get("feed_consumed", false)) else "feed kept",
+			])
+		sections.append({"title": "PROCESSES", "text": "\n".join(lines), "max_lines": 6})
+	return sections

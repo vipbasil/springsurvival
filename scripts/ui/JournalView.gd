@@ -165,13 +165,26 @@ func _draw_outlined_text(position: Vector2, text: String, alignment: HorizontalA
 		draw_string(font, position + offset, text, alignment, width, font_size, outline)
 	draw_string(font, position, text, alignment, width, font_size, fill)
 
-func _draw_unread_badge(rect: Rect2) -> void:
+func _draw_unread_badge(rect: Rect2, style: String = "news") -> void:
+	## "news" = a red "!" (new journal notes); "goal_done" = an ochre "!" (a goal
+	## was reached); "goal_new" = a steel "?" (a new goal to read).
 	var wobble := sin(Time.get_ticks_msec() * 0.012) * 1.5
 	var badge_rect := Rect2(rect.position + Vector2(wobble, 0.0), rect.size)
-	draw_rect(badge_rect, Color(0.65, 0.14, 0.12))
-	draw_rect(badge_rect.grow(-1.0), Color(0.83, 0.22, 0.18))
+	var fill := Color(0.83, 0.22, 0.18)
+	var edge := Color(0.65, 0.14, 0.12)
+	var glyph := "!"
+	match style:
+		"goal_done":
+			fill = Color("#D56E0C")
+			edge = Color("#02273D")
+		"goal_new":
+			fill = Color("#678B9F")
+			edge = Color("#02273D")
+			glyph = "?"
+	draw_rect(badge_rect, edge)
+	draw_rect(badge_rect.grow(-1.0), fill)
 	draw_rect(badge_rect, Color(0.18, 0.08, 0.07), false, 1.0)
-	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), "!", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
+	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), glyph, HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
 
 func _draw_entry_preview(preview_rect: Rect2, entry: Dictionary) -> void:
 	var subject_kind := str(entry.get("subject_kind", ""))

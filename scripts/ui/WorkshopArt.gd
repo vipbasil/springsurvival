@@ -1952,3 +1952,36 @@ static func _trim_card_label(label: String, max_length: int) -> String:
 	if trimmed.length() <= max_length:
 		return trimmed
 	return trimmed.substr(0, max_length)
+
+## Icon for a journal INDEX row (one card's art standing for the family).
+static func get_journal_category_texture(kind: String) -> Texture2D:
+	match kind:
+		"goals", "logbook":
+			return _get_machine_texture("journal")
+		"location":
+			return get_location_texture("field")
+		"material":
+			return _get_material_texture("metal")
+		"equipment":
+			return _get_equipment_texture("knife")
+		"mechanism":
+			return _get_crafted_texture("tank")
+		"structure":
+			return _get_crafted_texture("archive_shelf")
+		"drone":
+			return _get_drone_texture("spider")
+		"enemy":
+			return _get_enemy_texture("stalker")
+		"machine":
+			return _get_machine_texture("bench")
+		"tape":
+			if _tape_device_art == null:
+				_tape_device_art = load_svg_texture("res://assets/cards/device_pixelperfect_fixed.svg")
+			return _tape_device_art
+		"operator":
+			return _get_stat_icon_texture("hp")
+		_:
+			return null
+
+static func draw_texture_fit(canvas: Control, texture: Texture2D, rect: Rect2, inset: float = 0.0) -> bool:
+	return _draw_texture_fit(canvas, texture, rect, inset)
