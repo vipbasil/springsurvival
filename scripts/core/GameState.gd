@@ -208,6 +208,7 @@ const LOCATION_SCAVENGE_TABLES := {
 	],
 	"dump": [
 		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 3},
+		{"kind": "material", "type": "dry_rations", "weight": 25, "quantity_min": 1, "quantity_max": 1},
 		{"kind": "material", "type": "fiber", "weight": 18, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "bone", "weight": 15, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "power", "weight": 12},
@@ -217,7 +218,7 @@ const LOCATION_SCAVENGE_TABLES := {
 	],
 	"cache": [
 		{"kind": "material", "type": "medicine", "weight": 24, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "dry_rations", "weight": 20, "quantity_min": 1, "quantity_max": 2},
+		{"kind": "material", "type": "dry_rations", "weight": 45, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "paper", "weight": 12, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 16},
 		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 14},
