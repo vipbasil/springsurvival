@@ -3665,6 +3665,9 @@ func _initialize_outside_objects():
 func _build_enemy_scan_card(source: String = "operator_scan") -> Dictionary:
 	# The WARDEN is not a random visitor: it lives at the tower (ValleyRules).
 	var enemy_types: Array = ["surveillance_drone", "stalker", "infantry_drone", "grizzly", "wolf_pack"]
+	if get_day() < STRONG_VISITOR_MIN_DAY:
+		for strong_type in STRONG_RESIDENTS:
+			enemy_types.erase(strong_type)
 	var enemy_type: String = str(enemy_types[randi() % enemy_types.size()])
 	return _build_enemy_card_for_type(enemy_type, source)
 

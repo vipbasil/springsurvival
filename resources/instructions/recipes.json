@@ -70,9 +70,9 @@
     {"id": "blank_fresh_tape", "result": "FRESH TAPE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "PAPER x2"]}
   ],
   "mechanism_tank": [
-    {"id": "tank_fiber_cycle", "result": "FIBER", "parts": ["BLUEPRINT", "TANK", "ALGAE x1", "GROWTH MEDIUM x1"]},
-    {"id": "tank_medicine_cycle", "result": "MEDICINE", "parts": ["BLUEPRINT", "TANK", "BACTERIA x1", "BIOMASS x1"]},
     {"id": "tank_rations_cycle", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "TANK", "MEALWORMS x1", "BIOMASS x1"]},
-    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "GROWTH MEDIUM x1"]}
+    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
+    {"id": "tank_fiber_cycle", "result": "FIBER", "parts": ["BLUEPRINT", "TANK", "ALGAE x1", "GROWTH MEDIUM x1"]},
+    {"id": "tank_medicine_cycle", "result": "MEDICINE", "parts": ["BLUEPRINT", "TANK", "BACTERIA x1", "BIOMASS x1"]}
   ]
 }
