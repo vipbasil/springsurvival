@@ -4402,22 +4402,32 @@ func _resolve_night() -> Dictionary:
 	}
 
 ## How many nights the food on the table lasts for the operator and the dogs.
+## Bone is dog food only; dogs eat rations when the bone runs out.
 func count_food_for_days() -> int:
-	var mouths := 1 + dog_cards.size()
-	var meals := 0
-	var counted := {}
-	for meal_variant in OPERATOR_MEALS + DOG_MEALS:
-		var meal_type := str(Dictionary(meal_variant).get("type", ""))
-		if counted.has(meal_type):
-			continue
-		counted[meal_type] = true
-		for material_variant in material_cards:
-			var material: Dictionary = material_variant
-			if str(material.get("type", "")) == meal_type:
-				meals += maxi(int(material.get("quantity", 0)), 0)
-	return floori(float(meals) / float(mouths))
+	var operator_meals := 0
+	for meal_variant in OPERATOR_MEALS:
+		operator_meals += _get_total_material_quantity(str(Dictionary(meal_variant).get("type", "")))
+	var dogs := dog_cards.size()
+	if dogs == 0:
+		return operator_meals
+	var bones := _get_total_material_quantity("bone")
+	var days := 0
+	while true:
+		if operator_meals <= 0:
+			break
+		operator_meals -= 1
+		var fed := 0
+		while fed < dogs and bones > 0:
+			bones -= 1
+			fed += 1
+		while fed < dogs and operator_meals > 0:
+			operator_meals -= 1
+			fed += 1
+		days += 1
+		if fed < dogs:
+			break
+	return days
 
-## author "" means this deployment's operator.
 func _add_story_entry(author: String, text: String) -> void:
 	if text.is_empty():
 		return
