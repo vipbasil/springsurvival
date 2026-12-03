@@ -4331,6 +4331,8 @@ func _roll_night_visitor() -> Dictionary:
 			var enemy_type := str(type_entry.get("type", ""))
 			if enemy_type == "warden":
 				continue
+			if enemy_type in STRONG_RESIDENTS and (distance < STRONG_RESIDENT_MIN_DISTANCE or get_day() < STRONG_VISITOR_MIN_DAY):
+				continue
 			var pull := 0.2 + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * 10.0
 			candidates.append({
 				"site_id": str(site.get("id", "")),
@@ -4682,16 +4684,24 @@ func _take_site_resident(site_id: String, source: String, wanted_type: String = 
 	var site_type := str(site.get("type", ""))
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(site_type, {}))
 	var types: Array = []
+	var site_distance := _site_position(site).distance_to(get_shelter_position())
 	if int(site.get("residents", 0)) > 0:
 		for type_variant in Array(encounter_def.get("types", [])):
 			var type_entry: Dictionary = type_variant
-			if str(type_entry.get("type", "")) != "warden":
-				types.append(type_entry)
+			var resident_type := str(type_entry.get("type", ""))
+			if resident_type == "warden":
+				continue
+			# Big beasts keep away from the shelter at first.
+			if resident_type in STRONG_RESIDENTS and site_distance < STRONG_RESIDENT_MIN_DISTANCE:
+				continue
+			types.append(type_entry)
 	if bool(site.get("warden", false)):
 		types.append({"type": "warden", "weight": 15})
 	if types.is_empty():
 		return {}
 	var enemy_type := wanted_type
+	if enemy_type in STRONG_RESIDENTS and site_distance < STRONG_RESIDENT_MIN_DISTANCE:
+		return {}
 	if enemy_type.is_empty():
 		enemy_type = str(_roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(types)).get("type", ""))
 	if enemy_type.is_empty():
@@ -4702,6 +4712,12 @@ func _take_site_resident(site_id: String, source: String, wanted_type: String = 
 		site["residents"] = int(site.get("residents", 0)) - 1
 	valley_sites[site_index] = site
 	return _build_enemy_card_for_type(enemy_type, source)
+
+## Strong creatures live only this far from the shelter, and visit at night
+## only from STRONG_VISITOR_MIN_DAY on, so the first days are survivable.
+const STRONG_RESIDENTS := ["grizzly"]
+const STRONG_RESIDENT_MIN_DISTANCE := 4.0
+const STRONG_VISITOR_MIN_DAY := 4
 
 ## One night over the valley: living goods grow back, creatures come home.
 func _regrow_valley(night: int) -> void:

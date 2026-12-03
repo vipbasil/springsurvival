@@ -173,7 +173,10 @@ static func get_fight_states(
 				continue
 			if int(drone_slot.get("power_charge", 0)) <= 0:
 				continue
-			if bool(has_meaningful_overlap.call(enemy_rect, Rect2(drone_slot.get("rect", Rect2())), 0.30)):
+			var drone_rect := Rect2(drone_slot.get("rect", Rect2()))
+			# Guards: a drone stacked on the operator joins the operator's fights.
+			if bool(has_meaningful_overlap.call(enemy_rect, drone_rect, 0.30)) \
+					or (use_operator and bool(has_meaningful_overlap.call(operator_rect, drone_rect, 0.30))):
 				bot_indices.append(int(drone_slot.get("index", -1)))
 		for dog_slot_variant in dogs:
 			var dog_slot: Dictionary = Dictionary(dog_slot_variant)
@@ -184,7 +187,9 @@ static func get_fight_states(
 				continue
 			if str(dog_card.get("status", "active")) == "dead":
 				continue
-			if bool(has_meaningful_overlap.call(enemy_rect, Rect2(dog_slot.get("rect", Rect2())), 0.30)):
+			var dog_rect := Rect2(dog_slot.get("rect", Rect2()))
+			if bool(has_meaningful_overlap.call(enemy_rect, dog_rect, 0.30)) \
+					or (use_operator and bool(has_meaningful_overlap.call(operator_rect, dog_rect, 0.30))):
 				dog_ids.append(str(dog_slot.get("dog_id", "")))
 		if not use_operator and bot_indices.is_empty() and dog_ids.is_empty():
 			next_cooldowns.erase(enemy_id)
