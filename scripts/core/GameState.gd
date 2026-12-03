@@ -1584,6 +1584,7 @@ func add_shelter_leak(channel: String, amount: float) -> Dictionary:
 	return add_shelter_leaks(updates)
 
 func add_shelter_leaks(updates: Dictionary) -> Dictionary:
+	_add_day_leaks(updates)
 	var leaks := ShelterLeakRulesData.apply_updates(shelter_leaks, updates)
 	var changed := leaks != _normalize_saved_shelter_leaks(shelter_leaks)
 	if changed:
@@ -4120,6 +4121,7 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
 		"done_unseen": int(entry.get("done_unseen", 0)),
+		"day_leaks": Dictionary(entry.get("day_leaks", {})).duplicate(),
 		"day": maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1),
 		"clock": maxf(float(entry.get("clock", -1.0)), 0.0) if entry.has("clock") else float(maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1) - 1) * DAY_LENGTH_SECONDS,
 	}
@@ -4258,6 +4260,91 @@ func advance_run_clock(delta: float) -> Array:
 		EventBus.outside_world_changed.emit()
 	return nights
 
+# --- Night visitors -------------------------------------------------------------
+
+## What the shelter gave off today, channel by channel (every leak added,
+## before it fades). At night it decides whether something comes.
+func _add_day_leaks(updates: Dictionary) -> void:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	var totals: Dictionary = Dictionary(campaign.get("day_leaks", {}))
+	for channel_variant in updates.keys():
+		var amount := float(updates.get(channel_variant, 0.0))
+		if amount > 0.0:
+			var channel := str(channel_variant).strip_edges().to_lower()
+			totals[channel] = float(totals.get(channel, 0.0)) + amount
+	campaign["day_leaks"] = totals
+
+func get_day_leaks() -> Dictionary:
+	return Dictionary(campaign.get("day_leaks", {})).duplicate()
+
+## How much each channel counts toward a visit, and what it is called.
+const VISIT_CHANNEL_WEIGHTS := {"trace": 1.0, "heat": 1.0, "noise": 0.8, "waste": 0.6}
+const VISIT_CHANNEL_NAMES := {"trace": "your tracks", "heat": "the heat", "noise": "the noise", "waste": "the smell of waste"}
+## Weighted leak total for a sure visit is beyond reach: chance = total / this.
+const VISIT_LEAK_SCALE := 80.0
+const VISIT_MAX_CHANCE := 0.85
+
+func get_night_visit_chance() -> float:
+	var total := 0.0
+	var day_leaks := get_day_leaks()
+	for channel in VISIT_CHANNEL_WEIGHTS.keys():
+		total += float(day_leaks.get(channel, 0.0)) * float(VISIT_CHANNEL_WEIGHTS[channel])
+	return clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
+
+## At night: what the shelter gave off today may bring a creature or a machine
+## from the valley, the nearer and the more drawn to that leak the likelier.
+## Returns the enemy card (already on the table's list), or {}.
+func _roll_night_visitor() -> Dictionary:
+	var day_leaks := get_day_leaks()
+	campaign["day_leaks"] = {}
+	var chance := 0.0
+	var strongest := ""
+	var strongest_amount := 0.0
+	var total := 0.0
+	for channel in VISIT_CHANNEL_WEIGHTS.keys():
+		var weighted := float(day_leaks.get(channel, 0.0)) * float(VISIT_CHANNEL_WEIGHTS[channel])
+		total += weighted
+		if weighted > strongest_amount:
+			strongest_amount = weighted
+			strongest = str(channel)
+	chance = clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
+	if strongest.is_empty() or randf() >= chance:
+		return {}
+	var capped := {}
+	for channel in day_leaks.keys():
+		capped[channel] = minf(float(day_leaks[channel]), ShelterLeakRulesData.MAX_VALUE)
+	var shelter := get_shelter_position()
+	var candidates: Array = []
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if int(site.get("residents", 0)) <= 0:
+			continue
+		var distance := _site_position(site).distance_to(shelter)
+		var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(str(site.get("type", "")), {}))
+		for type_variant in Array(encounter_def.get("types", [])):
+			var type_entry: Dictionary = type_variant
+			var enemy_type := str(type_entry.get("type", ""))
+			if enemy_type == "warden":
+				continue
+			var pull := 0.2 + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * 10.0
+			candidates.append({
+				"site_id": str(site.get("id", "")),
+				"type": enemy_type,
+				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * 10.0 / (1.0 + distance))), 1),
+			})
+	if candidates.is_empty():
+		return {}
+	var pick := _roll_weighted_material_drop_entry(candidates)
+	var visitor := _take_site_resident(str(pick.get("site_id", "")), "night_visit", str(pick.get("type", "")))
+	if visitor.is_empty():
+		return {}
+	enemy_cards.append(visitor)
+	bump_campaign_stat("night_visits")
+	var card := visitor.duplicate(true)
+	card["drawn_by"] = str(VISIT_CHANNEL_NAMES.get(strongest, strongest))
+	return card
+
 ## Eats the first meal type in the list that is on the table; {} when none.
 func _eat_meal(meals: Array) -> Dictionary:
 	for meal_variant in meals:
@@ -4286,6 +4373,9 @@ func _resolve_night() -> Dictionary:
 			operator_state["status"] = "active"
 		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
 	_regrow_valley(day)
+	var visitor := _roll_night_visitor()
+	if not visitor.is_empty():
+		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
 	var dogs_lost: Array[String] = []
 	for dog_index in range(dog_cards.size() - 1, -1, -1):
 		var dog_card: Dictionary = Dictionary(dog_cards[dog_index]).duplicate(true)
@@ -4308,6 +4398,7 @@ func _resolve_night() -> Dictionary:
 		"operator_hungry": operator_hungry,
 		"dogs_lost": dogs_lost,
 		"food_left": count_food_for_days(),
+		"visitor": visitor,
 	}
 
 ## How many nights the food on the table lasts for the operator and the dogs.
@@ -4567,7 +4658,7 @@ func _sites_within(center: Vector2, radius: float, discovered: bool) -> Array:
 
 ## A creature leaves its place to follow someone home; {} when none lives
 ## there. The WARDEN leaves the tower only once.
-func _take_site_resident(site_id: String, source: String) -> Dictionary:
+func _take_site_resident(site_id: String, source: String, wanted_type: String = "") -> Dictionary:
 	var site_index := _find_site_index(site_id)
 	if site_index < 0:
 		return {}
@@ -4584,8 +4675,9 @@ func _take_site_resident(site_id: String, source: String) -> Dictionary:
 		types.append({"type": "warden", "weight": 15})
 	if types.is_empty():
 		return {}
-	var enemy_entry := _roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(types))
-	var enemy_type := str(enemy_entry.get("type", ""))
+	var enemy_type := wanted_type
+	if enemy_type.is_empty():
+		enemy_type = str(_roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(types)).get("type", ""))
 	if enemy_type.is_empty():
 		return {}
 	if enemy_type == "warden":

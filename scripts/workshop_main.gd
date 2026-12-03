@@ -576,6 +576,17 @@ func _announce_night(night: Dictionary) -> void:
 	})
 	if bool(night.get("operator_hungry", false)):
 		_trigger_research_failure_card_feedback("operator", 0)
+	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
+	if not str(visitor.get("id", "")).is_empty():
+		var door_rect := Rect2(_table_route_position, CARD_SIZE)
+		_place_generated_enemy_card(str(visitor.get("id", "")), door_rect)
+		_floating_announcements.append({
+			"position": door_rect.get_center() + Vector2(0.0, CARD_SIZE.y * 0.5 + 24.0),
+			"text": "VISITOR",
+			"subtext": "%s  -  %s" % [str(visitor.get("display_name", "")).to_upper(), str(visitor.get("drawn_by", "")).to_upper()],
+			"timer": DISCOVERY_BANNER_DURATION,
+			"duration": DISCOVERY_BANNER_DURATION,
+		})
 	queue_redraw()
 
 ## The day bar in the frame above the table: DAY N, the day's progress, food
