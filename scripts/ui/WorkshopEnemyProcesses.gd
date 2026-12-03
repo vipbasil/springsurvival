@@ -101,7 +101,12 @@ static func get_card_interaction_target_id(kind: String, card_info: Dictionary):
 static func get_card_interaction_target_name(kind: String, card_info: Dictionary) -> String:
 	var card_data: Dictionary = Dictionary(card_info.get("card_data", {}))
 	match kind:
-		"material", "blueprint", "mechanism", "structure", "location", "equipment":
+		"location":
+			# Place names are generated words: say what kind of place it was.
+			var place_type := str(card_data.get("type", "place")).replace("_", " ").to_upper()
+			var place_name := str(card_data.get("display_name", "")).to_upper()
+			return "the place card %s (%s)" % [place_type, place_name] if not place_name.is_empty() else "the place card %s" % place_type
+		"material", "blueprint", "mechanism", "structure", "equipment":
 			var display_name := str(card_data.get("display_name", card_data.get("result", card_data.get("type", ""))))
 			if not display_name.is_empty():
 				return display_name.replace("_", " ").to_upper()

@@ -68,7 +68,7 @@ const GOALS := [
 		"id": "grow_food",
 		"act": 0,
 		"title": "GROW FOOD",
-		"how": "MUSHROOMS on GROWTH MEDIUM grow BIOMASS. MEALWORMS eat BIOMASS and give DRY RATIONS. Load a TANK with a culture, its feed and the blueprint; the TANK page lists all four processes.",
+		"how": "Study the TANK on the JOURNAL to learn its processes, then COPY the DRY RATIONS one. Load the TANK with MEALWORMS, BIOMASS and that blueprint: it makes a ration from each biomass.",
 		"check": {"stat": "tank_dry_rations", "at_least": 1},
 		"reward": [{"type": "biomass", "quantity": 2}],
 	},

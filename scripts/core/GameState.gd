@@ -2400,6 +2400,10 @@ func forget_state_table_card(kind: String, card_id: String) -> bool:
 	match kind:
 		"location":
 			removed = _remove_table_card_by_id(location_cards, card_id)
+			# The place is still out there: losing its card means finding it again.
+			var site_index := _find_site_index(card_id)
+			if removed and site_index >= 0:
+				valley_sites[site_index]["discovered"] = false
 		"enemy":
 			removed = _remove_table_card_by_id(enemy_cards, card_id)
 		"dog":
@@ -6223,10 +6227,22 @@ func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String
 	crafted_cards[tank_index] = tank_card
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
+	# Say what is still missing; the process blueprint is the part people
+	# do not know where to find.
+	var missing: Array[String] = []
+	if Dictionary(tank_slots.get("culture", {})).is_empty():
+		missing.append("a culture")
+	if Dictionary(tank_slots.get("feed", {})).is_empty():
+		missing.append("its feed")
+	var message := "Tank loaded"
+	if Dictionary(tank_slots.get("recipe", {})).is_empty():
+		message = "Tank loaded. It needs a process blueprint: study the TANK on the JOURNAL, then COPY one"
+	elif not missing.is_empty():
+		message = "Tank loaded. Still needs %s" % " and ".join(missing)
 	return {
 		"ok": true,
 		"tank_id": tank_id,
-		"message": "Tank loaded",
+		"message": message,
 	}
 
 func _get_tank_process_spec_for_card(tank_card: Dictionary) -> Dictionary:
