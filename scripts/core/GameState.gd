@@ -811,6 +811,7 @@ func _seed_starter_shelter() -> void:
 		"biomass": 2,
 		"fiber": 2,
 		"paper": 1,
+		"dry_rations": 3,
 	}
 	var profile := _get_start_operator_profile(str(operator_state.get("profile_id", "")))
 	for extra_variant in Array(profile.get("extra_materials", [])):
@@ -1587,6 +1588,11 @@ func get_journal_entries() -> Array:
 
 func get_journal_display_entries() -> Array:
 	var entries := _build_research_journal_display_entries()
+	for entry_variant in entries:
+		var display_entry: Dictionary = entry_variant
+		var key := str(display_entry.get("subject_key", ""))
+		if not key.is_empty():
+			display_entry["study"] = get_study_info(key)
 	for fallen in fallen_operators:
 		if typeof(fallen) == TYPE_DICTIONARY:
 			entries.append(_build_fallen_operator_journal_entry(Dictionary(fallen)))
@@ -2850,78 +2856,169 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 	crafted_card["kind"] = created_kind
 	return crafted_card.duplicate(true)
 
-func resolve_journal_research(subject: Dictionary) -> Dictionary:
+# --- Study (journal research) -----------------------------------------------
+# Research is long work: a subject takes a number of study steps, each step
+# costs the operator 1 energy, and when the steps are done the next recipe of
+# that subject is always learned. Out of energy, the study pauses; progress is
+# kept on the journal entry. Risky subjects can cause an accident on a step.
+
+const STUDY_STEPS_BY_KIND := {"material": 3, "tape": 3, "resource": 3, "equipment": 4, "machine": 4, "location": 5, "drone": 5, "mechanism": 6, "structure": 6, "enemy": 7}
+const STUDY_ACCIDENT_CHANCE := {"safe": 0.0, "risky": 0.08, "dangerous": 0.15}
+const STUDY_RISKY_TYPES := {
+	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "bone_meal"],
+	"equipment": ["rifle", "shock_baton"],
+	"location": ["facility", "bunker", "dump", "nest"],
+}
+const STUDY_DANGEROUS_TYPES := {"location": ["tower", "surveillance_zone", "crater"]}
+const STUDY_ACCIDENT_TEXT := {
+	"material": "a reagent burned the operator's hands",
+	"equipment": "the mechanism snapped shut on a finger",
+	"location": "the operator breathed bad dust from the samples",
+	"mechanism": "a pressure line burst",
+	"drone": "a spring tore loose",
+	"enemy": "the specimen bit the operator",
+}
+
+func _get_study_risk(subject_kind: String, subject_type: String) -> String:
+	if subject_kind == "enemy":
+		return "dangerous"
+	if subject_type in Array(STUDY_DANGEROUS_TYPES.get(subject_kind, [])):
+		return "dangerous"
+	if subject_type in Array(STUDY_RISKY_TYPES.get(subject_kind, [])):
+		return "risky"
+	if subject_kind in ["mechanism", "drone"]:
+		return "risky"
+	return "safe"
+
+func _is_operator_specialist_for(subject_kind: String, subject_type: String) -> bool:
+	return _get_operator_research_bonus(subject_kind, subject_type) > 0.0
+
+## Steps for the next recipe of this subject: longer for each recipe already
+## learned from it, one fewer for an operator trained in it.
+func _get_study_steps_needed(subject_kind: String, subject_type: String, known_count: int) -> int:
+	var steps := int(STUDY_STEPS_BY_KIND.get(subject_kind, 4)) + known_count
+	if _is_operator_specialist_for(subject_kind, subject_type):
+		steps -= 1
+	return maxi(steps, 2)
+
+## Recipes of the subject not yet learned, in their journal order.
+func _get_unlearned_subject_recipes(subject_def: Dictionary) -> Array:
+	var known_recipe_ids := _get_discovered_journal_recipe_ids()
+	var unlearned: Array = []
+	for recipe_variant in Array(subject_def.get("recipes", [])):
+		if typeof(recipe_variant) != TYPE_DICTIONARY:
+			continue
+		if known_recipe_ids.has(str(Dictionary(recipe_variant).get("id", ""))):
+			continue
+		unlearned.append(Dictionary(recipe_variant).duplicate(true))
+	return unlearned
+
+## What the journal and the JOURNAL card show about studying a subject.
+func get_study_info(subject_key: String) -> Dictionary:
+	var subject_def := _get_research_subject_definition_by_key(subject_key)
+	if subject_def.is_empty():
+		return {}
+	var kind := str(subject_def.get("subject_kind", ""))
+	var type := str(subject_def.get("subject_type", ""))
+	var entry_index := _get_journal_entry_index(subject_key)
+	var entry: Dictionary = journal_entries[entry_index] if entry_index != -1 else {}
+	var unlearned := _get_unlearned_subject_recipes(subject_def)
+	var known_count := Array(entry.get("recipes", [])).size()
+	var done := entry_index != -1 and unlearned.is_empty()
+	return {
+		"title": str(subject_def.get("title", subject_key)),
+		"risk": _get_study_risk(kind, type),
+		"steps": int(entry.get("study_steps", 0)),
+		"steps_needed": _get_study_steps_needed(kind, type, known_count),
+		"unlearned": unlearned.size(),
+		"done": done,
+	}
+
+## One step of study on this subject. Returns {"state": ...}:
+##   "done"       nothing left to learn here (no energy spent)
+##   "exhausted"  the operator has no energy left (nothing happens)
+##   "step"       progress made (maybe with "accident")
+##   "learned"    the steps are complete: "recipe" learned (or, for a subject
+##                with no recipes, just "noted"); the sample is used up
+func study_journal_subject_step(subject: Dictionary) -> Dictionary:
 	var subject_key := _get_research_subject_key(subject)
 	if subject_key.is_empty():
 		return {}
 	var subject_def := _get_research_subject_definition(subject)
 	if subject_def.is_empty():
 		return {}
-	var consumption := _consume_research_subject(subject)
-	if subject.get("requires_quantity", false) and not bool(consumption.get("consumed", false)):
-		return {}
+	var kind := str(subject_def.get("subject_kind", ""))
+	var type := str(subject_def.get("subject_type", ""))
 	var entry_index := _get_journal_entry_index(subject_key)
+	var unlearned := _get_unlearned_subject_recipes(subject_def)
+	if entry_index != -1 and unlearned.is_empty():
+		return {"state": "done", "subject_key": subject_key}
+	if int(operator_state.get("energy", 0)) <= 0:
+		return {"state": "exhausted", "subject_key": subject_key}
 	var created_entry := false
 	if entry_index == -1:
 		journal_entries.append({
 			"subject_key": subject_key,
-			"subject_kind": str(subject_def.get("subject_kind", "")),
-			"subject_type": str(subject_def.get("subject_type", "")),
+			"subject_kind": kind,
+			"subject_type": type,
 			"title": str(subject_def.get("title", subject_key.replace("_", " ").to_upper())),
 			"description": str(subject_def.get("description", "")),
 			"recipe_ids": _get_related_recipe_ids(subject_key),
 			"recipes": [],
 			"unread": true,
 			"attempts": 0,
+			"study_steps": 0,
 		})
 		entry_index = journal_entries.size() - 1
 		created_entry = true
 	var entry: Dictionary = journal_entries[entry_index].duplicate(true)
+	# The step: 1 energy, and on a risky subject maybe an accident.
+	operator_state["energy"] = maxi(int(operator_state.get("energy", 0)) - 1, 0)
+	var accident := {}
+	var risk := _get_study_risk(kind, type)
+	var accident_chance := float(STUDY_ACCIDENT_CHANCE.get(risk, 0.0))
+	if get_operator_specialization() == "scientist":
+		accident_chance = 0.0
+	elif _is_operator_specialist_for(kind, type):
+		accident_chance *= 0.5
+	if accident_chance > 0.0 and randf() < accident_chance:
+		var hp_loss := 2 if risk == "dangerous" and randf() < 0.4 else 1
+		var penalty := _apply_operator_research_penalty(0, hp_loss)
+		accident = {"text": str(STUDY_ACCIDENT_TEXT.get(kind, "something went wrong")), "hp_loss": int(penalty.get("hp_loss", hp_loss)), "collapsed": bool(penalty.get("collapsed", false))}
+	if int(operator_state.get("energy", 0)) <= 0 and str(operator_state.get("status", "")) != "dead":
+		operator_state["status"] = "exhausted"
+	var steps := int(entry.get("study_steps", 0)) + 1
+	var steps_needed := _get_study_steps_needed(kind, type, Array(entry.get("recipes", [])).size())
+	var result := {"state": "step", "subject_key": subject_key, "steps": steps, "steps_needed": steps_needed, "accident": accident, "created_entry": created_entry, "title": str(entry.get("title", ""))}
+	if steps < steps_needed:
+		entry["study_steps"] = steps
+		entry["attempts"] = int(entry.get("attempts", 0)) + 1
+		journal_entries[entry_index] = entry
+		save_programmed_cartridges()
+		EventBus.operator_state_changed.emit(get_operator_state())
+		return result
+	# Study complete: the sample is used up, the next recipe is learned.
+	_consume_research_subject(subject)
+	entry["study_steps"] = 0
 	entry["attempts"] = int(entry.get("attempts", 0)) + 1
-	var known_recipe_ids := _get_discovered_journal_recipe_ids()
-	var undiscovered: Array = []
-	for recipe_variant in Array(subject_def.get("recipes", [])):
-		if typeof(recipe_variant) != TYPE_DICTIONARY:
-			continue
-		var recipe: Dictionary = recipe_variant
-		if known_recipe_ids.has(str(recipe.get("id", ""))):
-			continue
-		undiscovered.append(recipe.duplicate(true))
-	var discovered_recipe := {}
-	var success := false
-	var failure_penalty := {}
-	var chance := 0.42 if Array(entry.get("recipes", [])).is_empty() else 0.32
-	chance = clampf(chance + _get_operator_research_bonus(str(subject_def.get("subject_kind", "")), str(subject_def.get("subject_type", ""))), 0.05, 0.95)
-	if not undiscovered.is_empty() and randf() <= chance:
-		discovered_recipe = Dictionary(undiscovered[randi() % undiscovered.size()]).duplicate(true)
-		discovered_recipe["unread"] = true
+	entry["unread"] = true
+	var learned := {}
+	if not unlearned.is_empty():
+		learned = Dictionary(unlearned[0]).duplicate(true)
+		learned["unread"] = true
 		var entry_recipes: Array = Array(entry.get("recipes", [])).duplicate(true)
-		entry_recipes.append(discovered_recipe)
+		entry_recipes.append(learned)
 		entry["recipes"] = entry_recipes
-		entry["unread"] = true
-		success = true
-	elif created_entry:
-		entry["unread"] = true
-	if not success and get_operator_specialization() == "scientist":
-		failure_penalty = {}
-	elif not success:
-		failure_penalty = _apply_operator_research_penalty(randi_range(1, 2), 1 if randf() < 0.45 else 0)
+		bump_campaign_stat("recipes_learned")
 	entry["recipe_ids"] = _get_related_recipe_ids(subject_key)
 	journal_entries[entry_index] = entry
-	if success and not discovered_recipe.is_empty():
-		bump_campaign_stat("recipes_learned")
 	save_programmed_cartridges()
 	EventBus.operator_state_changed.emit(get_operator_state())
 	EventBus.outside_world_changed.emit()
-	return {
-		"success": success,
-		"created_entry": created_entry,
-		"subject_key": subject_key,
-		"entry": entry.duplicate(true),
-		"recipe": discovered_recipe.duplicate(true),
-		"consumption": consumption.duplicate(true),
-		"failure_penalty": failure_penalty.duplicate(true),
-	}
+	result["state"] = "learned"
+	result["recipe"] = learned
+	result["entry"] = entry.duplicate(true)
+	return result
 
 func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Array, dog_ids: Array = []) -> Dictionary:
 	if enemy_id.is_empty():

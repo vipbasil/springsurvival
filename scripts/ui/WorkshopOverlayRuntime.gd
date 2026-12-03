@@ -153,6 +153,8 @@ static func draw_journal_overlay(
 		wrap_text
 	)
 
+	_draw_journal_study_strip(canvas, left_page, Dictionary(entry.get("study", {})), panel_border, steel_dark, tape_shade, font_size_card_value, font_size_card_meta)
+
 	var recipe_result := _draw_journal_recipe_panel(
 		canvas,
 		right_page,
@@ -596,6 +598,34 @@ static func _draw_journal_logbook_page(
 				y += line_height
 			y += 10.0
 			canvas.draw_line(Vector2(page.position.x, y - 14.0), Vector2(page.position.x + 40.0, y - 14.0), Color(tape_shade, 0.5), 1.0)
+
+## Foot of a subject's left page: how far the study is, how risky it is, and
+## how much is still unknown.
+static func _draw_journal_study_strip(canvas: Control, left_page: Rect2, study: Dictionary, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_card_value: int, font_size_card_meta: int) -> void:
+	if study.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	var strip := Rect2(Vector2(left_page.position.x, left_page.end.y - 48.0), Vector2(left_page.size.x - 8.0, 40.0))
+	canvas.draw_rect(strip, Color(0.84, 0.78, 0.62))
+	canvas.draw_rect(strip, panel_border, false, 1.0)
+	var risk := str(study.get("risk", "safe"))
+	var risk_ink: Color = {"safe": Color(0.13, 0.27, 0.55), "risky": Color(0.70, 0.40, 0.05), "dangerous": Color(0.70, 0.11, 0.09)}.get(risk, steel_dark)
+	var unlearned := int(study.get("unlearned", 0))
+	var done := bool(study.get("done", false))
+	var status := "ALL RECIPES KNOWN" if done else ("%d RECIPE%s UNKNOWN" % [unlearned, "" if unlearned == 1 else "S"] if unlearned > 0 else "NOTES ONLY")
+	canvas.draw_string(font, Vector2(strip.position.x + 8.0, strip.position.y + 15.0), "STUDY", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_value + 1, steel_dark)
+	canvas.draw_string(font, Vector2(strip.position.x + 56.0, strip.position.y + 15.0), risk.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_value + 1, risk_ink)
+	canvas.draw_string(font, Vector2(strip.position.x, strip.position.y + 15.0), status, HORIZONTAL_ALIGNMENT_RIGHT, strip.size.x - 8.0, font_size_card_value, steel_dark)
+	if done:
+		return
+	var needed := maxi(int(study.get("steps_needed", 1)), 1)
+	var steps := int(study.get("steps", 0))
+	var bar := Rect2(Vector2(strip.position.x + 8.0, strip.end.y - 14.0), Vector2(strip.size.x - 130.0, 8.0))
+	canvas.draw_rect(bar, Color(0.16, 0.16, 0.17))
+	var fill := clampf(float(steps) / float(needed), 0.0, 1.0)
+	if fill > 0.0:
+		canvas.draw_rect(Rect2(bar.position + Vector2(1, 1), Vector2((bar.size.x - 2.0) * fill, bar.size.y - 2.0)), Color(0.94, 0.94, 0.88))
+	canvas.draw_string(font, Vector2(strip.position.x, strip.end.y - 6.0), "%d / %d STEPS" % [steps, needed], HORIZONTAL_ALIGNMENT_RIGHT, strip.size.x - 8.0, font_size_card_meta + 2, tape_shade)
 
 static func _draw_journal_entry_sections(
 	canvas: Control,

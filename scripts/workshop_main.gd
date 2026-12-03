@@ -21,7 +21,8 @@ const OUTSIDE_STEP_INTERVAL := 0.55
 const CHARGE_PRODUCTION_INTERVAL := 7.2
 const SHELTER_LEAK_TICK_INTERVAL := 1.0
 const ROUTE_SCAN_INTERVAL := 6.0
-const JOURNAL_RESEARCH_INTERVAL := 9.5
+const JOURNAL_RESEARCH_INTERVAL := 3.0
+const STUDY_STEP_SECONDS := JOURNAL_RESEARCH_INTERVAL
 const BLUEPRINT_CRAFT_INTERVAL := 6.5
 const ENEMY_FIGHT_INTERVAL := 2.2
 const ENEMY_CARD_INTERACTION_INTERVAL := 5.4
@@ -106,6 +107,9 @@ var _shelter_leak_tick_cooldown := SHELTER_LEAK_TICK_INTERVAL
 var _charge_production_cooldown := CHARGE_PRODUCTION_INTERVAL
 var _route_scan_cooldown := ROUTE_SCAN_INTERVAL
 var _journal_research_cooldown := JOURNAL_RESEARCH_INTERVAL
+var _study_hold_signature := ""
+var _study_status: Dictionary = {}
+var _study_status_logged := ""
 var _blueprint_craft_cooldown := BLUEPRINT_CRAFT_INTERVAL
 var _enemy_fight_cooldowns := {}
 var _enemy_card_interaction_cooldowns := {}
@@ -573,40 +577,97 @@ func _tick_route_scan(delta: float):
 				EventBus.log_message.emit("Hostile contact inferred")
 	queue_redraw()
 
+## Study at the JOURNAL: while the operator and a subject are stacked on it,
+## a step runs every STUDY_STEP_SECONDS. When a study completes, the stack
+## must be lifted and put back to start the next one.
 func _tick_journal_research(delta: float):
 	if not is_instance_valid(map_region):
 		return
 	var rect := _rect_in_root(map_region)
 	_ensure_table_layout(rect)
+	if not _active_drag.is_empty() and str(_active_drag.get("kind", "")) in ["operator", "journal_card"]:
+		# Lifting the operator (or the journal) ends a finished study's hold.
+		_journal_research_cooldown = STUDY_STEP_SECONDS
+		_study_hold_signature = ""
+		_study_status = {}
+		return
 	var subject := _get_journal_research_subject(rect)
 	if subject.is_empty():
-		_journal_research_cooldown = JOURNAL_RESEARCH_INTERVAL
+		_journal_research_cooldown = STUDY_STEP_SECONDS
+		_study_hold_signature = ""
+		_study_status = {}
 		return
+	var signature := _get_study_signature(subject)
+	if signature == _study_hold_signature:
+		return
+	_study_hold_signature = ""
+	var subject_key := GameState._get_research_subject_key(subject)
+	var info: Dictionary = GameState.get_study_info(subject_key)
+	_study_status = info.duplicate(true)
+	if bool(info.get("done", false)):
+		_study_status["label"] = "NOTHING MORE TO LEARN"
+		_hold_study(signature, "%s: nothing more to learn." % str(info.get("title", "")))
+		return
+	if int(GameState.operator_state.get("energy", 0)) <= 0:
+		_study_status["label"] = "TOO TIRED · FEED THE OPERATOR"
+		_journal_research_cooldown = STUDY_STEP_SECONDS
+		if str(_study_status_logged) != "tired:" + subject_key:
+			_study_status_logged = "tired:" + subject_key
+			EventBus.log_message.emit("The operator is too tired to study. Give them food.")
+		queue_redraw()
+		return
+	_study_status_logged = ""
+	_study_status["label"] = "STUDY %s" % str(info.get("title", ""))
 	_journal_research_cooldown -= delta
 	queue_redraw()
 	if _journal_research_cooldown > 0.0:
 		return
-	_journal_research_cooldown = JOURNAL_RESEARCH_INTERVAL
-	var result: Dictionary = GameState.resolve_journal_research(subject)
-	if result.is_empty():
+	_journal_research_cooldown = STUDY_STEP_SECONDS
+	var result: Dictionary = GameState.study_journal_subject_step(subject)
+	var state := str(result.get("state", ""))
+	var accident: Dictionary = Dictionary(result.get("accident", {}))
+	if not accident.is_empty():
+		_trigger_research_failure_feedback(subject, {"hp_loss": int(accident.get("hp_loss", 1)), "collapsed": bool(accident.get("collapsed", false))})
+		var accident_message := "Accident while studying %s: %s (-%d HP)." % [str(result.get("title", "")), str(accident.get("text", "")), int(accident.get("hp_loss", 1))]
+		if bool(accident.get("collapsed", false)):
+			accident_message += " The operator did not survive."
+		EventBus.log_message.emit(accident_message)
+	if state == "step" or state == "learned":
+		_spawn_floating_feedback(Rect2(_table_operator_position, CARD_SIZE).get_center() + Vector2(-16.0, -18.0), "-1 EN", Color(0.89, 0.71, 0.29), 68.0)
+		_study_status["steps"] = int(result.get("steps", 0))
+		_study_status["steps_needed"] = int(result.get("steps_needed", 1))
+	if state != "learned":
+		queue_redraw()
 		return
 	var recipe: Dictionary = result.get("recipe", {})
-	var entry: Dictionary = result.get("entry", {})
-	var failure_penalty: Dictionary = result.get("failure_penalty", {})
-	if bool(result.get("success", false)) and not recipe.is_empty():
+	if not recipe.is_empty():
 		var blueprint := GameState.create_blueprint_card(recipe)
 		var blueprint_id := str(blueprint.get("id", ""))
 		if not blueprint_id.is_empty():
 			_place_generated_blueprint_card(blueprint_id, Rect2(_table_journal_position, CARD_SIZE))
 		_trigger_research_success_feedback(subject, recipe)
-		EventBus.log_message.emit("Research noted: %s" % str(recipe.get("result", "Formula")))
+		EventBus.log_message.emit("Study complete: %s. Learned %s." % [str(result.get("title", "")), str(recipe.get("result", "a recipe"))])
 	else:
-		_trigger_research_failure_feedback(subject, failure_penalty)
-		var fail_message := "Research failed: %s" % str(entry.get("title", "ENTRY"))
-		if bool(failure_penalty.get("collapsed", false)):
-			fail_message = "Research failed: %s. Operator collapsed." % str(entry.get("title", "ENTRY"))
-		EventBus.log_message.emit(fail_message)
+		_trigger_research_card_feedback("journal_card", 0)
+		EventBus.log_message.emit("Study complete: %s noted in the journal." % str(result.get("title", "")))
+	# The subject card may be used up; hold until the stack is put down again.
+	_hold_study(_get_study_signature(_get_journal_research_subject(rect)), "")
+	_study_status["label"] = "STUDY DONE · LIFT TO STUDY AGAIN"
 	queue_redraw()
+
+func _hold_study(signature: String, message: String) -> void:
+	if _study_hold_signature == signature:
+		return
+	_study_hold_signature = signature
+	_journal_research_cooldown = STUDY_STEP_SECONDS
+	if not message.is_empty():
+		EventBus.log_message.emit(message)
+
+## Changes whenever the operator or the subject card is moved or swapped.
+func _get_study_signature(subject: Dictionary) -> String:
+	if subject.is_empty():
+		return ""
+	return "%s|%s|%s" % [GameState._get_research_subject_key(subject), str(subject.get("source_identifier", "")), str(_table_operator_position)]
 
 func _tick_blueprint_crafting(delta: float):
 	if not is_instance_valid(map_region):
@@ -1280,9 +1341,9 @@ func _trigger_research_failure_feedback(subject: Dictionary, penalty: Dictionary
 		_spawn_floating_feedback(operator_center + Vector2(-16.0, -18.0), "-%d EN" % energy_loss, Color(0.89, 0.71, 0.29), 68.0)
 	if hp_loss > 0:
 		_spawn_floating_feedback(operator_center + Vector2(14.0, -6.0), "-%d HP" % hp_loss, Color(0.93, 0.42, 0.34), 68.0)
-	var fail_text := "RESEARCH FAILED"
+	var fail_text := "ACCIDENT"
 	if bool(penalty.get("collapsed", false)):
-		fail_text = "RESEARCH FAILED - COLLAPSE"
+		fail_text = "ACCIDENT - OPERATOR LOST"
 	_floating_announcements.append({
 		"position": Rect2(_table_journal_position, CARD_SIZE).get_center() + Vector2(0.0, -28.0),
 		"text": fail_text,
@@ -3026,6 +3087,7 @@ func _draw_map_bay(rect: Rect2):
 		_draw_process_bar(Rect2(_table_satellite_position, CARD_SIZE), _ascent_elapsed / ASCENT_SECONDS)
 	if GameState.has_unread_journal_entries():
 		_draw_unread_badge(Rect2(Vector2(_table_journal_position.x + CARD_SIZE.x - 18.0, _table_journal_position.y - 6.0), Vector2(18.0, 18.0)))
+	_draw_study_label()
 
 func _draw_drag_overlay():
 	if _active_drag.is_empty():
@@ -3194,11 +3256,14 @@ func _get_active_process_states(rect: Rect2) -> Array:
 			"cooldown": _route_scan_cooldown,
 			"duration": ROUTE_SCAN_INTERVAL,
 		})
-	if _is_journal_research_operating():
+	if _is_journal_research_operating() and not _study_status.is_empty():
+		var steps_needed := maxf(float(_study_status.get("steps_needed", 1)), 1.0)
+		var step_part := 0.0 if _study_hold_signature != "" or int(GameState.operator_state.get("energy", 0)) <= 0 else 1.0 - _journal_research_cooldown / STUDY_STEP_SECONDS
+		var progress := 1.0 if _study_hold_signature != "" else clampf((float(_study_status.get("steps", 0)) + step_part) / steps_needed, 0.0, 1.0)
 		states.append({
 			"rect": Rect2(_table_journal_position, CARD_SIZE),
-			"cooldown": _journal_research_cooldown,
-			"duration": JOURNAL_RESEARCH_INTERVAL,
+			"cooldown": 1.0 - progress,
+			"duration": 1.0,
 		})
 	if not _bot_recovery_process.is_empty():
 		states.append({
@@ -4129,3 +4194,18 @@ func _facing_vector(facing: String) -> Vector2:
 
 func _rect_in_root(control: Control) -> Rect2:
 	return Rect2(control.global_position - global_position, control.size)
+
+## Above the JOURNAL card while studying: what, the risk, and the state.
+func _draw_study_label() -> void:
+	if _study_status.is_empty() or _journal_open or not _is_journal_research_operating():
+		return
+	var card_rect := Rect2(_table_journal_position, CARD_SIZE)
+	var risk := str(_study_status.get("risk", "safe"))
+	var risk_color: Color = {"safe": Color(0.62, 0.82, 0.90), "risky": Color(0.95, 0.70, 0.30), "dangerous": Color(0.95, 0.35, 0.28)}.get(risk, TEXT)
+	var label := str(_study_status.get("label", ""))
+	var steps_text := ""
+	if _study_hold_signature == "" and int(GameState.operator_state.get("energy", 0)) > 0:
+		steps_text = "  %d/%d" % [int(_study_status.get("steps", 0)), int(_study_status.get("steps_needed", 1))]
+	var outline := Color(0.06, 0.05, 0.04)
+	_draw_outlined_text(Vector2(card_rect.position.x - 40.0, card_rect.position.y - 30.0), label + steps_text, HORIZONTAL_ALIGNMENT_CENTER, card_rect.size.x + 80.0, FONT_SIZE_CARD_VALUE + 2, TEXT, outline)
+	_draw_outlined_text(Vector2(card_rect.position.x - 40.0, card_rect.position.y - 17.0), risk.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, card_rect.size.x + 80.0, FONT_SIZE_CARD_META + 3, risk_color, outline)

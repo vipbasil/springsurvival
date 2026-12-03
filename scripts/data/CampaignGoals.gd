@@ -28,7 +28,7 @@ const GOALS := [
 	{
 		"id": "learn_recipe",
 		"title": "LEARN A RECIPE",
-		"how": "Put a card you found and the operator on the JOURNAL. Research can fail and cost the operator energy.",
+		"how": "Stack a card you found and the operator on the JOURNAL and let them study. Each step costs energy: keep food at hand.",
 		"check": {"stat": "recipes_learned", "at_least": 1},
 		"reward": [{"type": "fiber", "quantity": 2}],
 	},
