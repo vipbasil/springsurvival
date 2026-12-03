@@ -109,6 +109,11 @@ static func draw_journal_overlay(
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
 		return result
 
+	if str(entry.get("subject_kind", "")) == "logbook":
+		_draw_journal_logbook_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text, draw_unread_badge)
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
+		return result
+
 	if str(entry.get("subject_kind", "")) == "goals":
 		_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
@@ -541,6 +546,54 @@ static func _draw_journal_goals_page(
 			canvas.draw_rect(box, tape_shade, false, 1.0)
 			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, Color(steel_dark, 0.55))
 		row_y += row_height
+
+## LOGBOOK: dated lines in order, left page then right page. The Ark's lines
+## are in the accent ink; the current operator's lines are marked in the margin.
+static func _draw_journal_logbook_page(
+	canvas: Control,
+	left_page: Rect2,
+	right_page: Rect2,
+	entry: Dictionary,
+	panel_border: Color,
+	steel_dark: Color,
+	tape_shade: Color,
+	accent_dim: Color,
+	font_size_banner: int,
+	font_size_card_value: int,
+	font_size_card_meta: int,
+	wrap_text: Callable,
+	draw_outlined_text: Callable,
+	draw_unread_badge: Callable
+) -> void:
+	var font := ThemeDB.fallback_font
+	var paper_hi := Color(0.96, 0.92, 0.84)
+	var spread := int(entry.get("log_spread", 1))
+	var spreads := int(entry.get("log_spreads", 1))
+	var heading := "LOGBOOK" if spreads <= 1 else "LOGBOOK  %d / %d" % [spread, spreads]
+	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), heading, HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, paper_hi)
+	if bool(entry.get("unread", false)):
+		draw_unread_badge.call(Rect2(Vector2(left_page.end.x - 24.0, left_page.position.y - 4.0), Vector2(18.0, 18.0)))
+	var lines: Array = Array(entry.get("log_lines", []))
+	var per_side := int(entry.get("log_lines_per_side", 5))
+	var line_height := 17.0
+	var text_size := font_size_card_value
+	for side in range(2):
+		var page: Rect2 = left_page if side == 0 else right_page
+		var y := page.position.y + (40.0 if side == 0 else 18.0)
+		for line_index in range(side * per_side, mini(lines.size(), (side + 1) * per_side)):
+			var line: Dictionary = Dictionary(lines[line_index])
+			var author := str(line.get("author", ""))
+			var ink := accent_dim if author == "ARK" else steel_dark
+			if bool(line.get("current", false)):
+				canvas.draw_rect(Rect2(Vector2(page.position.x - 8.0, y - 12.0), Vector2(3.0, line_height * 3.6)), accent_dim)
+			canvas.draw_string(font, Vector2(page.position.x, y), "%s  ·  %s" % [str(line.get("date", "")), author], HORIZONTAL_ALIGNMENT_LEFT, page.size.x - 8.0, font_size_card_meta + 2, tape_shade)
+			y += line_height
+			var text_lines := Array(wrap_text.call(str(line.get("text", "")), page.size.x - 12.0, text_size, 4))
+			for text_line in text_lines:
+				canvas.draw_string(font, Vector2(page.position.x, y), str(text_line), HORIZONTAL_ALIGNMENT_LEFT, page.size.x - 12.0, text_size, ink)
+				y += line_height
+			y += 10.0
+			canvas.draw_line(Vector2(page.position.x, y - 14.0), Vector2(page.position.x + 40.0, y - 14.0), Color(tape_shade, 0.5), 1.0)
 
 static func _draw_journal_entry_sections(
 	canvas: Control,

@@ -6,6 +6,7 @@ const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 const CampaignGoalsData = preload("res://scripts/data/CampaignGoals.gd")
+const StoryLogData = preload("res://scripts/data/StoryLog.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
 const JournalCrossrefsData = preload("res://scripts/data/JournalCrossrefs.gd")
@@ -313,6 +314,9 @@ var operator_state: Dictionary = {}
 var shelter_leaks: Dictionary = {}
 ## The run's campaign: {"goal_index", "stats", "unread"}. See CampaignGoals.
 var campaign: Dictionary = {}
+## LOGBOOK lines of every deployment; kept in the Ark archive, across runs.
+var story_log: Array = []
+var story_unread := false
 var recipe_catalog: Dictionary = {}
 var enemy_loot_catalog: Dictionary = {}
 var _research_definitions: ResearchDefinitionsData = null
@@ -583,6 +587,8 @@ func deploy_new_run(profile_id: String) -> String:
 		active_run_id = ""
 		run_meta = {}
 		return ""
+	_ensure_story_deploy_entry()
+	save_programmed_cartridges()
 	return active_run_id
 
 ## Moves a deployment's save to RUN_BACKUP_DIR (never deleted outright).
@@ -647,6 +653,7 @@ func _record_operator_death(cause: String) -> void:
 		"drones": bot_loadouts.size(),
 		"sites": location_cards.size(),
 	})
+	_add_story_entry("ARK", StoryLogData.lost_text(str(operator_state.get("display_name", "OPERATOR")), cause))
 	_save_ark_archive()
 
 func _build_fallen_operator_journal_entry(fallen: Dictionary) -> Dictionary:
@@ -696,6 +703,8 @@ func _load_ark_archive() -> void:
 	_ark_archive_journal = Array(Dictionary(parsed).get("journal_entries", []))
 	fallen_operators = Array(Dictionary(parsed).get("fallen_operators", []))
 	ark_layout = Dictionary(Dictionary(parsed).get("ark_layout", {}))
+	story_log = Array(Dictionary(parsed).get("story_log", []))
+	story_unread = bool(Dictionary(parsed).get("story_unread", false))
 
 func _apply_ark_archive_journal() -> void:
 	if _ark_archive_loaded:
@@ -707,7 +716,7 @@ func _save_ark_archive() -> void:
 	var file := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
 	if file == null:
 		return
-	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout}))
+	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}))
 
 ## The single pre-Ark save becomes the first deployment card. The original
 ## file is kept as LEGACY_SAVE_PATH.migrated.bak.
@@ -1649,7 +1658,7 @@ func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 	}
 
 func has_unread_journal_entries() -> bool:
-	if bool(campaign.get("unread", false)):
+	if bool(campaign.get("unread", false)) or story_unread:
 		return true
 	for entry_variant in journal_entries:
 		if typeof(entry_variant) != TYPE_DICTIONARY:
@@ -1723,6 +1732,10 @@ func mark_journal_entry_read(subject_key: String) -> bool:
 		var was_unread := bool(campaign.get("unread", false))
 		campaign["unread"] = false
 		return was_unread
+	if subject_key == STORY_PAGE_KEY:
+		var log_was_unread := story_unread
+		story_unread = false
+		return log_was_unread
 	for entry_index in range(journal_entries.size()):
 		var entry: Dictionary = journal_entries[entry_index]
 		if str(entry.get("subject_key", "")) != subject_key:
@@ -3803,6 +3816,8 @@ func _set_terminal_status(state: Dictionary, terminal_status: String, commit_wor
 		_clear_bot_mission_state(state)
 		state["last_mission_summary"] = _build_mission_summary(state, "returned", discoveries, salvage)
 		if commit_world_side_effects:
+			bump_campaign_stat("sorties")
+		if commit_world_side_effects:
 			_append_bot_log_entry(state, "status", str(state.get("last_mission_summary", "Returned to shelter")))
 	else:
 		state["outside_status"] = terminal_status
@@ -3918,6 +3933,7 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 		"goal_index": clampi(int(entry.get("goal_index", 0)), 0, CampaignGoalsData.GOALS.size()),
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
+		"log_year": int(entry.get("log_year", 0)),
 	}
 
 func bump_campaign_stat(key: String, amount: int = 1) -> void:
@@ -3951,6 +3967,10 @@ func update_campaign() -> Array:
 		campaign["goal_index"] = int(campaign.get("goal_index", 0)) + 1
 		campaign["unread"] = true
 		completed.append(goal.duplicate(true))
+		_ensure_story_deploy_entry()
+		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(str(goal.get("id", "")), [])):
+			var line: Dictionary = line_variant
+			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
 	if not completed.is_empty():
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
@@ -3975,6 +3995,78 @@ func get_campaign_view() -> Dictionary:
 		"goals": CampaignGoalsData.GOALS.duplicate(true),
 		"unread": bool(campaign.get("unread", false)),
 	}
+
+# --- Logbook -----------------------------------------------------------------
+
+const STORY_PAGE_KEY := "__log__"
+
+## This deployment's year: the first one is FIRST_DEPLOYMENT_YEAR, each later
+## deployment a year on. Fixed once, in the run's campaign state.
+func _get_story_year() -> int:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	var year := int(campaign.get("log_year", 0))
+	if year <= 0:
+		var runs := {}
+		for entry_variant in story_log:
+			runs[str(Dictionary(entry_variant).get("run_id", ""))] = true
+		runs.erase(active_run_id)
+		year = StoryLogData.FIRST_DEPLOYMENT_YEAR + runs.size()
+		campaign["log_year"] = year
+	return year
+
+## Day of the deployment: one more each time a drone comes home.
+func _get_story_day() -> int:
+	return 1 + int(Dictionary(campaign.get("stats", {})).get("sorties", 0))
+
+## author "" means this deployment's operator.
+func _add_story_entry(author: String, text: String) -> void:
+	if text.is_empty():
+		return
+	var author_name := author if not author.is_empty() else str(operator_state.get("display_name", "OPERATOR"))
+	story_log.append({
+		"run_id": active_run_id,
+		"year": _get_story_year(),
+		"day": _get_story_day(),
+		"author": author_name,
+		"text": text,
+	})
+	story_unread = true
+
+## Every deployment opens with its operator's landing line (runs saved before
+## the logbook get theirs when they first write something).
+func _ensure_story_deploy_entry() -> void:
+	if active_run_id.is_empty():
+		return
+	for entry_variant in story_log:
+		if str(Dictionary(entry_variant).get("run_id", "")) == active_run_id:
+			return
+	_get_story_year()
+	story_log.append({
+		"run_id": active_run_id,
+		"year": int(campaign.get("log_year", StoryLogData.FIRST_DEPLOYMENT_YEAR)),
+		"day": 1,
+		"author": str(operator_state.get("display_name", "OPERATOR")),
+		"text": StoryLogData.deploy_text(str(operator_state.get("profile_id", ""))),
+	})
+	story_unread = true
+
+## For the journal's LOGBOOK pages: the prelude, then every deployment's lines.
+func get_story_log_view() -> Dictionary:
+	_ensure_story_deploy_entry()
+	var lines: Array = []
+	for prelude_variant in StoryLogData.PRELUDE:
+		var prelude: Dictionary = prelude_variant
+		lines.append({"date": str(prelude.get("date", "")), "author": str(prelude.get("author", "")), "text": str(prelude.get("text", "")), "current": false})
+	for entry_variant in story_log:
+		var entry: Dictionary = entry_variant
+		lines.append({
+			"date": "Y%d DAY %d" % [int(entry.get("year", 0)), int(entry.get("day", 1))],
+			"author": str(entry.get("author", "")),
+			"text": str(entry.get("text", "")),
+			"current": str(entry.get("run_id", "")) == active_run_id and not active_run_id.is_empty(),
+		})
+	return {"lines": lines, "unread": story_unread}
 
 func get_material_total(material_type: String) -> int:
 	return _get_total_material_quantity(material_type)
