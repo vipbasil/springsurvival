@@ -117,6 +117,10 @@ var _enemy_wander_cooldowns := {}
 var _bot_recovery_process := {}
 var _enemy_cage_capture_process := {}
 var _dog_taming_process := {}
+## POWER UNIT cards charging a drone: material_id -> {bot_index, rect,
+## duration, cooldown}. The card sits on the drone until the charge is in.
+var _power_charge_processes := {}
+const POWER_CHARGE_SECONDS_PER_50 := 3.0
 var _selected_bot_index := 0
 var _drag_candidate := {}
 var _active_drag := {}
@@ -538,6 +542,7 @@ func _process(delta: float):
 	_tick_bot_recovery(delta)
 	_tick_enemy_cage_capture(delta)
 	_tick_dog_taming(delta)
+	_tick_power_charges(delta)
 	_tick_enemy_fights(delta)
 	_tick_enemy_card_interactions(delta)
 	_tick_enemy_wander(delta)
@@ -2637,7 +2642,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			_get_wolf_taming_cage_target(drop_rect),
 			not _dog_taming_process.is_empty(),
 			Callable(self, "_has_meaningful_overlap"),
-			Callable(GameState, "use_material_card_on_bot"),
+			Callable(self, "_begin_power_charge"),
 			Callable(GameState, "insert_card_into_tank"),
 			Callable(GameState, "use_material_card_on_operator"),
 			Callable(GameState, "use_material_card_on_dog")
@@ -2655,6 +2660,12 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			if bool(material_drop_result.get("ok", false)) and bool(material_drop_result.get("removed", false)):
 				_remove_state_table_card_from_table("material", material_id)
 			var material_action := str(material_drop_result.get("action", ""))
+			if _power_charge_processes.has(material_id):
+				var charge_process: Dictionary = _power_charge_processes[material_id]
+				_set_state_table_card_position("material", material_id, Rect2(charge_process.get("rect", Rect2())).position + Vector2(0.0, 24.0))
+				EventBus.log_message.emit("Charging %s" % _bot_display_name(int(charge_process.get("bot_index", -1))))
+				queue_redraw()
+				return
 			if str(material_drop_result.get("target_kind", "")) == "bot" and bool(material_drop_result.get("ok", false)):
 				var bot_index := int(material_drop_result.get("target_id", -1))
 				_trigger_research_card_feedback("bot", bot_index)
@@ -3512,6 +3523,13 @@ func _get_active_process_states(rect: Rect2) -> Array:
 			"cooldown": float(_enemy_cage_capture_process.get("cooldown", 0.0)),
 			"duration": float(_enemy_cage_capture_process.get("duration", ENEMY_CAGE_CAPTURE_BASE_INTERVAL)),
 		})
+	for charge_variant in _power_charge_processes.values():
+		var charge_process: Dictionary = charge_variant
+		states.append({
+			"rect": Rect2(charge_process.get("rect", Rect2())),
+			"cooldown": float(charge_process.get("cooldown", 0.0)),
+			"duration": float(charge_process.get("duration", 1.0)),
+		})
 	if not _dog_taming_process.is_empty():
 		states.append({
 			"rect": Rect2(_dog_taming_process.get("rect", Rect2())),
@@ -3991,6 +4009,64 @@ func _start_enemy_cage_capture_process(cage_id: String, enemy_id: String, proces
 	}
 	EventBus.log_message.emit("Capture started: %s" % str(enemy_card.get("display_name", "Enemy")))
 	queue_redraw()
+
+## Dropping a POWER UNIT on a drone starts a timed charge instead of an
+## instant one. Anything that cannot charge answers through GameState's own
+## check, which then changes nothing.
+func _begin_power_charge(material_id: String, bot_index: int) -> Dictionary:
+	var material_card := _get_material_card_by_id(material_id)
+	if str(material_card.get("type", "")) != "power_unit" or bot_index < 0 or bot_index >= GameState.bot_loadouts.size() \
+			or not GameState.is_bot_available_in_workshop(bot_index):
+		return GameState.use_material_card_on_bot(material_id, bot_index)
+	var bot_state: Dictionary = GameState.bot_loadouts[bot_index]
+	var missing := maxi(int(bot_state.get("max_power_charge", GameState.BOT_POWER_CAPACITY)) - int(bot_state.get("power_charge", 0)), 0)
+	var units := mini(maxi(int(material_card.get("quantity", 0)), 0), missing)
+	if units <= 0:
+		return GameState.use_material_card_on_bot(material_id, bot_index)
+	for other_id in _power_charge_processes.keys():
+		if int(Dictionary(_power_charge_processes[other_id]).get("bot_index", -1)) == bot_index:
+			return {"ok": false, "message": "%s is already charging" % _bot_display_name(bot_index)}
+	var drone_rect := Rect2(Vector2(_table_drone_positions.get(bot_index, Vector2.ZERO)), CARD_SIZE)
+	var duration := POWER_CHARGE_SECONDS_PER_50 * float(units) / 50.0
+	_power_charge_processes[material_id] = {
+		"bot_index": bot_index,
+		"rect": drone_rect,
+		"duration": duration,
+		"cooldown": duration,
+	}
+	return {"ok": true, "removed": false, "message": "Charging"}
+
+func _tick_power_charges(delta: float) -> void:
+	for material_id_variant in _power_charge_processes.keys():
+		var material_id := str(material_id_variant)
+		var process: Dictionary = _power_charge_processes[material_id]
+		var bot_index := int(process.get("bot_index", -1))
+		var material_card := _get_material_card_by_id(material_id)
+		var lifted := _is_dragging_table_card("material", material_id) or _is_dragging_table_card("bot", bot_index)
+		var card_rect := Rect2(Vector2(_table_material_positions.get(material_id, Vector2(-9999.0, -9999.0))), CARD_SIZE)
+		var drone_rect := Rect2(Vector2(_table_drone_positions.get(bot_index, Vector2(-9999.0, -9999.0))), CARD_SIZE)
+		if material_card.is_empty() or lifted or not GameState.is_bot_available_in_workshop(bot_index) or not card_rect.intersects(drone_rect):
+			_power_charge_processes.erase(material_id)
+			queue_redraw()
+			continue
+		process["rect"] = drone_rect
+		process["cooldown"] = maxf(float(process.get("cooldown", 0.0)) - delta, 0.0)
+		_power_charge_processes[material_id] = process
+		queue_redraw()
+		if float(process["cooldown"]) > 0.0:
+			continue
+		_power_charge_processes.erase(material_id)
+		var charge_result := GameState.use_material_card_on_bot(material_id, bot_index)
+		if not bool(charge_result.get("ok", false)):
+			EventBus.log_message.emit(str(charge_result.get("message", "Drone charge failed")))
+			continue
+		if bool(charge_result.get("removed", false)):
+			_remove_state_table_card_from_table("material", material_id)
+		else:
+			# What is left of the stack slides off the drone.
+			_set_state_table_card_position("material", material_id, drone_rect.position + Vector2(0.0, CARD_SIZE.y + 8.0))
+		_trigger_research_card_feedback("bot", bot_index)
+		EventBus.log_message.emit("%s +%d power" % [_bot_display_name(bot_index), int(charge_result.get("charged", 0))])
 
 func _start_dog_taming_process(cage_id: String, material_id: String, process_rect: Rect2) -> void:
 	if cage_id.is_empty() or material_id.is_empty():
