@@ -605,10 +605,10 @@ func _draw_day_bar() -> void:
 	_draw_outlined_text(_day_pause_rect.position + Vector2(0.0, 11.0), pause_glyph, HORIZONTAL_ALIGNMENT_CENTER, _day_pause_rect.size.x, FONT_SIZE_VALUE, ACCENT if _time_paused else TEXT, STEEL_DARK)
 	_draw_outlined_text(_day_speed_rect.position + Vector2(0.0, 11.0), "x%d" % _time_speed, HORIZONTAL_ALIGNMENT_CENTER, _day_speed_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
 	if _time_paused:
-		# The whole table dims, so a stopped clock cannot be missed.
-		draw_rect(Rect2(Vector2(42.0, 42.0), size - Vector2(84.0, 84.0)), Color(0.0, 0.0, 0.0, 0.35))
-		_draw_outlined_text(Vector2(size.x * 0.5 - 150.0, size.y * 0.5 - 10.0), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, 300.0, FONT_SIZE_REGION + 8, ACCENT, STEEL_DARK)
-		_draw_outlined_text(Vector2(size.x * 0.5 - 150.0, size.y * 0.5 + 14.0), "SPACE OR PLAY TO GO ON", HORIZONTAL_ALIGNMENT_CENTER, 300.0, FONT_SIZE_BANNER, TEXT, STEEL_DARK)
+		# The table dims a little and the day bar reads PAUSED.
+		draw_rect(Rect2(Vector2(42.0, 42.0), size - Vector2(84.0, 84.0)), Color(0.0, 0.0, 0.0, 0.18))
+		draw_rect(bar_rect.grow(-1.0), STEEL_DARK)
+		_draw_outlined_text(bar_rect.position + Vector2(0.0, 9.0), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, bar_rect.size.x, FONT_SIZE_CARD_VALUE, ACCENT, STEEL_DARK)
 
 func _tick_charge_machine(delta: float):
 	if not is_instance_valid(map_region):
