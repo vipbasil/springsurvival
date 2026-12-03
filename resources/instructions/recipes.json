@@ -10,11 +10,11 @@
     {"id": "fiber_paper", "result": "PAPER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2"]}
   ],
   "material_biomass": [
-    {"id": "biomass_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
-    {"id": "biomass_medicine", "result": "MEDICINE", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1", "BONE x1"]},
     {"id": "biomass_growth_medium", "result": "GROWTH MEDIUM", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
-    {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]},
-    {"id": "biomass_mealworms", "result": "MEALWORMS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]}
+    {"id": "biomass_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
+    {"id": "biomass_mealworms", "result": "MEALWORMS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
+    {"id": "biomass_medicine", "result": "MEDICINE", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1", "BONE x1"]},
+    {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]}
   ],
   "material_mushrooms": [
     {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]}

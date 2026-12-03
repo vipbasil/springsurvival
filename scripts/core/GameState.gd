@@ -4537,8 +4537,8 @@ func _queue_discovery_for_state(state: Dictionary, position: Vector2):
 
 ## A scan finds the valley's places within BUTTERFLY_SCAN_RADIUS, each with
 ## BUTTERFLY_SCAN_CHANCE; they become known when the drone comes home.
-const BUTTERFLY_SCAN_RADIUS := 4.0
-const BUTTERFLY_SCAN_CHANCE := 0.6
+const BUTTERFLY_SCAN_RADIUS := 2.0
+const BUTTERFLY_SCAN_CHANCE := 0.35
 
 func _queue_butterfly_scan_findings(state: Dictionary):
 	var center := Vector2(state.get("outside_position", get_shelter_position()))
@@ -4635,6 +4635,7 @@ func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictiona
 		"richness": ValleyRulesData.richness(stock),
 		"depleted": ValleyRulesData.is_depleted(stock),
 		"regrows": ValleyRulesData.has_renewable(stock),
+		"living_left": ValleyRulesData.has_living_left(stock),
 	}
 
 ## Copies a place's stock state onto its known location card.
@@ -4647,6 +4648,7 @@ func _sync_site_card(site: Dictionary) -> void:
 		card["richness"] = ValleyRulesData.richness(stock)
 		card["depleted"] = ValleyRulesData.is_depleted(stock)
 		card["regrows"] = ValleyRulesData.has_renewable(stock)
+		card["living_left"] = ValleyRulesData.has_living_left(stock)
 		location_cards[card_index] = card
 		return
 
@@ -5205,6 +5207,7 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"richness": float(entry.get("richness", 1.0)),
 			"depleted": bool(entry.get("depleted", false)),
 			"regrows": bool(entry.get("regrows", false)),
+			"living_left": bool(entry.get("living_left", false)),
 		})
 	return result
 

@@ -3086,12 +3086,39 @@ func _place_generated_location_card(location_id: String, route_rect: Rect2):
 		Callable(self, "_set_generated_state_card_position")
 	)
 
+## A new creature lands on open table near where it came in, not on top of
+## the others: putting the operator on one should not start a fight with a
+## pile. From there it wanders like the rest.
 func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
+	var rect := _rect_in_root(map_region)
+	var workspace := _get_table_workspace_rect(rect)
+	var taken: Array = []
+	for card_info in _get_table_visual_cards(rect):
+		var kind := str(card_info.get("kind", ""))
+		if kind == "enemy" or kind == "operator" or kind == "dog":
+			taken.append(Rect2(card_info.get("rect", Rect2())).grow(-6.0))
+	var start := Vector2(route_rect.end.x + 12.0, route_rect.end.y - 28.0)
+	var step := CARD_SIZE * 0.75
+	for ring in range(0, 6):
+		for dy in range(-ring, ring + 1):
+			for dx in range(-ring, ring + 1):
+				if maxi(absi(dx), absi(dy)) != ring:
+					continue
+				var candidate := Vector2(_clamp_table_position(start + Vector2(dx * step.x, dy * step.y), CARD_SIZE, workspace))
+				var candidate_rect := Rect2(candidate, CARD_SIZE)
+				var free := true
+				for other in taken:
+					if Rect2(other).intersects(candidate_rect):
+						free = false
+						break
+				if free:
+					_set_generated_state_card_position("enemy", enemy_id, candidate)
+					return
 	WorkshopStateTableRuntimeData.place_generated_state_card(
 		"enemy",
 		enemy_id,
 		route_rect,
-		_get_table_workspace_rect(_rect_in_root(map_region)),
+		workspace,
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
 		Callable(self, "_set_generated_state_card_position")

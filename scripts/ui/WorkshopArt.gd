@@ -1098,10 +1098,10 @@ static func draw_location_card(canvas: Control, rect: Rect2, card_data: Dictiona
 		var fill_color := Color("#678B9F") if bool(card_data.get("regrows", false)) else Color("#D56E0C")
 		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(card_data.get("richness", 1.0)), 0.0, 1.0), bar.size.y)), fill_color)
 	if bool(card_data.get("depleted", false)):
-		draw_depleted_mark(canvas, art_rect)
+		draw_depleted_mark(canvas, art_rect, bool(card_data.get("regrows", false)))
 
 ## Picked clean: a navy cross over the place and the word DEPLETED.
-static func draw_depleted_mark(canvas: CanvasItem, rect: Rect2) -> void:
+static func draw_depleted_mark(canvas: CanvasItem, rect: Rect2, regrows: bool = false) -> void:
 	var ink := Color("#02273D")
 	var box := rect.grow(-rect.size.x * 0.12)
 	canvas.draw_rect(rect, Color(0.96, 0.91, 0.79, 0.45))
@@ -1112,6 +1112,10 @@ static func draw_depleted_mark(canvas: CanvasItem, rect: Rect2) -> void:
 		var label_rect := Rect2(Vector2(rect.position.x, rect.get_center().y - 7.0), Vector2(rect.size.x, 14.0))
 		canvas.draw_rect(label_rect, Color(0.96, 0.91, 0.79))
 		canvas.draw_string(font, Vector2(rect.position.x, label_rect.end.y - 3.0), "DEPLETED", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 9, ink)
+		if regrows:
+			var regrow_rect := Rect2(Vector2(rect.position.x, label_rect.end.y + 2.0), Vector2(rect.size.x, 12.0))
+			canvas.draw_rect(regrow_rect, Color("#678B9F"))
+			canvas.draw_string(font, Vector2(rect.position.x, regrow_rect.end.y - 3.0), "REGROWS", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 8, Color(0.96, 0.91, 0.79))
 
 static func draw_enemy_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "enemy")

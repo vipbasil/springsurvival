@@ -141,11 +141,32 @@ static func richness(stock: Dictionary) -> float:
 		return 0.0
 	return float(left) / float(most)
 
+## Picked clean: nothing left that does not grow back. A place that only
+## holds living goods is picked clean when they are all gone (until they
+## regrow).
 static func is_depleted(stock: Dictionary) -> bool:
+	var has_finite := false
+	for line_variant in stock.values():
+		var line: Dictionary = line_variant
+		if bool(line.get("renew", false)):
+			continue
+		has_finite = true
+		if int(line.get("left", 0)) > 0:
+			return false
+	if has_finite:
+		return true
 	for line_variant in stock.values():
 		if int(Dictionary(line_variant).get("left", 0)) > 0:
 			return false
 	return true
+
+## Anything living left to pick, even at a picked-clean place.
+static func has_living_left(stock: Dictionary) -> bool:
+	for line_variant in stock.values():
+		var line: Dictionary = line_variant
+		if bool(line.get("renew", false)) and int(line.get("left", 0)) > 0:
+			return true
+	return false
 
 static func has_renewable(stock: Dictionary) -> bool:
 	for line_variant in stock.values():
