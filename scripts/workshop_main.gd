@@ -11,6 +11,7 @@ const WorkshopDragDropRuntimeData := preload("res://scripts/ui/WorkshopDragDropR
 const WorkshopUnitInteractionsRuntimeData := preload("res://scripts/ui/WorkshopUnitInteractionsRuntime.gd")
 const WorkshopUnitRuntimeData := preload("res://scripts/ui/WorkshopUnitRuntime.gd")
 const WorkshopTableCardDataRuntimeData := preload("res://scripts/ui/WorkshopTableCardDataRuntime.gd")
+const JournalPagesData := preload("res://scripts/ui/JournalPages.gd")
 const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
 const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
@@ -3316,55 +3317,9 @@ func _get_current_journal_subject_key() -> String:
 	return str(Dictionary(entries[page_index]).get("subject_key", ""))
 
 func _get_journal_display_entries() -> Array:
-	var entries := GameState.get_journal_display_entries()
-	var index_entry := _build_journal_index_entry(entries)
-	var display_entries: Array = _build_journal_front_pages()
-	display_entries.push_front(index_entry)
-	display_entries.append_array(entries)
-	return display_entries
-
-const JOURNAL_LOG_LINES_PER_SIDE := 6
-
-## The pages before the knowledge entries: GOALS, then the LOGBOOK spreads.
-func _build_journal_front_pages() -> Array:
-	var pages: Array = [_build_journal_goals_entry()]
-	var view := GameState.get_story_log_view()
-	var lines: Array = Array(view.get("lines", []))
-	var per_spread := JOURNAL_LOG_LINES_PER_SIDE * 2
-	var spread_count := maxi(1, ceili(float(lines.size()) / float(per_spread)))
-	for spread_index in range(spread_count):
-		pages.append({
-			"subject_key": GameState.STORY_PAGE_KEY,
-			"subject_kind": "logbook",
-			"subject_type": "logbook",
-			"title": "LOGBOOK",
-			"locked": false,
-			"unread": bool(view.get("unread", false)),
-			"attempts": 0,
-			"recipes": [],
-			"recipe_ids": [],
-			"log_lines": lines.slice(spread_index * per_spread, (spread_index + 1) * per_spread),
-			"log_lines_per_side": JOURNAL_LOG_LINES_PER_SIDE,
-			"log_spread": spread_index + 1,
-			"log_spreads": spread_count,
-		})
-	return pages
-
-func _build_journal_index_entry(entries: Array) -> Dictionary:
-	var categories := _build_journal_index_categories(entries)
-	return {
-		"subject_key": "__index__",
-		"subject_kind": "index",
-		"subject_type": "index",
-		"title": "INDEX",
-		"description": "Use the index to jump between knowledge families. Locked entries still appear inside each family, so the journal shows both what is known and what remains unknown.",
-		"locked": false,
-		"unread": false,
-		"attempts": 0,
-		"recipes": [],
-		"recipe_ids": [],
-		"categories": categories,
-	}
+	var front_pages: Array = [_build_journal_goals_entry()]
+	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
+	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 
 func _build_journal_goals_entry() -> Dictionary:
 	var view := GameState.get_campaign_view()
@@ -3391,53 +3346,6 @@ func _find_journal_page_index_by_subject_key(subject_key: String) -> int:
 		if str(entry.get("subject_key", "")) == subject_key:
 			return entry_index
 	return -1
-
-func _build_journal_index_categories(entries: Array) -> Array:
-	var front_page_count := 1 + _build_journal_front_pages().size()  # INDEX, GOALS, LOGBOOK
-	var specs := [
-		{"kind": "location", "label": "LOCATIONS"},
-		{"kind": "material", "label": "MATERIALS"},
-		{"kind": "equipment", "label": "EQUIPMENT"},
-		{"kind": "mechanism", "label": "MECHANISMS"},
-		{"kind": "structure", "label": "STRUCTURES"},
-		{"kind": "drone", "label": "DRONES"},
-		{"kind": "enemy", "label": "ENEMIES"},
-		{"kind": "machine", "label": "MACHINES"},
-		{"kind": "tape", "label": "MEDIA"},
-		{"kind": "operator", "label": "FALLEN"},
-	]
-	var categories: Array = []
-	for spec_variant in specs:
-		var spec: Dictionary = spec_variant
-		var kind := str(spec.get("kind", ""))
-		var total := 0
-		var discovered := 0
-		var unread := false
-		var first_page_index := -1
-		for entry_index in range(entries.size()):
-			var entry: Dictionary = Dictionary(entries[entry_index])
-			if str(entry.get("subject_kind", "")) != kind:
-				continue
-			total += 1
-			if not bool(entry.get("locked", true)):
-				discovered += 1
-			if bool(entry.get("unread", false)):
-				unread = true
-			if first_page_index == -1:
-				first_page_index = entry_index + front_page_count
-		if total <= 0:
-			continue
-		if kind == "operator" and total == 0:
-			continue
-		categories.append({
-			"kind": kind,
-			"label": str(spec.get("label", kind.to_upper())),
-			"total": total,
-			"discovered": discovered,
-			"unread": unread,
-			"page_index": first_page_index,
-		})
-	return categories
 
 func _draw_run_end_overlay():
 	var overlay_rect := Rect2(Vector2.ZERO, size)

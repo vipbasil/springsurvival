@@ -618,6 +618,11 @@ func leave_run() -> void:
 func save_ark_archive() -> void:
 	_save_ark_archive()
 
+## The journal as the Ark holds it, for reading on the Ark between deployments.
+func use_ark_journal() -> void:
+	if active_run_id.is_empty():
+		_apply_ark_archive_journal()
+
 ## Window close (and Cmd+Q / Alt+F4): save before the game quits. Losing focus
 ## also saves, since a browser tab can be closed without any warning.
 func _notification(what: int) -> void:

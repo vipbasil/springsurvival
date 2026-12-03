@@ -12,11 +12,13 @@ extends Control
 ## moves to user://runs/backup. Stack any operator on the EXIT door: a bar
 ## fills, then the game saves and closes (in a browser, which cannot close its
 ## own tab, it shows a "saved" screen instead). Pulling the card away cancels
-## any of these processes.
+## any of these processes. Click the JOURNAL to read what every deployment
+## has recorded.
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const OperatorProfileArtData := preload("res://scripts/ui/OperatorProfileArt.gd")
 const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
+const JournalViewScript := preload("res://scripts/ui/JournalView.gd")
 const WORKSHOP_SCENE_PATH := "res://scenes/main/Main.tscn"
 
 const CARD_SIZE := Vector2(128.0, 156.0)
@@ -49,14 +51,18 @@ var _pressed_key := ""
 var _dragging := false
 # The running stack process: {key, target ("earth"/"trash"), elapsed, duration}.
 var _stack_process: Dictionary = {}
-var _message := "Stack an operator on EARTH to deploy, on the EXIT to leave. Drop a deployment on TRASH to shred it."
+var _message := "Stack an operator on EARTH to deploy, on the EXIT to leave. Drop a deployment on TRASH to shred it. Click the JOURNAL to read."
 # Web only: the game is saved and "closed"; a click returns to the Ark.
 var _exited := false
+var _journal_view: Control
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	resized.connect(_on_resized)
+	_journal_view = JournalViewScript.new()
+	add_child(_journal_view)
+	_journal_view.closed.connect(queue_redraw)
 	if size.x > CARD_SIZE.x * 4.0:
 		_build_cards()
 
@@ -83,6 +89,7 @@ func _build_cards() -> void:
 		_add_card("profile:%s" % str(profile.get("id", "")), "profile", profile, default_position)
 	_add_card("earth", "earth", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0))
 	_add_card("trash", "trash", {}, Vector2(workspace.end.x - CARD_SIZE.x - 16.0, workspace.end.y - CARD_SIZE.y - 12.0))
+	_add_card("journal", "journal", {}, Vector2(workspace.end.x - CARD_SIZE.x * 2.0 - 80.0, workspace.position.y + 20.0))
 	_add_card("exit", "exit", {}, Vector2(workspace.end.x - CARD_SIZE.x - 40.0, workspace.position.y + 20.0 + CARD_SIZE.y + 50.0))
 	var run_slot := 0
 	for run in GameState.get_saved_runs():
@@ -187,11 +194,14 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	var was_dragging := _dragging
 	var key := _drag_key
+	var clicked_key := _pressed_key
 	_pressed_key = ""
 	_drag_key = ""
 	_dragging = false
 	if was_dragging:
 		_on_card_dropped(_find_card(key))
+	elif clicked_key == "journal":
+		_journal_view.open()
 	queue_redraw()
 
 func _on_card_dropped(card: Dictionary) -> void:
@@ -199,6 +209,9 @@ func _on_card_dropped(card: Dictionary) -> void:
 		return
 	var kind := str(card["kind"])
 	var key := str(card["key"])
+	if kind == "journal":
+		_move_card(card, Rect2(card["rect"]).position)
+		return
 	if not (kind in TARGET_KINDS):
 		for target_key in TARGET_KINDS:
 			if _is_stacked_on(card, target_key):
@@ -366,6 +379,10 @@ func _draw_card(card: Dictionary) -> void:
 			WorkshopArtData.draw_trash_card(self, rect, false)
 		"exit":
 			WorkshopArtData.draw_exit_card(self, rect, str(_stack_process.get("target", "")) == "exit")
+		"journal":
+			WorkshopArtData.draw_machine_card(self, rect, "journal")
+			if GameState.story_unread:
+				_draw_unread_mark(Rect2(Vector2(rect.end.x - 22.0, rect.position.y + 4.0), Vector2(16.0, 16.0)))
 
 func _draw_process_bar(card_rect: Rect2, progress: float) -> void:
 	var bar_rect := Rect2(Vector2(card_rect.position.x + 10.0, card_rect.position.y - 12.0), Vector2(card_rect.size.x - 20.0, 8.0))
@@ -375,3 +392,8 @@ func _draw_process_bar(card_rect: Rect2, progress: float) -> void:
 	draw_rect(bar_rect, PANEL_BORDER, false, 1.0)
 	if fill_rect.size.x > 0.0:
 		draw_rect(fill_rect, Color(0.94, 0.94, 0.88))
+
+func _draw_unread_mark(rect: Rect2) -> void:
+	draw_rect(rect, Color(0.83, 0.22, 0.18))
+	draw_rect(rect, Color(0.18, 0.08, 0.07), false, 1.0)
+	draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, rect.end.y - 3.0), "!", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, Color(0.92, 0.89, 0.82))
