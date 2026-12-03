@@ -139,6 +139,14 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"HIDE": "hide",
 	"BONE": "bone",
 	"PAPER": "paper",
+	"ALGAE": "algae",
+	"BACTERIA": "bacteria",
+	"MEALWORMS": "mealworms",
+	"MUSHROOMS": "mushrooms",
+	"GROWTH MEDIUM": "growth_medium",
+	"DRY RATIONS": "dry_rations",
+	"MEDICINE": "medicine",
+	"BONE MEAL": "bone_meal",
 }
 const BLUEPRINT_ENEMY_TOKENS := {
 	"SURVEILLANCE DRONE": "surveillance_drone",
@@ -170,6 +178,20 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"SPIDER DRONE": {"kind": "drone", "value": "spider"},
 	"BUTTERFLY DRONE": {"kind": "drone", "value": "butterfly"},
 	"MANTIS DRONE": {"kind": "drone", "value": "mantis"},
+	"TANK": {"kind": "crafted", "value": "tank"},
+	"TOOL CHEST": {"kind": "crafted", "value": "tool_chest"},
+	"BROOD CAGE": {"kind": "crafted", "value": "brood_cage"},
+	"ARCHIVE SHELF": {"kind": "crafted", "value": "archive_shelf"},
+	"KNIFE": {"kind": "equipment", "value": "knife"},
+	"BOW": {"kind": "equipment", "value": "bow"},
+	"MACHETE": {"kind": "equipment", "value": "machete"},
+	"HIDE CLOAK": {"kind": "equipment", "value": "hide_cloak"},
+	"RIFLE": {"kind": "equipment", "value": "rifle"},
+	"SHOCK BATON": {"kind": "equipment", "value": "shock_baton"},
+	"PLATE MAIL": {"kind": "equipment", "value": "plate_mail"},
+	"SCRAP VEST": {"kind": "equipment", "value": "scrap_vest"},
+	"TOOL KIT": {"kind": "equipment", "value": "tool_kit"},
+	"RIOT GEAR": {"kind": "equipment", "value": "riot_gear"},
 }
 
 static var _spider_bot_art: Texture2D = null
@@ -1280,6 +1302,14 @@ static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: S
 			if not _draw_texture_fit(canvas, _get_enemy_texture(str(spec.get("value", ""))), rect, 1.0):
 				_draw_enemy_glyph(canvas, rect, str(spec.get("value", "")))
 			return
+		"equipment":
+			if not _draw_texture_fit(canvas, _get_equipment_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_equipment_token_text(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+		"crafted":
+			if not _draw_texture_fit(canvas, _get_crafted_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
 		"location":
 			var location_type := str(spec.get("value", ""))
 			var location_texture: Texture2D = location_textures.get(location_type, null)
@@ -1291,34 +1321,8 @@ static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: S
 	_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
 
 static func _draw_blueprint_token_icon(canvas: Control, rect: Rect2, token_name: String) -> void:
-	var spec := _get_blueprint_token_spec(token_name)
-	var kind := str(spec.get("kind", ""))
-	match kind:
-		"operator":
-			_draw_text_token(canvas, rect, "OP", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"machine":
-			_draw_text_token(canvas, rect, _get_machine_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"material":
-			_draw_material_glyph(canvas, rect, str(spec.get("value", "")))
-			return
-		"tape":
-			_draw_text_token(canvas, rect, "TAPE" if bool(spec.get("value", false)) else "BLANK", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"power":
-			_draw_text_token(canvas, rect, "PWR", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"drone":
-			_draw_text_token(canvas, rect, _get_drone_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"enemy":
-			_draw_enemy_glyph(canvas, _fit_rect(rect, 2.0), str(spec.get("value", "")))
-			return
-		"location":
-			_draw_text_token(canvas, rect, _get_location_blueprint_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-	_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
+	# Same art as the journal's recipe chips (this used to draw text labels only).
+	_draw_formula_token_icon(canvas, rect, token_name, {})
 
 static func _get_blueprint_token_spec(token_name: String) -> Dictionary:
 	if BLUEPRINT_SPECIAL_TOKENS.has(token_name):
