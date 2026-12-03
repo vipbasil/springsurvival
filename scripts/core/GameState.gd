@@ -6,6 +6,7 @@ const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 const CampaignGoalsData = preload("res://scripts/data/CampaignGoals.gd")
+const ValleyRulesData = preload("res://scripts/data/ValleyRules.gd")
 const StoryLogData = preload("res://scripts/data/StoryLog.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
@@ -307,6 +308,9 @@ var power_unit_slots: Array = []
 var selected_cartridge_id: String = ""
 var bot_loadouts: Array = []
 var outside_objects: Array = []
+## The generated valley: every place of this run, known or not, with its
+## stock and residents (ValleyRules). location_cards holds the known ones.
+var valley_sites: Array = []
 var location_cards: Array = []
 var enemy_cards: Array = []
 var dog_cards: Array = []
@@ -502,6 +506,7 @@ func start_new_run_with_operator(profile_id: String) -> bool:
 	_initialize_bot_loadouts()
 	_initialize_outside_objects()
 	location_cards = []
+	valley_sites = []
 	enemy_cards = []
 	dog_cards = []
 	material_cards = []
@@ -1526,6 +1531,7 @@ func get_discovered_outside_objects() -> Array:
 			"type": str(location_card.get("type", "site")),
 			"position": _vector_from_variant(location_card.get("position", {}), Vector2.ZERO),
 			"discovered": true,
+			"depleted": bool(location_card.get("depleted", false)),
 		})
 	return discovered
 
@@ -3234,6 +3240,9 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 const OPERATOR_TRIP_ENERGY := 1
 const OPERATOR_TRIP_TRACE := 6.0
 const OPERATOR_TRIP_ENEMY_CHANCE := 0.35
+const OPERATOR_TRIP_PLACE_CHANCE := 0.65
+## How far the operator walks: places beyond it need a drone.
+const OPERATOR_WALK_RADIUS := 3.0
 const OPERATOR_TRIP_FINDS := [
 	{"type": "biomass", "chance": 0.25},
 	{"type": "dry_rations", "chance": 0.05},
@@ -3260,15 +3269,31 @@ func resolve_operator_scan() -> Dictionary:
 			found["kind"] = "material"
 			break
 		roll -= chance
-	var result := {}
+	var result := {"kind": "nothing"}
+	var shelter := get_shelter_position()
+	var follower := {}
 	if randf() < OPERATOR_TRIP_ENEMY_CHANCE:
-		var enemy_card := _build_enemy_scan_card()
-		enemy_cards.append(enemy_card)
-		result = {"kind": "enemy", "card": enemy_card.duplicate(true)}
+		var inhabited: Array = []
+		for site_variant in _sites_within(shelter, OPERATOR_WALK_RADIUS, true) + _sites_within(shelter, OPERATOR_WALK_RADIUS, false):
+			var site: Dictionary = site_variant
+			if int(site.get("residents", 0)) > 0:
+				inhabited.append(site)
+		if not inhabited.is_empty():
+			var home: Dictionary = inhabited[randi() % inhabited.size()]
+			follower = _take_site_resident(str(home.get("id", "")), "operator_trip:%s" % str(home.get("id", "")))
+	if not follower.is_empty():
+		enemy_cards.append(follower)
+		result = {"kind": "enemy", "card": follower.duplicate(true)}
 	else:
-		var location_card := _build_random_operator_location_card()
-		location_cards.append(location_card)
-		result = {"kind": "location", "card": location_card.duplicate(true)}
+		var unknown := _sites_within(shelter, OPERATOR_WALK_RADIUS, false)
+		if not unknown.is_empty() and randf() < OPERATOR_TRIP_PLACE_CHANCE:
+			var site: Dictionary = unknown[randi() % unknown.size()]
+			var location_card := _site_card(site, "operator_scan", 2)
+			location_cards.append(location_card)
+			_mark_site_discovered(str(site.get("id", "")))
+			result = {"kind": "location", "card": location_card.duplicate(true)}
+		elif unknown.is_empty():
+			result = {"kind": "nothing", "message": "Nothing new within walking distance"}
 	result["found"] = found.duplicate(true)
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
@@ -3285,6 +3310,7 @@ func load_programmed_cartridges():
 	campaign = _default_campaign()
 	_initialize_outside_objects()
 	location_cards = []
+	valley_sites = []
 	enemy_cards = []
 	material_cards = []
 	blueprint_cards = []
@@ -3373,6 +3399,8 @@ func load_programmed_cartridges():
 	var saved_location_cards: Array = parsed.get("location_cards", [])
 	if typeof(saved_location_cards) == TYPE_ARRAY:
 		location_cards = _normalize_saved_location_cards(saved_location_cards)
+	var saved_valley: Variant = parsed.get("valley_sites", [])
+	valley_sites = Array(saved_valley).duplicate(true) if typeof(saved_valley) == TYPE_ARRAY else []
 
 	var saved_enemy_cards: Array = parsed.get("enemy_cards", [])
 	if typeof(saved_enemy_cards) == TYPE_ARRAY:
@@ -3476,6 +3504,7 @@ func save_programmed_cartridges():
 		"bot_loadouts": _serialize_bot_loadouts(),
 		"outside_objects": _serialize_outside_objects(),
 		"location_cards": location_cards,
+		"valley_sites": _ensure_valley(),
 		"enemy_cards": enemy_cards,
 		"dog_cards": dog_cards,
 		"material_cards": material_cards,
@@ -3628,46 +3657,9 @@ func _initialize_outside_objects():
 		{"id": "watch_arc", "type": "surveillance", "position": Vector2(3, 8), "discovered": false},
 	]
 
-func _build_random_operator_location_card() -> Dictionary:
-	var location_entries := [
-		{"type": "cache", "weight": 10},
-		{"type": "crater", "weight": 8},
-		{"type": "tower", "weight": 16},
-		{"type": "surveillance_zone", "weight": 12},
-		{"type": "facility", "weight": 10},
-		{"type": "pond", "weight": 8},
-		{"type": "bunker", "weight": 8},
-		{"type": "field", "weight": 9},
-		{"type": "dump", "weight": 8},
-		{"type": "nest", "weight": 7},
-		{"type": "ruin", "weight": 9},
-	]
-	var has_tower := false
-	for location_card in location_cards:
-		if str(location_card.get("type", "")).strip_edges().to_lower() == "tower":
-			has_tower = true
-			break
-	if not has_tower:
-		for entry in location_entries:
-			if str(entry.get("type", "")) == "tower":
-				entry["weight"] = int(entry.get("weight", 0)) + 10
-				break
-	var location_entry := _roll_weighted_material_drop_entry(location_entries)
-	var location_type := str(location_entry.get("type", "field"))
-	var position := _generate_random_location_position()
-	var location_id := "loc_%d_%d_%d" % [int(Time.get_unix_time_from_system()), int(position.x), int(position.y)]
-	return {
-		"id": location_id,
-		"type": location_type,
-		"display_name": _generate_markov_name(LOCATION_NAME_CORPUS, true),
-		"image_seed": randi(),
-		"position": _serialize_vector(position),
-		"survey_level": 2,
-		"source": "operator_scan",
-	}
-
 func _build_enemy_scan_card(source: String = "operator_scan") -> Dictionary:
-	var enemy_types: Array = ["surveillance_drone", "stalker", "infantry_drone", "grizzly", "wolf_pack", "warden"]
+	# The WARDEN is not a random visitor: it lives at the tower (ValleyRules).
+	var enemy_types: Array = ["surveillance_drone", "stalker", "infantry_drone", "grizzly", "wolf_pack"]
 	var enemy_type: String = str(enemy_types[randi() % enemy_types.size()])
 	return _build_enemy_card_for_type(enemy_type, source)
 
@@ -4293,6 +4285,7 @@ func _resolve_night() -> Dictionary:
 		if int(operator_state.get("hp", 0)) > 0:
 			operator_state["status"] = "active"
 		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
+	_regrow_valley(day)
 	var dogs_lost: Array[String] = []
 	for dog_index in range(dog_cards.size() - 1, -1, -1):
 		var dog_card: Dictionary = Dictionary(dog_cards[dog_index]).duplicate(true)
@@ -4441,33 +4434,173 @@ func _queue_discovery_for_state(state: Dictionary, position: Vector2):
 		state["pending_discovery_ids"] = pending_ids
 		return
 
+## A scan finds the valley's places within BUTTERFLY_SCAN_RADIUS, each with
+## BUTTERFLY_SCAN_CHANCE; they become known when the drone comes home.
+const BUTTERFLY_SCAN_RADIUS := 4.0
+const BUTTERFLY_SCAN_CHANCE := 0.6
+
 func _queue_butterfly_scan_findings(state: Dictionary):
 	var center := Vector2(state.get("outside_position", get_shelter_position()))
 	var pending_cards: Array = Array(state.get("pending_location_cards", [])).duplicate(true)
-	var known_positions := {}
-	known_positions[_serialize_vector(get_shelter_position())] = true
-	for location_card in location_cards:
-		known_positions[_serialize_vector(_vector_from_variant(location_card.get("position", {}), Vector2.ZERO))] = true
+	var pending_ids := {}
 	for pending_variant in pending_cards:
-		if typeof(pending_variant) != TYPE_DICTIONARY:
+		pending_ids[str(Dictionary(pending_variant).get("id", ""))] = true
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if bool(site.get("discovered", false)) or pending_ids.has(str(site.get("id", ""))):
 			continue
-		known_positions[_serialize_vector(_vector_from_variant(Dictionary(pending_variant).get("position", {}), Vector2.ZERO))] = true
-	for offset_x in range(-4, 5):
-		for offset_y in range(-4, 5):
-			var offset := Vector2(offset_x, offset_y)
-			if offset.length() > 4.0:
-				continue
-			var candidate := center + offset
-			if not _is_inside_grid(candidate):
-				continue
-			var serialized := _serialize_vector(candidate)
-			if known_positions.has(serialized):
-				continue
-			if randf() > 0.05:
-				continue
-			pending_cards.append(_build_scanned_location_card_at(candidate, "butterfly_scan"))
-			known_positions[serialized] = true
+		if _site_position(site).distance_to(center) > BUTTERFLY_SCAN_RADIUS:
+			continue
+		if randf() > BUTTERFLY_SCAN_CHANCE:
+			continue
+		pending_cards.append(_site_card(site, "butterfly_scan", 1))
 	state["pending_location_cards"] = pending_cards
+
+# --- The valley ---------------------------------------------------------------
+
+## Generates the valley the first time it is needed. A run saved before the
+## valley existed keeps its known places where they are.
+func _ensure_valley() -> Array:
+	if not valley_sites.is_empty():
+		return valley_sites
+	var keep: Array = []
+	for card_variant in location_cards:
+		var card: Dictionary = card_variant
+		keep.append({
+			"type": str(card.get("type", "field")),
+			"position": _vector_from_variant(card.get("position", {}), Vector2.ZERO),
+			"id": str(card.get("id", "")),
+			"display_name": str(card.get("display_name", "")),
+			"image_seed": int(card.get("image_seed", 0)),
+		})
+	var raw := ValleyRulesData.generate(randi(), grid_size, get_shelter_position(), keep)
+	for entry_variant in raw:
+		var entry: Dictionary = entry_variant
+		var site_type := str(entry.get("type", "field"))
+		var position: Vector2 = entry.get("position", Vector2.ZERO)
+		var site_id := str(entry.get("id", ""))
+		var site_name := str(entry.get("display_name", ""))
+		if site_name.is_empty():
+			site_name = _generate_markov_name(LOCATION_NAME_CORPUS, true)
+		var site_seed := int(entry.get("image_seed", 0))
+		if site_seed == 0:
+			site_seed = randi()
+		var residents := int(ValleyRulesData.RESIDENTS.get(site_type, 1))
+		valley_sites.append({
+			"id": site_id if not site_id.is_empty() else "site_%d_%d" % [int(position.x), int(position.y)],
+			"type": site_type,
+			"display_name": site_name,
+			"image_seed": site_seed,
+			"position": _serialize_vector(position),
+			"stock": ValleyRulesData.stock_for(Array(LOCATION_SCAVENGE_TABLES.get(site_type, [])), site_type),
+			"residents": residents,
+			"max_residents": residents,
+			"warden": site_type == "tower",
+			"discovered": not site_id.is_empty(),
+		})
+	for site_variant in valley_sites:
+		_sync_site_card(Dictionary(site_variant))
+	return valley_sites
+
+func _site_position(site: Dictionary) -> Vector2:
+	return _vector_from_variant(site.get("position", {}), Vector2.ZERO)
+
+func _find_site_index(site_id: String) -> int:
+	if site_id.is_empty():
+		return -1
+	var sites := _ensure_valley()
+	for site_index in range(sites.size()):
+		if str(Dictionary(sites[site_index]).get("id", "")) == site_id:
+			return site_index
+	return -1
+
+func get_valley_site(site_id: String) -> Dictionary:
+	var site_index := _find_site_index(site_id)
+	if site_index < 0:
+		return {}
+	return Dictionary(valley_sites[site_index]).duplicate(true)
+
+## The location card of a place, as the table shows it.
+func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictionary:
+	var stock: Dictionary = Dictionary(site.get("stock", {}))
+	return {
+		"id": str(site.get("id", "")),
+		"type": str(site.get("type", "field")),
+		"display_name": str(site.get("display_name", "")),
+		"image_seed": int(site.get("image_seed", 0)),
+		"position": site.get("position", {}),
+		"survey_level": survey_level,
+		"source": source,
+		"richness": ValleyRulesData.richness(stock),
+		"depleted": ValleyRulesData.is_depleted(stock),
+		"regrows": ValleyRulesData.has_renewable(stock),
+	}
+
+## Copies a place's stock state onto its known location card.
+func _sync_site_card(site: Dictionary) -> void:
+	var stock: Dictionary = Dictionary(site.get("stock", {}))
+	for card_index in range(location_cards.size()):
+		var card: Dictionary = location_cards[card_index]
+		if str(card.get("id", "")) != str(site.get("id", "")):
+			continue
+		card["richness"] = ValleyRulesData.richness(stock)
+		card["depleted"] = ValleyRulesData.is_depleted(stock)
+		card["regrows"] = ValleyRulesData.has_renewable(stock)
+		location_cards[card_index] = card
+		return
+
+func _mark_site_discovered(site_id: String) -> void:
+	var site_index := _find_site_index(site_id)
+	if site_index >= 0:
+		valley_sites[site_index]["discovered"] = true
+
+## Known (discovered = true) or unknown places within radius of center.
+func _sites_within(center: Vector2, radius: float, discovered: bool) -> Array:
+	var found: Array = []
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if bool(site.get("discovered", false)) != discovered:
+			continue
+		if _site_position(site).distance_to(center) <= radius:
+			found.append(site)
+	return found
+
+## A creature leaves its place to follow someone home; {} when none lives
+## there. The WARDEN leaves the tower only once.
+func _take_site_resident(site_id: String, source: String) -> Dictionary:
+	var site_index := _find_site_index(site_id)
+	if site_index < 0:
+		return {}
+	var site: Dictionary = valley_sites[site_index]
+	var site_type := str(site.get("type", ""))
+	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(site_type, {}))
+	var types: Array = []
+	if int(site.get("residents", 0)) > 0:
+		for type_variant in Array(encounter_def.get("types", [])):
+			var type_entry: Dictionary = type_variant
+			if str(type_entry.get("type", "")) != "warden":
+				types.append(type_entry)
+	if bool(site.get("warden", false)):
+		types.append({"type": "warden", "weight": 15})
+	if types.is_empty():
+		return {}
+	var enemy_entry := _roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(types))
+	var enemy_type := str(enemy_entry.get("type", ""))
+	if enemy_type.is_empty():
+		return {}
+	if enemy_type == "warden":
+		site["warden"] = false
+	else:
+		site["residents"] = int(site.get("residents", 0)) - 1
+	valley_sites[site_index] = site
+	return _build_enemy_card_for_type(enemy_type, source)
+
+## One night over the valley: living goods grow back, creatures come home.
+func _regrow_valley(night: int) -> void:
+	var sites := _ensure_valley()
+	for site_index in range(sites.size()):
+		valley_sites[site_index] = ValleyRulesData.regrow(Dictionary(sites[site_index]), night)
+		_sync_site_card(Dictionary(valley_sites[site_index]))
 
 func _get_location_card_at(position: Vector2) -> Dictionary:
 	for location_card in location_cards:
@@ -4501,7 +4634,7 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 	state["mission_pickup_attempts"] = pickup_attempts
 	var pending_drops: Array = Array(state.get("pending_salvage_drops", [])).duplicate(true)
 	var message_parts: Array = ["PCK attempt %d at %s" % [pickup_attempts, mission_location_type.to_upper()]]
-	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts)
+	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id)
 	if not drop_entry.is_empty():
 		_add_pending_salvage_drop(pending_drops, drop_entry)
 		state["pending_salvage_drops"] = pending_drops
@@ -4516,6 +4649,8 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 				maxi(int(drop_entry.get("quantity", 1)), 1),
 				str(drop_entry.get("type", "material")).to_upper(),
 			])
+	elif ValleyRulesData.is_depleted(Dictionary(get_valley_site(mission_location_id).get("stock", {}))):
+		message_parts.append("picked clean")
 	else:
 		message_parts.append("no salvage")
 	var enemy_card := _roll_location_encounter_card(mission_location_type, mission_location_id)
@@ -4542,11 +4677,20 @@ func _add_pending_salvage_drop(pending_drops: Array, drop_entry: Dictionary) -> 
 			return
 	pending_drops.append(drop_entry.duplicate(true))
 
-func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1) -> Dictionary:
+## A pickup at a place: only what its stock still holds, and finds thin out
+## as the place empties.
+func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1, location_id: String = "") -> Dictionary:
 	var drop_table: Array = Array(LOCATION_SCAVENGE_TABLES.get(location_type, []))
+	var site_index := _find_site_index(location_id)
+	var stock: Dictionary = {}
+	if site_index >= 0:
+		stock = Dictionary(Dictionary(valley_sites[site_index]).get("stock", {}))
+		drop_table = ValleyRulesData.available_entries(drop_table, stock)
 	if drop_table.is_empty():
 		return {}
 	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, 0.28))
+	if site_index >= 0:
+		base_chance *= 0.4 + 0.6 * ValleyRulesData.richness(stock)
 	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * 0.08, 0.0)
 	var success_chance := clampf(base_chance - attempt_penalty, 0.05, 0.90)
 	if randf() > success_chance:
@@ -4554,6 +4698,9 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 	var drop_entry := _roll_weighted_material_drop_entry(drop_table)
 	if drop_entry.is_empty():
 		return {}
+	if site_index >= 0:
+		valley_sites[site_index]["stock"] = ValleyRulesData.take(stock, drop_entry)
+		_sync_site_card(Dictionary(valley_sites[site_index]))
 	var drop_kind := str(drop_entry.get("kind", "material"))
 	if drop_kind == "power":
 		return {
@@ -4598,6 +4745,8 @@ func _roll_location_encounter_card(location_type: String, location_id: String) -
 		return {}
 	if randf() > _get_location_encounter_chance(encounter_def):
 		return {}
+	if _find_site_index(location_id) >= 0:
+		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
 	var enemy_entry := _roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(Array(encounter_def.get("types", []))))
 	var enemy_type := str(enemy_entry.get("type", ""))
 	if enemy_type.is_empty():
@@ -4618,32 +4767,6 @@ func _get_enemy_leak_encounter_bonus(enemy_type: String) -> float:
 
 func _get_shelter_leak_ratio(channel: String) -> float:
 	return ShelterLeakRulesData.ratio(shelter_leaks, channel)
-
-func _build_scanned_location_card_at(position: Vector2, source: String = "drone_scan") -> Dictionary:
-	var location_types := [
-		"cache",
-		"crater",
-		"tower",
-		"surveillance_zone",
-		"facility",
-		"pond",
-		"bunker",
-		"field",
-		"dump",
-		"nest",
-		"ruin",
-	]
-	var location_type := str(location_types[randi() % location_types.size()])
-	var location_id := "loc_%d_%d_%d" % [int(Time.get_unix_time_from_system()), int(position.x), int(position.y)]
-	return {
-		"id": location_id,
-		"type": location_type,
-		"display_name": _generate_markov_name(LOCATION_NAME_CORPUS, true),
-		"image_seed": randi(),
-		"position": _serialize_vector(position),
-		"survey_level": 1,
-		"source": source,
-	}
 
 func _build_enemy_card_for_type(enemy_type: String, source: String = "operator_scan") -> Dictionary:
 	var enemy_def := _get_enemy_type_definition(enemy_type)
@@ -4685,6 +4808,7 @@ func _commit_pending_discoveries(state: Dictionary) -> int:
 		if already_known:
 			continue
 		location_cards.append(pending_card)
+		_mark_site_discovered(str(pending_card.get("id", "")))
 		discoveries += 1
 		bump_campaign_stat("drone_places")
 	state["pending_location_cards"] = []
@@ -4976,6 +5100,9 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"position": _serialize_vector(_vector_from_variant(entry.get("position", {}), Vector2.ZERO)),
 			"survey_level": maxi(int(entry.get("survey_level", 1)), 1),
 			"source": str(entry.get("source", "operator_scan")),
+			"richness": float(entry.get("richness", 1.0)),
+			"depleted": bool(entry.get("depleted", false)),
+			"regrows": bool(entry.get("regrows", false)),
 		})
 	return result
 

@@ -1091,6 +1091,27 @@ static func draw_location_card(canvas: Control, rect: Rect2, card_data: Dictiona
 	draw_location_glyph(canvas, _fit_rect(art_rect, 4.0), location_type, image_seed, bunker_texture, cache_texture, pond_texture, crater_texture, tower_texture, surveillance_texture, facility_texture, field_texture, dump_texture, nest_texture, ruin_texture)
 	_draw_band_title(canvas, face_rect, _trim_card_label(type_label.to_upper(), 18), STEEL_DARK)
 	_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "(%d,%d)" % [int(coords.x), int(coords.y)], "meta_center", Color(0.24, 0.26, 0.30))
+	# How much the place still holds: a stock bar; picked clean, a cross.
+	if card_data.has("richness"):
+		var bar := Rect2(Vector2(info_rect.position.x + 6.0, info_rect.position.y + 2.0), Vector2(info_rect.size.x - 12.0, 3.0))
+		canvas.draw_rect(bar, Color(STEEL_DARK, 0.25))
+		var fill_color := Color("#678B9F") if bool(card_data.get("regrows", false)) else Color("#D56E0C")
+		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(card_data.get("richness", 1.0)), 0.0, 1.0), bar.size.y)), fill_color)
+	if bool(card_data.get("depleted", false)):
+		draw_depleted_mark(canvas, art_rect)
+
+## Picked clean: a navy cross over the place and the word DEPLETED.
+static func draw_depleted_mark(canvas: CanvasItem, rect: Rect2) -> void:
+	var ink := Color("#02273D")
+	var box := rect.grow(-rect.size.x * 0.12)
+	canvas.draw_rect(rect, Color(0.96, 0.91, 0.79, 0.45))
+	canvas.draw_line(box.position, box.end, ink, maxf(rect.size.x * 0.05, 2.0))
+	canvas.draw_line(Vector2(box.end.x, box.position.y), Vector2(box.position.x, box.end.y), ink, maxf(rect.size.x * 0.05, 2.0))
+	if rect.size.x >= 48.0:
+		var font := ThemeDB.fallback_font
+		var label_rect := Rect2(Vector2(rect.position.x, rect.get_center().y - 7.0), Vector2(rect.size.x, 14.0))
+		canvas.draw_rect(label_rect, Color(0.96, 0.91, 0.79))
+		canvas.draw_string(font, Vector2(rect.position.x, label_rect.end.y - 3.0), "DEPLETED", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 9, ink)
 
 static func draw_enemy_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "enemy")

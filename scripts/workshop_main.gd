@@ -659,6 +659,8 @@ func _tick_route_scan(delta: float):
 		_place_generated_material_card(str(found.get("id", "")), route_rect)
 		EventBus.log_message.emit("Found outside: %s" % str(found.get("display_name", found.get("type", ""))).to_upper())
 	match str(result.get("kind", "")):
+		"nothing":
+			EventBus.log_message.emit(str(result.get("message", "The operator came back with nothing new")))
 		"location":
 			var location_id := str(card.get("id", ""))
 			if not location_id.is_empty():
