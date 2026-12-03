@@ -477,7 +477,7 @@ static func _draw_journal_index_page(
 		var top_y := page.position.y + 30.0
 		var step := minf(84.0, (page.end.y - top_y - 4.0) / float(maxi(per_page, 1)))
 		var item_rect := Rect2(Vector2(page.position.x, top_y + float(row) * step), Vector2(page.size.x - 8.0, step - 8.0))
-		var known := int(category.get("discovered", 0)) > 0 or str(category.get("kind", "")) == "logbook"
+		var known := int(category.get("discovered", 0)) > 0 or str(category.get("kind", "")) in ["logbook", "goals"]
 		var target := int(category.get("page_index", -1))
 		var active := known and target >= 0
 		canvas.draw_rect(item_rect, Color(0.84, 0.78, 0.62) if active else Color(0.86, 0.81, 0.69))
