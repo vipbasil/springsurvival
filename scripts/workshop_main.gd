@@ -654,6 +654,10 @@ func _tick_route_scan(delta: float):
 	if result.is_empty():
 		return
 	var card: Dictionary = result.get("card", {})
+	var found: Dictionary = Dictionary(result.get("found", {}))
+	if not str(found.get("id", "")).is_empty():
+		_place_generated_material_card(str(found.get("id", "")), route_rect)
+		EventBus.log_message.emit("Found outside: %s" % str(found.get("display_name", found.get("type", ""))).to_upper())
 	match str(result.get("kind", "")):
 		"location":
 			var location_id := str(card.get("id", ""))
@@ -664,7 +668,7 @@ func _tick_route_scan(delta: float):
 			var enemy_id := str(card.get("id", ""))
 			if not enemy_id.is_empty():
 				_place_generated_enemy_card(enemy_id, route_rect)
-				EventBus.log_message.emit("Hostile contact inferred")
+				EventBus.log_message.emit("Something followed the operator home")
 	queue_redraw()
 
 ## Study at the JOURNAL: while the operator and a subject are stacked on it,
@@ -3653,6 +3657,8 @@ func _build_journal_goals_entry() -> Dictionary:
 		"recipe_ids": [],
 		"goal_index": int(view.get("goal_index", 0)),
 		"goals": Array(view.get("goals", [])),
+		"side_goals": Array(view.get("side_goals", [])),
+		"side_done": Array(view.get("side_done", [])),
 	}
 
 func _find_journal_page_index_by_subject_key(subject_key: String) -> int:

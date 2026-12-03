@@ -529,7 +529,7 @@ static func _draw_journal_goals_page(
 		canvas.draw_string(font, Vector2(left_page.position.x, y), "Every goal is done.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_value + 2, steel_dark)
 	else:
 		var goal: Dictionary = Dictionary(goals[current])
-		canvas.draw_string(font, Vector2(left_page.position.x, y), "NOW", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+		canvas.draw_string(font, Vector2(left_page.position.x, y), "NOW  -  " + CampaignGoals.act_title(goal), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
 		var card := Rect2(Vector2(left_page.position.x, y + 8.0), Vector2(left_page.size.x - 8.0, 0.0))
 		var how_lines := Array(wrap_text.call(str(goal.get("how", "")), card.size.x - 20.0, font_size_card_value + 1, 8))
 		card.size.y = 44.0 + float(how_lines.size()) * 18.0 + 48.0
@@ -541,14 +541,39 @@ static func _draw_journal_goals_page(
 		var reward_y := card.end.y - 16.0
 		canvas.draw_line(Vector2(card.position.x + 10.0, reward_y - 22.0), Vector2(card.end.x - 10.0, reward_y - 22.0), tape_shade, 1.0)
 		canvas.draw_string(font, Vector2(card.position.x + 10.0, reward_y), "REWARD  " + CampaignGoals.reward_text(goal), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, accent_dim)
+		# Optional goals still open, under the current one.
+		var side_y := card.end.y + 24.0
+		var side_done: Array = Array(entry.get("side_done", []))
+		for side_variant in Array(entry.get("side_goals", [])):
+			var side_goal: Dictionary = side_variant
+			if side_done.has(str(side_goal.get("id", ""))):
+				continue
+			canvas.draw_string(font, Vector2(left_page.position.x, side_y), "ALSO, IF YOU WANT:  " + str(side_goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+			var side_lines := Array(wrap_text.call(str(side_goal.get("how", "")), left_page.size.x - 8.0, font_size_card_value, 3))
+			for side_line_index in range(side_lines.size()):
+				canvas.draw_string(font, Vector2(left_page.position.x, side_y + 18.0 + float(side_line_index) * 16.0), str(side_lines[side_line_index]), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_value, Color(steel_dark, 0.75))
+			side_y += 26.0 + float(side_lines.size()) * 16.0
 	canvas.draw_string(font, Vector2(left_page.position.x, left_page.end.y - 10.0), "Goals tick themselves; rewards land on the table.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
 	# Campaign list: last done goals, the current one, then what comes next.
 	var row_height := 22.0
 	var max_rows := int((right_page.size.y - 44.0) / row_height)
 	var first := clampi(current - 4, 0, maxi(goals.size() - max_rows, 0))
 	var row_y := right_page.position.y + 40.0
-	for goal_index in range(first, mini(goals.size(), first + max_rows)):
+	var last_act := -1
+	var rows_used := 0
+	for goal_index in range(first, goals.size()):
 		var goal: Dictionary = Dictionary(goals[goal_index])
+		var goal_act := int(goal.get("act", -1))
+		if goal_act != last_act:
+			last_act = goal_act
+			if rows_used + 2 > max_rows:
+				break
+			canvas.draw_string(font, Vector2(right_page.position.x, row_y), CampaignGoals.act_title(goal), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_card_meta + 2, accent_dim)
+			row_y += row_height
+			rows_used += 1
+		if rows_used >= max_rows:
+			break
+		rows_used += 1
 		var box := Rect2(Vector2(right_page.position.x, row_y - 12.0), Vector2(13.0, 13.0))
 		var title := str(goal.get("title", ""))
 		if goal_index < current:

@@ -2623,6 +2623,7 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 			dog_entry["hp"] = DOG_MAX_HP + 1
 			dog_entry["base_attack"] = DOG_BASE_ATTACK + 1
 		var dog_card := _add_dog_card(dog_entry)
+		bump_campaign_stat("tamed")
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
 		return {
@@ -3227,23 +3228,51 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 		"drop_card": drop_card.duplicate(true),
 	}
 
+## Going out on foot (the operator on the ROUTE TABLE): each trip costs
+## OPERATOR_TRIP_ENERGY and leaves tracks (a trace leak). It brings back a
+## place, or a creature that followed; sometimes a small find as well.
+const OPERATOR_TRIP_ENERGY := 1
+const OPERATOR_TRIP_TRACE := 6.0
+const OPERATOR_TRIP_ENEMY_CHANCE := 0.35
+const OPERATOR_TRIP_FINDS := [
+	{"type": "biomass", "chance": 0.25},
+	{"type": "dry_rations", "chance": 0.05},
+]
+
 func can_operator_scan_route() -> bool:
-	return is_run_active()
+	return is_run_active() and int(operator_state.get("energy", 0)) >= OPERATOR_TRIP_ENERGY
 
 func resolve_operator_scan() -> Dictionary:
 	if not can_operator_scan_route():
 		return {}
-	if randf() < 0.35:
+	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
+	if int(operator_state.get("energy", 0)) <= 0:
+		operator_state["status"] = "exhausted"
+	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
+	bump_campaign_stat("operator_trips")
+	var found := {}
+	var roll := randf()
+	for find_variant in OPERATOR_TRIP_FINDS:
+		var find: Dictionary = find_variant
+		var chance := float(find.get("chance", 0.0))
+		if roll < chance:
+			found = _add_material_card({"type": str(find.get("type", "")), "quantity": 1})
+			found["kind"] = "material"
+			break
+		roll -= chance
+	var result := {}
+	if randf() < OPERATOR_TRIP_ENEMY_CHANCE:
 		var enemy_card := _build_enemy_scan_card()
 		enemy_cards.append(enemy_card)
-		save_programmed_cartridges()
-		EventBus.outside_world_changed.emit()
-		return {"kind": "enemy", "card": enemy_card.duplicate(true)}
-	var location_card := _build_random_operator_location_card()
-	location_cards.append(location_card)
+		result = {"kind": "enemy", "card": enemy_card.duplicate(true)}
+	else:
+		var location_card := _build_random_operator_location_card()
+		location_cards.append(location_card)
+		result = {"kind": "location", "card": location_card.duplicate(true)}
+	result["found"] = found.duplicate(true)
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
-	return {"kind": "location", "card": location_card.duplicate(true)}
+	return result
 
 func load_programmed_cartridges():
 	programmed_cartridges.clear()
@@ -4078,14 +4107,23 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 const CAMPAIGN_PAGE_KEY := "__goals__"
 
 func _default_campaign() -> Dictionary:
-	return {"goal_index": 0, "stats": {}, "unread": true}
+	return {"goal_index": 0, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION, "side_done": []}
+
+## 2: the campaign in three acts. Runs saved with the first list keep the
+## goals they had done, mapped by id.
+const CAMPAIGN_GOALS_VERSION := 2
 
 func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	if entry.is_empty():
 		# Runs saved before the campaign existed start it now, unread.
 		return _default_campaign()
+	var goal_index := int(entry.get("goal_index", 0))
+	if int(entry.get("goals_version", 1)) < CAMPAIGN_GOALS_VERSION:
+		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
 	return {
-		"goal_index": clampi(int(entry.get("goal_index", 0)), 0, CampaignGoalsData.GOALS.size()),
+		"goals_version": CAMPAIGN_GOALS_VERSION,
+		"side_done": Array(entry.get("side_done", [])).duplicate(),
+		"goal_index": clampi(goal_index, 0, CampaignGoalsData.GOALS.size()),
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
@@ -4130,6 +4168,25 @@ func update_campaign() -> Array:
 		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(str(goal.get("id", "")), [])):
 			var line: Dictionary = line_variant
 			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+	# Optional goals: done whenever they hold, in any order.
+	var side_done: Array = Array(campaign.get("side_done", []))
+	for side_variant in CampaignGoalsData.SIDE_GOALS:
+		var side_goal: Dictionary = side_variant
+		var side_id := str(side_goal.get("id", ""))
+		if side_done.has(side_id) or not _is_campaign_goal_done(side_goal):
+			continue
+		for reward_variant in Array(side_goal.get("reward", [])):
+			var reward: Dictionary = reward_variant
+			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
+		side_done.append(side_id)
+		campaign["unread"] = true
+		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
+		completed.append(side_goal.duplicate(true))
+		_ensure_story_deploy_entry()
+		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(side_id, [])):
+			var line: Dictionary = line_variant
+			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+	campaign["side_done"] = side_done
 	if not completed.is_empty():
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
@@ -4152,6 +4209,8 @@ func get_campaign_view() -> Dictionary:
 	return {
 		"goal_index": int(campaign.get("goal_index", 0)),
 		"goals": CampaignGoalsData.GOALS.duplicate(true),
+		"side_goals": CampaignGoalsData.SIDE_GOALS.duplicate(true),
+		"side_done": Array(campaign.get("side_done", [])).duplicate(),
 		"unread": bool(campaign.get("unread", false)),
 		"done_unseen": int(campaign.get("done_unseen", 0)),
 	}
@@ -4627,6 +4686,7 @@ func _commit_pending_discoveries(state: Dictionary) -> int:
 			continue
 		location_cards.append(pending_card)
 		discoveries += 1
+		bump_campaign_stat("drone_places")
 	state["pending_location_cards"] = []
 	return discoveries
 
@@ -6124,6 +6184,7 @@ func tick_tank_processes() -> Array:
 		changed = true
 		if not created_material.is_empty():
 			bump_campaign_stat("tank_batches")
+			bump_campaign_stat("tank_%s" % result_type)
 			created_material["kind"] = "material"
 			completions.append({
 				"tank_id": str(crafted_card.get("id", "")),

@@ -2,122 +2,119 @@ extends RefCounted
 
 class_name CampaignGoals
 
-## The run's campaign: one goal at a time, in order, each opening up more of
-## the game. A goal is done when its check holds; then its reward lands on the
-## table and the next goal opens.
+## The run's campaign: three acts, one goal at a time, in order, each opening
+## up more of the game. Each act starts from the pressure the operator feels
+## then: food, then the machines that hear the shelter, then the WARDEN. A
+## goal is done when its check holds; then its reward lands on the table and
+## the next goal opens.
 ##
 ## check: {"stat": key, "at_least": n}  - a counter GameState.bump_campaign_stat keeps
 ##        {"locations": n}               - known places on the map
 ## reward: material cards, [{"type", "quantity"}]
 
+## act: the act a goal belongs to; ACTS holds their titles.
+const ACTS := ["SURVIVE THE FIRST WEEK", "GO QUIET", "BREAK THE WATCH"]
+
 const GOALS := [
 	{
-		"id": "find_place",
-		"title": "FIND A PLACE",
-		"how": "Load the BUTTERFLY with a tape that scans (SCN) and send it out from the ROUTE TABLE. What it sees becomes a place card.",
-		"check": {"locations": 1},
-		"reward": [{"type": "paper", "quantity": 2}],
+		"id": "step_outside",
+		"act": 0,
+		"title": "STEP OUTSIDE",
+		"how": "Put the operator on the ROUTE TABLE to go out on foot. Each trip costs energy and leaves tracks. You may find a place, a scrap of food, or something that follows you home.",
+		"check": {"stat": "operator_trips", "at_least": 1},
+		"reward": [{"type": "dry_rations", "quantity": 1}],
+	},
+	{
+		"id": "drone_scan",
+		"act": 0,
+		"title": "SEND A DRONE INSTEAD",
+		"how": "Load the BUTTERFLY with a tape that scans (SCN) and send it from the ROUTE TABLE. A drone leaves no tracks and eats nothing.",
+		"check": {"stat": "drone_places", "at_least": 1},
+		"reward": [{"type": "power_unit", "quantity": 50}],
 	},
 	{
 		"id": "bring_home",
+		"act": 0,
 		"title": "BRING SOMETHING HOME",
-		"how": "Punch a tape that walks the SPIDER to a known place, picks up there (PCK) and walks home. Watch the walk on the BENCH map before you send it.",
+		"how": "Drop a blank tape on the BENCH and punch a walk for the SPIDER: out to a known place, pick up there (PCK), and home. Watch it on the bench map before you send it.",
 		"check": {"stat": "salvage_hauls", "at_least": 1},
-		"reward": [{"type": "power_unit", "quantity": 50}],
-	},
-	{
-		"id": "learn_recipe",
-		"title": "LEARN A RECIPE",
-		"how": "Stack a card you found and the operator on the JOURNAL and let them study. Each step costs energy: keep food at hand.",
-		"check": {"stat": "recipes_learned", "at_least": 1},
-		"reward": [{"type": "fiber", "quantity": 2}],
-	},
-	{
-		"id": "craft",
-		"title": "CRAFT SOMETHING",
-		"how": "Stack a blueprint, the operator and the parts the blueprint lists.",
-		"check": {"stat": "crafts", "at_least": 1},
-		"reward": [{"type": "metal", "quantity": 2}],
-	},
-	{
-		"id": "own_tape",
-		"title": "WRITE YOUR OWN TAPE",
-		"how": "Drop a blank tape on the BENCH. Punch a program, watch the test on the map, then EXIT and name it.",
-		"check": {"stat": "tapes_written", "at_least": 1},
 		"reward": [{"type": "paper", "quantity": 2}],
 	},
 	{
-		"id": "map_area",
-		"title": "MAP THE SURROUNDINGS",
-		"how": "Scan in other directions. Every kind of place gives different salvage and teaches different recipes.",
-		"check": {"locations": 6},
-		"reward": [{"type": "power_unit", "quantity": 50}],
+		"id": "learn_recipe",
+		"act": 0,
+		"title": "LEARN A RECIPE",
+		"how": "Stack a card you found and the operator on the JOURNAL and let them study. Each step costs energy: keep food at hand.",
+		"check": {"stat": "recipes_learned", "at_least": 1},
+		"reward": [{"type": "dry_rations", "quantity": 2}],
 	},
 	{
-		"id": "substrate",
-		"title": "MAKE SUBSTRATE",
-		"how": "Research BIOMASS until it teaches GROWTH MEDIUM, then craft it. Cultures grow on it.",
+		"id": "growth_medium",
+		"act": 0,
+		"title": "MAKE GROWTH MEDIUM",
+		"how": "Study BIOMASS until it teaches GROWTH MEDIUM, then stack the blueprint, the operator and the parts. Cultures grow on it.",
 		"check": {"stat": "crafted_growth_medium", "at_least": 1},
-		"reward": [{"type": "biomass", "quantity": 2}],
+		"reward": [{"type": "mushrooms", "quantity": 1}],
 	},
 	{
 		"id": "tank",
+		"act": 0,
 		"title": "BUILD A TANK",
-		"how": "Research the FACILITY for the TANK blueprint: a mechanism that grows a living culture.",
+		"how": "Study the FACILITY for the TANK blueprint: a mechanism that keeps a living culture.",
 		"check": {"stat": "crafted_tank", "at_least": 1},
-		"reward": [{"type": "growth_medium", "quantity": 1}],
+		"reward": [{"type": "mealworms", "quantity": 1}],
 	},
 	{
-		"id": "culture",
-		"title": "GROW A CULTURE",
-		"how": "Load a TANK with a culture, its feed and the matching blueprint. The TANK page in this journal lists the four processes.",
-		"check": {"stat": "tank_batches", "at_least": 1},
-		"reward": [{"type": "bacteria", "quantity": 1}],
+		"id": "grow_food",
+		"act": 0,
+		"title": "GROW FOOD",
+		"how": "MUSHROOMS on GROWTH MEDIUM grow BIOMASS. MEALWORMS eat BIOMASS and give DRY RATIONS. Load a TANK with a culture, its feed and the blueprint; the TANK page lists all four processes.",
+		"check": {"stat": "tank_dry_rations", "at_least": 1},
+		"reward": [{"type": "biomass", "quantity": 2}],
 	},
 	{
-		"id": "arm",
-		"title": "ARM THE OPERATOR",
-		"how": "Craft a piece of equipment: a KNIFE, a BOW or a MACHETE from metal, bone and hide.",
-		"check": {"stat": "equipment_crafted", "at_least": 1},
+		"id": "survive_visit",
+		"act": 1,
+		"title": "SURVIVE A VISIT",
+		"how": "Tracks, heat and noise lead creatures home, and drones bring some back. Stack the operator on one to fight it.",
+		"check": {"stat": "enemies_defeated", "at_least": 1},
 		"reward": [{"type": "hide", "quantity": 1}],
 	},
 	{
-		"id": "fight",
-		"title": "WIN A FIGHT",
-		"how": "Drones sometimes bring creatures back. Stack the operator on one to fight it.",
-		"check": {"stat": "enemies_defeated", "at_least": 1},
+		"id": "arm",
+		"act": 1,
+		"title": "ARM THE OPERATOR",
+		"how": "Craft a piece of equipment: a KNIFE, a BOW or a MACHETE from metal, bone and hide.",
+		"check": {"stat": "equipment_crafted", "at_least": 1},
 		"reward": [{"type": "medicine", "quantity": 1}],
 	},
 	{
-		"id": "cage",
-		"title": "BUILD A CAGE",
-		"how": "Research a NEST for the BROOD CAGE blueprint.",
-		"check": {"stat": "crafted_brood_cage", "at_least": 1},
-		"reward": [{"type": "bone", "quantity": 2}],
-	},
-	{
-		"id": "tame",
-		"title": "TAME A BEAST",
-		"how": "Put a creature into the BROOD CAGE. A tamed animal fights beside the operator.",
-		"check": {"stat": "captures", "at_least": 1},
-		"reward": [{"type": "biomass", "quantity": 3}],
-	},
-	{
 		"id": "leaks",
+		"act": 1,
 		"title": "WATCH FOR LEAKS",
-		"how": "The shelter leaks signal, and machines listen. Build a LEAK DETECTOR at the FACILITY.",
+		"how": "Heat, noise, waste and tracks draw machines to the shelter. Build a LEAK DETECTOR at the FACILITY to see them.",
 		"check": {"stat": "crafted_leak_detector", "at_least": 1},
 		"reward": [{"type": "power_unit", "quantity": 50}],
 	},
 	{
-		"id": "records",
-		"title": "KEEP RECORDS",
-		"how": "Research a RUIN for the ARCHIVE SHELF, so what this operator learns can outlast them.",
-		"check": {"stat": "crafted_archive_shelf", "at_least": 1},
-		"reward": [{"type": "paper", "quantity": 4}],
+		"id": "tame",
+		"act": 1,
+		"title": "A DOG AT THE DOOR",
+		"how": "Study a NEST for the BROOD CAGE, catch a creature in it and tame it with BONE. A dog fights beside the operator, and eats every night.",
+		"check": {"stat": "tamed", "at_least": 1},
+		"reward": [{"type": "bone", "quantity": 2}],
+	},
+	{
+		"id": "map_area",
+		"act": 1,
+		"title": "MAP THE VALLEY",
+		"how": "Know six places. Every kind of place gives different salvage and teaches different recipes. The tower stands to the north.",
+		"check": {"locations": 6},
+		"reward": [{"type": "paper", "quantity": 2}],
 	},
 	{
 		"id": "mantis",
+		"act": 2,
 		"title": "BUILD A MANTIS",
 		"how": "An assault drone that fights with ATK. Its frame comes from the FACILITY.",
 		"check": {"stat": "crafted_mantis_drone", "at_least": 1},
@@ -125,13 +122,15 @@ const GOALS := [
 	},
 	{
 		"id": "rifle",
+		"act": 2,
 		"title": "ARM FOR THE TOWER",
-		"how": "Research the TOWER for the RIFLE pattern.",
+		"how": "Study the TOWER for the RIFLE pattern.",
 		"check": {"stat": "crafted_rifle", "at_least": 1},
 		"reward": [{"type": "metal", "quantity": 3}],
 	},
 	{
 		"id": "watchers",
+		"act": 2,
 		"title": "BREAK THE WATCH",
 		"how": "Surveillance drones hunt for signal. Defeat one.",
 		"check": {"stat": "defeated_surveillance_drone", "at_least": 1},
@@ -139,12 +138,49 @@ const GOALS := [
 	},
 	{
 		"id": "warden",
+		"act": 2,
 		"title": "FACE THE WARDEN",
-		"how": "The WARDEN is the strongest machine near the shelter. Prepare the operator, the animals and the drones, then defeat it.",
+		"how": "While the WARDEN stands, the sky sees this valley. Prepare the operator, the animals and the drones, then defeat it.",
 		"check": {"stat": "defeated_warden", "at_least": 1},
 		"reward": [{"type": "power_unit", "quantity": 200}],
 	},
 ]
+
+## Optional goals: done whenever their check holds, alongside the campaign.
+const SIDE_GOALS := [
+	{
+		"id": "records",
+		"title": "KEEP RECORDS",
+		"how": "Study a RUIN for the ARCHIVE SHELF, so what this operator learns outlasts them.",
+		"check": {"stat": "crafted_archive_shelf", "at_least": 1},
+		"reward": [{"type": "paper", "quantity": 4}],
+	},
+]
+
+## The goal ids of the first campaign, in order: saved runs map their
+## progress through it onto GOALS by id.
+const LEGACY_GOAL_IDS := ["find_place", "bring_home", "learn_recipe", "craft", "own_tape", "map_area", "substrate", "tank", "culture", "arm", "fight", "cage", "tame", "leaks", "records", "mantis", "rifle", "watchers", "warden"]
+const LEGACY_ID_MAP := {"find_place": "drone_scan", "substrate": "growth_medium", "culture": "grow_food", "fight": "survive_visit"}
+
+static func act_title(goal: Dictionary) -> String:
+	var act := int(goal.get("act", -1))
+	if act < 0 or act >= ACTS.size():
+		return ""
+	return "ACT %d  %s" % [act + 1, str(ACTS[act])]
+
+## Where a run saved with the first campaign stands in GOALS: the first goal
+## whose id was not among the goals it had done.
+static func migrate_legacy_index(legacy_index: int) -> int:
+	var done := {}
+	if legacy_index > 0:
+		done["step_outside"] = true  # new in this list; anyone past goal 1 has been out
+	for index in range(mini(legacy_index, LEGACY_GOAL_IDS.size())):
+		var legacy_id := str(LEGACY_GOAL_IDS[index])
+		done[str(LEGACY_ID_MAP.get(legacy_id, legacy_id))] = true
+	for index in range(GOALS.size()):
+		if not done.has(str(Dictionary(GOALS[index]).get("id", ""))):
+			return index
+	return GOALS.size()
 
 static func reward_text(goal: Dictionary) -> String:
 	var parts: Array[String] = []
