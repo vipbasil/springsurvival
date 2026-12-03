@@ -596,16 +596,19 @@ func _draw_day_bar() -> void:
 	var food_days := GameState.count_food_for_days()
 	var food_color := TEXT if food_days >= 2 else Color(0.90, 0.24, 0.20)
 	_draw_outlined_text(bar_rect.position + Vector2(bar_width + 8.0, 9.0), "FOOD %dd" % food_days, HORIZONTAL_ALIGNMENT_LEFT, 70.0, FONT_SIZE_VALUE, food_color, STEEL_DARK)
-	_day_pause_rect = Rect2(bar_rect.position + Vector2(bar_width + 78.0, -2.0), Vector2(22.0, 14.0))
-	_day_speed_rect = Rect2(_day_pause_rect.position + Vector2(26.0, 0.0), Vector2(26.0, 14.0))
+	_day_pause_rect = Rect2(bar_rect.position + Vector2(bar_width + 78.0, -2.0), Vector2(48.0, 14.0))
+	_day_speed_rect = Rect2(_day_pause_rect.position + Vector2(52.0, 0.0), Vector2(26.0, 14.0))
 	for button_rect in [_day_pause_rect, _day_speed_rect]:
 		draw_rect(button_rect, STEEL)
 		draw_rect(button_rect, PANEL_BORDER, false, 1.0)
-	var pause_glyph := ">" if _time_paused else "II"
+	var pause_glyph := "PLAY" if _time_paused else "PAUSE"
 	_draw_outlined_text(_day_pause_rect.position + Vector2(0.0, 11.0), pause_glyph, HORIZONTAL_ALIGNMENT_CENTER, _day_pause_rect.size.x, FONT_SIZE_VALUE, ACCENT if _time_paused else TEXT, STEEL_DARK)
 	_draw_outlined_text(_day_speed_rect.position + Vector2(0.0, 11.0), "x%d" % _time_speed, HORIZONTAL_ALIGNMENT_CENTER, _day_speed_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
 	if _time_paused:
-		_draw_outlined_text(Vector2(size.x * 0.5 - 100.0, 66.0), "PAUSED  -  SPACE TO GO ON", HORIZONTAL_ALIGNMENT_CENTER, 200.0, FONT_SIZE_BANNER, ACCENT, STEEL_DARK)
+		# The whole table dims, so a stopped clock cannot be missed.
+		draw_rect(Rect2(Vector2(42.0, 42.0), size - Vector2(84.0, 84.0)), Color(0.0, 0.0, 0.0, 0.35))
+		_draw_outlined_text(Vector2(size.x * 0.5 - 150.0, size.y * 0.5 - 10.0), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, 300.0, FONT_SIZE_REGION + 8, ACCENT, STEEL_DARK)
+		_draw_outlined_text(Vector2(size.x * 0.5 - 150.0, size.y * 0.5 + 14.0), "SPACE OR PLAY TO GO ON", HORIZONTAL_ALIGNMENT_CENTER, 300.0, FONT_SIZE_BANNER, TEXT, STEEL_DARK)
 
 func _tick_charge_machine(delta: float):
 	if not is_instance_valid(map_region):
