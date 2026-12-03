@@ -22,7 +22,22 @@ const INDEX_SPECS := [
 
 ## INDEX, then front_pages, then the knowledge entries.
 static func assemble(front_pages: Array, entries: Array) -> Array:
-	var pages: Array = [build_index_entry(entries, 1 + front_pages.size())]
+	var index_entry := build_index_entry(entries, 1 + front_pages.size())
+	# LOGBOOK first in the index, opening on its newest spread.
+	var log_page := -1
+	var log_unread := false
+	var log_lines := 0
+	for page_index in range(front_pages.size()):
+		var page: Dictionary = Dictionary(front_pages[page_index])
+		if str(page.get("subject_kind", "")) == "logbook":
+			log_page = 1 + page_index
+			log_unread = bool(page.get("unread", false))
+			log_lines += Array(page.get("log_lines", [])).size()
+	if log_page != -1:
+		var categories: Array = Array(index_entry.get("categories", []))
+		categories.push_front({"kind": "logbook", "label": "LOGBOOK", "total": log_lines, "discovered": log_lines, "unread": log_unread, "page_index": log_page, "count_text": "%d ENTRIES" % log_lines})
+		index_entry["categories"] = categories
+	var pages: Array = [index_entry]
 	pages.append_array(front_pages)
 	pages.append_array(entries)
 	return pages

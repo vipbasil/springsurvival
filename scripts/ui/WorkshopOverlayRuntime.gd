@@ -465,15 +465,17 @@ static func _draw_journal_index_page(
 	for line_index in range(intro_lines.size()):
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(left_page.position.x, left_page.position.y + 52.0 + float(line_index) * 18.0), str(intro_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_value + 1, steel_dark)
 	var categories: Array = Array(entry.get("categories", []))
-	var item_height := 42.0
 	var top_y := right_page.position.y + 34.0
+	# Rows shrink when there are many sections, so all of them fit the page.
+	var step := minf(50.0, (right_page.end.y - top_y - 8.0) / float(maxi(categories.size(), 1)))
+	var item_height := step - 6.0
 	for category_index in range(categories.size()):
 		var category: Dictionary = Dictionary(categories[category_index])
-		var item_rect := Rect2(Vector2(right_page.position.x, top_y + float(category_index) * (item_height + 8.0)), Vector2(right_page.size.x - 8.0, item_height))
+		var item_rect := Rect2(Vector2(right_page.position.x, top_y + float(category_index) * step), Vector2(right_page.size.x - 8.0, item_height))
 		canvas.draw_rect(item_rect, Color(0.84, 0.78, 0.62))
 		canvas.draw_rect(item_rect, panel_border, false, 1.0)
 		var label := str(category.get("label", "ENTRY"))
-		var counts := "%d / %d" % [int(category.get("discovered", 0)), int(category.get("total", 0))]
+		var counts := str(category.get("count_text", "%d / %d" % [int(category.get("discovered", 0)), int(category.get("total", 0))]))
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(item_rect.position.x + 8.0, item_rect.position.y + 16.0), label, HORIZONTAL_ALIGNMENT_LEFT, item_rect.size.x - 16.0, font_size_card_value + 1, steel_dark)
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(item_rect.position.x + 8.0, item_rect.end.y - 8.0), counts, HORIZONTAL_ALIGNMENT_LEFT, item_rect.size.x - 32.0, font_size_card_meta + 2, tape_shade)
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(item_rect.position.x, item_rect.position.y + 28.0), "OPEN", HORIZONTAL_ALIGNMENT_RIGHT, item_rect.size.x - 10.0, font_size_card_meta + 2, steel_dark)
