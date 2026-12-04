@@ -2,6 +2,8 @@ extends RefCounted
 
 class_name ResearchDefinitions
 
+const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
+
 ## Journal research definitions (title, description, notes, recipes) for every
 ## subject kind. Extracted from GameState.gd; GameState owns the one instance.
 ##
@@ -563,6 +565,24 @@ func _get_resource_research_definition(resource_type: String) -> Dictionary:
 
 func _get_equipment_research_definition(equipment_type: String) -> Dictionary:
 	var subject_key := "equipment_%s" % equipment_type
+	if EngineRulesData.is_engine_card_type(equipment_type):
+		var tier_id := EngineRulesData.tier_of_card_type(equipment_type)
+		return {
+			"subject_kind": "equipment",
+			"subject_type": equipment_type,
+			"title": EngineRulesData.title(tier_id),
+			"description": str(EngineRulesData.tier(tier_id).get("text", "")) + " Drop it on a drone at home to fit it; double-click the engine plate on the drone to take it out with its tapes and sensors.",
+			"recipes": _get_loaded_research_recipes(subject_key),
+		}
+	if EngineRulesData.is_sensor_card_type(equipment_type):
+		var sensor_id := EngineRulesData.sensor_of_card_type(equipment_type)
+		return {
+			"subject_kind": "equipment",
+			"subject_type": equipment_type,
+			"title": EngineRulesData.sensor_title(sensor_id),
+			"description": str(Dictionary(EngineRulesData.SENSORS.get(sensor_id, {})).get("text", "")) + " Passive: it reads, never emits. Drop it on a drone whose engine has a free sensor slot; SNS k reads slot k into ACC.",
+			"recipes": _get_loaded_research_recipes(subject_key),
+		}
 	match equipment_type:
 		"knife":
 			return {

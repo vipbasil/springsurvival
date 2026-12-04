@@ -192,6 +192,9 @@ static func handle_equipment_drop(
 		result["target_kind"] = "bot"
 		result["target_id"] = bot_index
 		result["before_totals"] = bot_before
+		# Fitting an engine into a drone that had one returns the old one.
+		result["engine_card"] = Dictionary(bot_result.get("engine_card", {}))
+		result["card_rect"] = Rect2(drone_slot.get("rect", Rect2()))
 		return result
 	for dog_slot_variant in dog_slots:
 		var dog_slot: Dictionary = Dictionary(dog_slot_variant)

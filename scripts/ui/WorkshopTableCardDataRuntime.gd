@@ -38,6 +38,7 @@ static func build_table_drone_data(
 			"max_power_charge": int(bot_state.get("max_power_charge", default_capacity)),
 			"outside_status": str(bot_state.get("outside_status", "cabinet")),
 			"equipment_slots": Array(bot_state.get("equipment_slots", [])).duplicate(true),
+			"engine": Dictionary(bot_state.get("engine", {})).duplicate(true),
 			"equipment_totals": Dictionary(get_bot_equipment_totals.call(drone_index)),
 			"available_in_workshop": available_in_workshop,
 			"play_hotspot": Rect2(Vector2(drone_rect.position.x + 24.0, control_y), Vector2(drone_rect.size.x - 48.0, 20.0)),

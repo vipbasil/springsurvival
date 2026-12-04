@@ -66,6 +66,21 @@
   "equipment_riot_gear": [
     {"id": "riot_gear_enforcer_shell", "result": "RIOT GEAR", "parts": ["BLUEPRINT", "OPERATOR", "SURVEILLANCE ZONE", "METAL x3", "FIBER x1", "HIDE x1"]}
   ],
+  "machine_bench": [
+    {"id": "bench_clockwork_engine", "result": "CLOCKWORK ENGINE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2"]},
+    {"id": "bench_cam_engine", "result": "CAM ENGINE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2", "HIDE x1"]}
+  ],
+  "equipment_cam_engine": [
+    {"id": "cam_whisker", "result": "WHISKER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1"]},
+    {"id": "cam_tension_gauge", "result": "TENSION GAUGE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "FIBER x1"]},
+    {"id": "cam_spring_scale", "result": "SPRING SCALE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "FIBER x1"]},
+    {"id": "cam_lodestone", "result": "LODESTONE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2"]},
+    {"id": "cam_light_cell", "result": "LIGHT CELL", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "PAPER x1"]},
+    {"id": "cam_vane_nose", "result": "VANE NOSE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2", "BONE x1"]}
+  ],
+  "location_tower": [
+    {"id": "tower_drum_engine", "result": "DRUM ENGINE", "parts": ["BLUEPRINT", "OPERATOR", "TOWER", "METAL x3", "PAPER x2"]}
+  ],
   "tape_blank": [
     {"id": "blank_fresh_tape", "result": "FRESH TAPE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "PAPER x2"]}
   ],

@@ -2,6 +2,8 @@ extends RefCounted
 
 class_name WorkshopArt
 
+const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
+
 const TAPE := Color(0.84, 0.78, 0.60)
 const TAPE_SHADE := Color(0.68, 0.61, 0.42)
 const STEEL_DARK := Color(0.10, 0.10, 0.11)
@@ -1166,6 +1168,16 @@ static func draw_equipment_card(canvas: Control, rect: Rect2, card_data: Diction
 	if not _draw_texture_fit(canvas, _get_equipment_texture(equipment_type), _fit_rect(art_rect, 6.0)):
 		_draw_art_label(canvas, Rect2(Vector2(art_rect.position.x + 16.0, art_rect.position.y + 20.0), Vector2(art_rect.size.x - 32.0, 42.0)), _get_equipment_token_text(equipment_type), null, null, FONT_SIZE_CARD_TITLE + 2)
 	_draw_band_title(canvas, face_rect, _trim_card_label(display_name.to_upper(), 18), STEEL_DARK)
+	if EngineRulesData.is_engine_card_type(equipment_type):
+		var engine: Dictionary = EngineRulesData.normalize_engine(card_data.get("engine", {}))
+		var tier_id := EngineRulesData.tier_of_card_type(equipment_type)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "title"), "TAPES %d/%d" % [EngineRulesData.loaded_tapes(engine).size(), EngineRulesData.tape_slots(tier_id)], "meta_center", STEEL_DARK)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "SENSORS %d/%d" % [EngineRulesData.fitted_sensors(engine).size(), EngineRulesData.sensor_slots(tier_id)], "meta_center", STEEL_DARK)
+		return
+	if EngineRulesData.is_sensor_card_type(equipment_type):
+		_draw_card_text(canvas, _get_info_slot(info_rect, "title"), "PASSIVE SENSOR", "meta_center", STEEL_DARK)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "fits in an engine", "meta_center", STEEL_DARK)
+		return
 	_draw_equipment_stat_impact_panel(canvas, info_rect, stats)
 
 static func draw_blueprint_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
@@ -1593,6 +1605,10 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			return null
 
 static func _get_equipment_token_text(equipment_type: String) -> String:
+	if EngineRulesData.is_engine_card_type(equipment_type):
+		return EngineRulesData.title(EngineRulesData.tier_of_card_type(equipment_type))
+	if EngineRulesData.is_sensor_card_type(equipment_type):
+		return EngineRulesData.sensor_title(EngineRulesData.sensor_of_card_type(equipment_type))
 	match equipment_type:
 		"knife":
 			return "KNF"
@@ -1738,6 +1754,7 @@ static func draw_table_drone_card(canvas: Control, rect: Rect2, slot: Dictionary
 		else:
 			_draw_text_token(canvas, fitted_art_rect, _get_drone_token_label(drone_type), FONT_SIZE_CARD_META, TAPE)
 		_draw_drone_tape_badge(canvas, tape_badge_rect, loaded_cartridge, selected)
+		_draw_drone_engine_plate(canvas, rect, Dictionary(slot.get("engine", {})))
 	else:
 		_draw_empty_drone_card_face(canvas, art_rect, outside_status)
 	_draw_equipment_slot_row(canvas, Rect2(Vector2(art_rect.position.x + 18.0, art_rect.end.y - 30.0), Vector2(art_rect.size.x - 36.0, 24.0)), Array(slot.get("equipment_slots", [])))
@@ -1902,6 +1919,45 @@ static func _draw_drone_tape_badge(canvas: Control, rect: Rect2, loaded_cartridg
 	canvas.draw_rect(Rect2(tag_rect.position + Vector2(4.0, 2.0), Vector2(3.0, tag_rect.size.y - 4.0)), ACCENT)
 	var short_label := _trim_card_label(str(loaded_cartridge.get("label", "")), 6).to_upper()
 	_draw_card_text(canvas, Rect2(Vector2(tag_rect.position.x + 12.0, tag_rect.position.y + 2.0), Vector2(tag_rect.size.x - 16.0, tag_rect.size.y - 4.0)), short_label, "tag_left", STEEL_DARK)
+
+## Engine plate (top right of the drone card) and its sensor chips below it.
+## Rects come from engine_plate_rect / sensor_chip_rects so clicks match.
+static func engine_plate_rect(card_rect: Rect2) -> Rect2:
+	return Rect2(Vector2(card_rect.end.x - 64.0, card_rect.position.y + 22.0), Vector2(50.0, 16.0))
+
+static func sensor_chip_rects(card_rect: Rect2, count: int) -> Array:
+	var rects: Array = []
+	var plate := engine_plate_rect(card_rect)
+	for index in range(count):
+		rects.append(Rect2(Vector2(plate.end.x - 14.0 * float(count - index), plate.end.y + 3.0), Vector2(12.0, 12.0)))
+	return rects
+
+static func _draw_drone_engine_plate(canvas: Control, card_rect: Rect2, engine_value: Dictionary) -> void:
+	var engine: Dictionary = EngineRulesData.normalize_engine(engine_value)
+	var tier_id := str(engine.get("type", ""))
+	var plate := engine_plate_rect(card_rect)
+	if tier_id.is_empty():
+		canvas.draw_rect(plate, Color(0.76, 0.44, 0.24, 0.85))
+		canvas.draw_rect(plate, PANEL_BORDER, false, 1.0)
+		_draw_card_text(canvas, plate.grow_individual(-3.0, -2.0, -3.0, -2.0), "NO ENGINE", "meta_center", STEEL_DARK)
+		return
+	canvas.draw_rect(plate, STEEL)
+	canvas.draw_rect(plate, PANEL_BORDER, false, 1.0)
+	var short_title := str({"clockwork": "CLOCK", "cam": "CAM", "drum": "DRUM"}.get(tier_id, "ENG"))
+	var label := "%s %d/%d" % [short_title, EngineRulesData.loaded_tapes(engine).size(), EngineRulesData.tape_slots(tier_id)]
+	_draw_card_text(canvas, plate.grow_individual(-3.0, -2.0, -3.0, -2.0), label, "meta_center", TAPE)
+	var sensors: Array = Array(engine.get("sensors", []))
+	var chips := sensor_chip_rects(card_rect, sensors.size())
+	for index in range(sensors.size()):
+		var chip: Rect2 = chips[index]
+		var sensor_id := str(sensors[index])
+		if sensor_id.is_empty():
+			canvas.draw_rect(chip, Color(0.0, 0.0, 0.0, 0.15))
+			canvas.draw_rect(chip, PANEL_BORDER, false, 1.0)
+			continue
+		canvas.draw_rect(chip, ACCENT)
+		canvas.draw_rect(chip, STEEL_DARK, false, 1.0)
+		_draw_card_text(canvas, chip.grow(-1.0), EngineRulesData.sensor_title(sensor_id).substr(0, 2), "meta_center", STEEL_DARK)
 
 static func _draw_drone_power_badge(canvas: Control, rect: Rect2, power_charge: int, has_power: bool) -> void:
 	if not has_power and power_charge <= 0:

@@ -2,6 +2,7 @@ extends Node
 
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
+const EngineRules = preload("res://scripts/data/EngineRules.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
@@ -377,7 +378,7 @@ const DRONE_TYPE_DEFS := {
 		"scan_mode": "direct",
 	},
 }
-const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die"]
+const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die", "sns", "yld"]
 const STACKABLE_CRAFT_RESULT_SPECS := {
 	"DRY RATIONS": {"type": "dry_rations", "display_name": "Dry Rations", "quantity": 1},
 	"MEDICINE": {"type": "medicine", "display_name": "Medicine", "quantity": 1},
@@ -441,6 +442,17 @@ const EQUIPMENT_TYPE_SPECS := {
 		"display_name": "Riot Gear",
 		"stats": {"attack": 0, "armor": 4, "stealth": -2, "utility": 0},
 	},
+	# Drone engines and passive sensors (EngineRules): fitted into a drone's
+	# engine, never into equipment slots.
+	"clockwork_engine": {"type": "clockwork_engine", "display_name": "Clockwork Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"cam_engine": {"type": "cam_engine", "display_name": "Cam Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"vane_nose": {"type": "vane_nose", "display_name": "Vane Nose", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"light_cell": {"type": "light_cell", "display_name": "Light Cell", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"spring_scale": {"type": "spring_scale", "display_name": "Spring Scale", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"tension_gauge": {"type": "tension_gauge", "display_name": "Tension Gauge", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"lodestone": {"type": "lodestone", "display_name": "Lodestone", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 }
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
@@ -1201,17 +1213,35 @@ func load_cartridge_into_bot(bot_index: int, cartridge_id: String) -> bool:
 	if str(selected.get("location", "")) != "shelf":
 		return false
 
-	var existing_loaded := get_bot_loaded_cartridge(bot_index)
-	if not existing_loaded.is_empty():
-		var existing_index := _get_programmed_cartridge_index(str(existing_loaded.get("id", "")))
-		if existing_index != -1:
-			programmed_cartridges[existing_index]["location"] = "shelf"
+	var engine := get_bot_engine(bot_index)
+	var tier_id := str(engine.get("type", ""))
+	if tier_id.is_empty():
+		EventBus.log_message.emit("%s has no engine: fit an engine before loading a tape" % _bot_display_name(bot_index))
+		return false
+	var row_count := Array(selected.get("rows", [])).size()
+	if row_count > EngineRules.max_rows(tier_id):
+		EventBus.log_message.emit("Tape %s is too long for the %s (%d rows, it reads %d)" % [
+			str(selected.get("label", cartridge_id)), EngineRules.title(tier_id), row_count, EngineRules.max_rows(tier_id)])
+		return false
+
+	# The first free tape slot; when all are full the last slot's tape goes back to the shelf.
+	var tapes: Array = Array(engine.get("tapes", [])).duplicate()
+	var slot := tapes.find("")
+	if slot == -1:
+		slot = tapes.size() - 1
+		var replaced_index := _get_programmed_cartridge_index(str(tapes[slot]))
+		if replaced_index != -1:
+			programmed_cartridges[replaced_index]["location"] = "shelf"
+	tapes[slot] = cartridge_id
+	engine["tapes"] = tapes
+	bot_loadouts[bot_index]["engine"] = engine
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 
 	programmed_cartridges[selected_index]["location"] = "bot:%d" % bot_index
 	programmed_cartridges[selected_index]["use_count"] = int(programmed_cartridges[selected_index].get("use_count", 0)) + 1
-	bot_loadouts[bot_index]["loaded_cartridge_id"] = cartridge_id
 	bot_loadouts[bot_index]["combat_ptr"] = 0
-	_append_bot_log_entry(bot_loadouts[bot_index], "load", "Loaded tape %s" % str(selected.get("label", cartridge_id)))
+	var slot_note := "" if tapes.size() <= 1 else " in tape slot %d" % (slot + 1)
+	_append_bot_log_entry(bot_loadouts[bot_index], "load", "Loaded tape %s%s" % [str(selected.get("label", cartridge_id)), slot_note])
 	if selected_cartridge_id == cartridge_id:
 		selected_cartridge_id = ""
 	_refresh_bot_predictions()
@@ -1221,6 +1251,7 @@ func load_cartridge_into_bot(bot_index: int, cartridge_id: String) -> bool:
 	EventBus.bot_loadouts_changed.emit(bot_loadouts)
 	return true
 
+## Takes out the top tape (the last filled slot), the one shown on the card.
 func unload_bot_cartridge(bot_index: int) -> bool:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return false
@@ -1235,7 +1266,14 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 		return false
 
 	programmed_cartridges[loaded_index]["location"] = "shelf"
-	bot_loadouts[bot_index]["loaded_cartridge_id"] = ""
+	var engine := get_bot_engine(bot_index)
+	var tapes: Array = Array(engine.get("tapes", [])).duplicate()
+	var slot := tapes.rfind(str(loaded.get("id", "")))
+	if slot != -1:
+		tapes[slot] = ""
+	engine["tapes"] = tapes
+	bot_loadouts[bot_index]["engine"] = engine
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = 0
 	_append_bot_log_entry(bot_loadouts[bot_index], "unload", "Unloaded tape %s" % str(loaded.get("label", "")))
 	_refresh_bot_predictions()
@@ -1243,6 +1281,176 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 	EventBus.cartridges_changed.emit(programmed_cartridges)
 	EventBus.bot_loadouts_changed.emit(bot_loadouts)
 	return true
+
+# --- Engines (#18) -----------------------------------------------------------
+
+func get_bot_engine(bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return EngineRules.make_engine("")
+	return EngineRules.normalize_engine(bot_loadouts[bot_index].get("engine", {}))
+
+## The tape cards in each of the engine's tape slots ({} for an empty slot).
+func get_bot_tapes(bot_index: int) -> Array:
+	var result: Array = []
+	for tape_id in Array(get_bot_engine(bot_index).get("tapes", [])):
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		result.append(Dictionary(programmed_cartridges[index]).duplicate(true) if index != -1 else {})
+	return result
+
+## loaded_cartridge_id stays the first filled tape slot, for older readers.
+func _sync_engine_tape_alias(bot_state: Dictionary) -> void:
+	var tapes := EngineRules.loaded_tapes(EngineRules.normalize_engine(bot_state.get("engine", {})))
+	bot_state["loaded_cartridge_id"] = str(tapes[0]) if not tapes.is_empty() else ""
+
+## Tapes inside a fitted engine sit in the drone; tapes inside a loose engine
+## card sit in that card; a tape that points at neither goes back to the shelf.
+func _reconcile_engine_tape_locations() -> void:
+	var owner_of := {}
+	for bot_index in range(bot_loadouts.size()):
+		for tape_id in EngineRules.loaded_tapes(get_bot_engine(bot_index)):
+			owner_of[str(tape_id)] = "bot:%d" % bot_index
+	for card in equipment_cards:
+		if not EngineRules.is_engine_card_type(str(Dictionary(card).get("type", ""))):
+			continue
+		for tape_id in EngineRules.loaded_tapes(EngineRules.normalize_engine(Dictionary(card).get("engine", {}))):
+			owner_of[str(tape_id)] = "engine:%s" % str(Dictionary(card).get("id", ""))
+	for index in range(programmed_cartridges.size()):
+		var tape_id := str(programmed_cartridges[index].get("id", ""))
+		var location := str(programmed_cartridges[index].get("location", "shelf"))
+		if owner_of.has(tape_id):
+			programmed_cartridges[index]["location"] = str(owner_of[tape_id])
+		elif location.begins_with("bot:") or location.begins_with("engine:"):
+			programmed_cartridges[index]["location"] = "shelf"
+
+## Storage keeps the engine and its sensors; its tapes go back to the shelf.
+func _empty_engine_card_tapes(card: Dictionary) -> Dictionary:
+	if not EngineRules.is_engine_card_type(str(card.get("type", ""))):
+		return card
+	var engine := EngineRules.normalize_engine(card.get("engine", {}))
+	_set_tapes_location(EngineRules.loaded_tapes(engine), "shelf")
+	card["engine"] = EngineRules.make_engine(str(engine.get("type", "")), [], Array(engine.get("sensors", [])))
+	return card
+
+func _set_tapes_location(tape_ids: Array, location: String) -> void:
+	for tape_id in tape_ids:
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		if index != -1:
+			programmed_cartridges[index]["location"] = location
+
+## Drops an engine card onto a drone: it is fitted with the tapes and sensors
+## it holds; the drone's old engine comes out as a card with its own.
+func fit_engine_on_bot(card_id: String, bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to change its engine"}
+	var card_index := _find_equipment_card_index(card_id)
+	if card_index == -1:
+		return {"ok": false, "message": "Engine card not found"}
+	var card := Dictionary(equipment_cards[card_index]).duplicate(true)
+	var tier_id := EngineRules.tier_of_card_type(str(card.get("type", "")))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "Not an engine"}
+	var new_engine := EngineRules.normalize_engine(card.get("engine", {}))
+	if str(new_engine.get("type", "")) != tier_id:
+		new_engine = EngineRules.make_engine(tier_id)
+	equipment_cards.remove_at(card_index)
+	var old_card := {}
+	if not str(get_bot_engine(bot_index).get("type", "")).is_empty():
+		old_card = _take_engine_out_of_bot(bot_index)
+	bot_loadouts[bot_index]["engine"] = new_engine
+	_set_tapes_location(EngineRules.loaded_tapes(new_engine), "bot:%d" % bot_index)
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
+	bot_loadouts[bot_index]["combat_ptr"] = 0
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Fitted %s" % EngineRules.title(tier_id))
+	_refresh_bot_predictions()
+	save_programmed_cartridges()
+	EventBus.cartridges_changed.emit(programmed_cartridges)
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	var message := "%s fitted in %s" % [EngineRules.title(tier_id), _bot_display_name(bot_index)]
+	if not old_card.is_empty():
+		message += "; the %s comes out" % EngineRules.title(EngineRules.tier_of_card_type(str(old_card.get("type", ""))))
+	return {"ok": true, "message": message, "engine_card": old_card}
+
+## Takes the engine out of a drone at home, as a card holding its tapes and sensors.
+func extract_engine_from_bot(bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to change its engine"}
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "%s has no engine" % _bot_display_name(bot_index)}
+	var card := _take_engine_out_of_bot(bot_index)
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Took out %s" % EngineRules.title(tier_id))
+	_refresh_bot_predictions()
+	save_programmed_cartridges()
+	EventBus.cartridges_changed.emit(programmed_cartridges)
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s taken out of %s" % [EngineRules.title(tier_id), _bot_display_name(bot_index)], "engine_card": card}
+
+func _take_engine_out_of_bot(bot_index: int) -> Dictionary:
+	var engine := get_bot_engine(bot_index)
+	var card := _add_equipment_card({"type": EngineRules.card_type_of_tier(str(engine.get("type", "")))})
+	if card.is_empty():
+		return {}
+	var card_index := _find_equipment_card_index(str(card.get("id", "")))
+	equipment_cards[card_index]["engine"] = engine.duplicate(true)
+	card["engine"] = engine.duplicate(true)
+	_set_tapes_location(EngineRules.loaded_tapes(engine), "engine:%s" % str(card.get("id", "")))
+	bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("")
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
+	bot_loadouts[bot_index]["combat_ptr"] = 0
+	return card
+
+## Drops a sensor card onto a drone: it goes into the engine's first free sensor slot.
+func fit_sensor_on_bot(card_id: String, bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to fit a sensor"}
+	var card_index := _find_equipment_card_index(card_id)
+	if card_index == -1:
+		return {"ok": false, "message": "Sensor card not found"}
+	var sensor_id := EngineRules.sensor_of_card_type(str(Dictionary(equipment_cards[card_index]).get("type", "")))
+	if sensor_id.is_empty():
+		return {"ok": false, "message": "Not a sensor"}
+	var engine := get_bot_engine(bot_index)
+	var tier_id := str(engine.get("type", ""))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "%s has no engine to hold a sensor" % _bot_display_name(bot_index)}
+	var sensors: Array = Array(engine.get("sensors", [])).duplicate()
+	var slot := sensors.find("")
+	if slot == -1:
+		if sensors.is_empty():
+			return {"ok": false, "message": "The %s has no sensor slot (a CAM ENGINE has one)" % EngineRules.title(tier_id)}
+		return {"ok": false, "message": "The %s's sensor slots are full" % EngineRules.title(tier_id)}
+	sensors[slot] = sensor_id
+	engine["sensors"] = sensors
+	bot_loadouts[bot_index]["engine"] = engine
+	equipment_cards.remove_at(card_index)
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Fitted %s in sensor slot %d" % [EngineRules.sensor_title(sensor_id), slot])
+	save_programmed_cartridges()
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s fitted in sensor slot %d (read it with SNS %d)" % [EngineRules.sensor_title(sensor_id), slot, slot]}
+
+func extract_sensor_from_bot(bot_index: int, slot: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to take out a sensor"}
+	var engine := get_bot_engine(bot_index)
+	var sensors: Array = Array(engine.get("sensors", [])).duplicate()
+	if slot < 0 or slot >= sensors.size() or str(sensors[slot]).is_empty():
+		return {"ok": false, "message": "No sensor in that slot"}
+	var sensor_id := str(sensors[slot])
+	var card := _add_equipment_card({"type": EngineRules.card_type_of_sensor(sensor_id)})
+	sensors[slot] = ""
+	engine["sensors"] = sensors
+	bot_loadouts[bot_index]["engine"] = engine
+	save_programmed_cartridges()
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s taken out" % EngineRules.sensor_title(sensor_id), "equipment_card": card}
 
 func install_power_unit(bot_index: int) -> int:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
@@ -1299,10 +1507,13 @@ func remove_power_unit(bot_index: int) -> bool:
 		return false
 	return false
 
+## The top tape: the last filled tape slot of the drone's engine (the one
+## drawn on the card, and the one a drag takes out).
 func get_bot_loaded_cartridge(bot_index: int) -> Dictionary:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return {}
-	var cartridge_id := str(bot_loadouts[bot_index].get("loaded_cartridge_id", ""))
+	var tapes := EngineRules.loaded_tapes(get_bot_engine(bot_index))
+	var cartridge_id := str(tapes[-1]) if not tapes.is_empty() else ""
 	if cartridge_id.is_empty():
 		return {}
 	for cartridge in programmed_cartridges:
@@ -1316,8 +1527,16 @@ func get_bot_launch_blocker(bot_index: int) -> String:
 	var bot: Dictionary = bot_loadouts[bot_index]
 	if not is_bot_available_in_workshop(bot_index):
 		return "Bot is already outside"
+	var engine := get_bot_engine(bot_index)
+	var tier_id := str(engine.get("type", ""))
+	if tier_id.is_empty():
+		return "No engine fitted"
 	if get_bot_loaded_cartridge(bot_index).is_empty():
 		return "No cartridge loaded"
+	for tape in get_bot_tapes(bot_index):
+		var rows := Array(Dictionary(tape).get("rows", [])).size()
+		if rows > EngineRules.max_rows(tier_id):
+			return "Tape %s is too long for the %s (%d rows, it reads %d)" % [str(Dictionary(tape).get("label", "")), EngineRules.title(tier_id), rows, EngineRules.max_rows(tier_id)]
 	if int(bot.get("power_charge", 0)) <= 0:
 		return "No power unit installed"
 	return ""
@@ -1341,6 +1560,7 @@ func launch_bot(bot_index: int) -> bool:
 	bot_loadouts[bot_index]["outside_facing"] = START_FACING
 	bot_loadouts[bot_index]["outside_acc"] = 0
 	bot_loadouts[bot_index]["outside_ptr"] = 0
+	_reset_tape_pointers(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = 0
 	bot_loadouts[bot_index]["outside_trail"] = [shelter]
 	bot_loadouts[bot_index]["pending_discovery_ids"] = []
@@ -2045,6 +2265,11 @@ func equip_equipment_on_bot(card_id: String, bot_index: int) -> Dictionary:
 		return {"ok": false, "message": "Drone not found"}
 	if not is_bot_available_in_workshop(bot_index):
 		return {"ok": false, "message": "Drone is not in workshop"}
+	var dropped_type := _get_equipment_card_type(card_id)
+	if EngineRules.is_engine_card_type(dropped_type):
+		return fit_engine_on_bot(card_id, bot_index)
+	if EngineRules.is_sensor_card_type(dropped_type):
+		return fit_sensor_on_bot(card_id, bot_index)
 	var bot_entry := Dictionary(bot_loadouts[bot_index]).duplicate(true)
 	var result := _equip_equipment_into_slots(card_id, Array(bot_entry.get("equipment_slots", [])))
 	if not bool(result.get("ok", false)):
@@ -2235,6 +2460,7 @@ func _store_card_in_archive_shelf(container_index: int, container: Dictionary, s
 			var equipment_index := _find_equipment_card_index(card_id)
 			if equipment_index != -1:
 				var equipment_card := Dictionary(equipment_cards[equipment_index]).duplicate(true)
+				equipment_card = _empty_engine_card_tapes(equipment_card)
 				stored_entry = {
 					"entry_id": entry_id,
 					"kind": "equipment",
@@ -2421,6 +2647,8 @@ func forget_state_table_card(kind: String, card_id: String) -> bool:
 			removed = _remove_table_card_by_id(equipment_cards, card_id)
 	if not removed:
 		return false
+	# Tapes inside a thrown-away engine go back to the shelf.
+	_reconcile_engine_tape_locations()
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
 	return true
@@ -3465,14 +3693,7 @@ func load_programmed_cartridges():
 	if typeof(layout_data) == TYPE_DICTIONARY:
 		workshop_layout = layout_data.duplicate(true)
 
-	for bot_index in range(bot_loadouts.size()):
-		var loaded_id := str(bot_loadouts[bot_index].get("loaded_cartridge_id", ""))
-		if loaded_id.is_empty():
-			continue
-		var loaded_index := _get_programmed_cartridge_index(loaded_id)
-		if loaded_index != -1:
-			var status := str(bot_loadouts[bot_index].get("outside_status", "cabinet"))
-			programmed_cartridges[loaded_index]["location"] = "shelf" if status == "cabinet" else "bot:%d" % bot_index
+	_reconcile_engine_tape_locations()
 
 	if get_selected_cartridge().is_empty():
 		selected_cartridge_id = ""
@@ -3593,6 +3814,10 @@ func _default_bot_state(bot_index: int, drone_type: String = "") -> Dictionary:
 		"id": "cabinet_a%d" % [bot_index + 1],
 		"drone_type": resolved_type,
 		"loaded_cartridge_id": "",
+		"engine": EngineRules.make_engine("clockwork"),
+		"tape_ptrs": [],
+		"tape_accs": [],
+		"active_tape": 0,
 		"combat_ptr": 0,
 		"power_charge": 0,
 		"power_card_count": 0,
@@ -3826,10 +4051,92 @@ func _decode_program_from_rows(rows: Array) -> Array:
 	var decoder = TapeDecoderData.new()
 	return decoder.decode_tape("\n".join(program_lines))
 
+## One decoded program per tape slot of the drone's engine ([] for an empty slot).
+func _programs_for_state(state: Dictionary) -> Array:
+	var programs: Array = []
+	for tape_id in Array(EngineRules.normalize_engine(state.get("engine", {})).get("tapes", [])):
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		programs.append(_decode_program_from_rows(Array(programmed_cartridges[index].get("rows", []))) if index != -1 else [])
+	return programs
+
+## Each tape keeps its own pointer and ACC; the run starts on the first filled slot.
+func _reset_tape_pointers(state: Dictionary) -> void:
+	var tapes: Array = Array(EngineRules.normalize_engine(state.get("engine", {})).get("tapes", []))
+	var ptrs: Array = []
+	var accs: Array = []
+	var first := 0
+	var found := false
+	for index in range(tapes.size()):
+		ptrs.append(0)
+		accs.append(0)
+		if not found and not str(tapes[index]).is_empty():
+			first = index
+			found = true
+	state["tape_ptrs"] = ptrs
+	state["tape_accs"] = accs
+	state["active_tape"] = first
+	state["outside_ptr"] = 0
+	state["outside_acc"] = 0
+
+func _active_program(state: Dictionary, programs: Array) -> Array:
+	var active := int(state.get("active_tape", 0))
+	if active >= 0 and active < programs.size():
+		return Array(programs[active])
+	return []
+
+## Analog passive sensor reading, 0-9 (EngineRules.SENSORS).
+func _read_sensor(state: Dictionary, sensor_id: String) -> int:
+	var here := Vector2(state.get("outside_position", get_shelter_position()))
+	var facing := str(state.get("outside_facing", START_FACING))
+	match sensor_id:
+		"whisker":
+			var ahead := here + _get_direction_vector(facing)
+			if not _is_inside_grid(ahead):
+				return 9
+			for site in valley_sites:
+				if _site_position(Dictionary(site)) == ahead and int(Dictionary(site).get("residents", 0)) > 0:
+					return 9
+			return 0
+		"nose":
+			var scent := 0.0
+			for site in valley_sites:
+				var residents := int(Dictionary(site).get("residents", 0))
+				if residents <= 0:
+					continue
+				var distance := here.distance_to(_site_position(Dictionary(site)))
+				if distance <= 2.0:
+					scent += float(residents) * (3.0 - distance)
+			return clampi(roundi(scent), 0, 9)
+		"light":
+			return clampi(9 - floori(get_day_progress() * 10.0), 0, 9)
+		"scale":
+			var carried := 0
+			for drop in Array(state.get("pending_salvage_drops", [])):
+				carried += maxi(int(Dictionary(drop).get("quantity", 1)), 1) if str(Dictionary(drop).get("kind", "")) == "material" else 1
+			return clampi(carried, 0, 9)
+		"gauge":
+			var max_power := maxi(int(state.get("max_power_charge", BOT_POWER_CAPACITY)), 1)
+			return clampi(floori(float(int(state.get("power_charge", 0))) * 9.0 / float(max_power)), 0, 9)
+		"lodestone":
+			var shelter := get_shelter_position()
+			if here == shelter:
+				return 0
+			var probe := facing
+			var best := 0
+			var best_distance := INF
+			for turn in range(4):
+				var next_distance := (here + _get_direction_vector(probe)).distance_to(shelter)
+				if next_distance < best_distance - 0.001:
+					best_distance = next_distance
+					best = turn
+				probe = _rotate_facing(probe, 1)
+			return best
+	return 0
+
 func _get_bot_combat_instruction_type(bot_index: int) -> String:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return ""
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
+	var program := _active_program(bot_loadouts[bot_index], _programs_for_state(bot_loadouts[bot_index]))
 	if program.is_empty():
 		bot_loadouts[bot_index]["combat_ptr"] = 0
 		return ""
@@ -3839,7 +4146,15 @@ func _get_bot_combat_instruction_type(bot_index: int) -> String:
 	return str(instruction.get("type", ""))
 
 func _step_active_bot(bot_index: int) -> bool:
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
+	var programs := _programs_for_state(bot_loadouts[bot_index])
+	if Array(bot_loadouts[bot_index].get("tape_ptrs", [])).size() != programs.size():
+		# Launched before engines, or the engine changed: start the tapes over.
+		var keep_ptr := int(bot_loadouts[bot_index].get("outside_ptr", 0))
+		var keep_acc := int(bot_loadouts[bot_index].get("outside_acc", 0))
+		_reset_tape_pointers(bot_loadouts[bot_index])
+		bot_loadouts[bot_index]["outside_ptr"] = keep_ptr
+		bot_loadouts[bot_index]["outside_acc"] = keep_acc
+	var program := _active_program(bot_loadouts[bot_index], programs)
 	if program.is_empty():
 		_set_terminal_status(bot_loadouts[bot_index], "halted")
 		return true
@@ -3849,11 +4164,11 @@ func _step_active_bot(bot_index: int) -> bool:
 		_set_terminal_status(bot_loadouts[bot_index], "halted")
 		return true
 
-	var execution_result := _execute_instruction_on_state(bot_state, program, true)
+	var execution_result := _execute_instruction_on_state(bot_state, program, true, true, programs)
 	bot_loadouts[bot_index] = execution_result["state"]
 	return bool(execution_result["changed"])
 
-func _execute_instruction_on_state(source_state: Dictionary, program: Array, discover_objects: bool, allow_world_side_effects: bool = true) -> Dictionary:
+func _execute_instruction_on_state(source_state: Dictionary, program: Array, discover_objects: bool, allow_world_side_effects: bool = true, programs: Array = []) -> Dictionary:
 	var state: Dictionary = source_state.duplicate(true)
 	var changed := false
 	var start_position := Vector2(state.get("outside_position", get_shelter_position()))
@@ -3880,6 +4195,16 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		var bot_index := _get_bot_index_from_state(state)
 		var bot_name := _bot_display_name(bot_index) if bot_index >= 0 else drone_type.capitalize()
 		state["last_mission_summary"] = "%s halted: %s unsupported" % [bot_name, instruction_type.to_upper()]
+		return {"state": state, "changed": true}
+	# The engine decides the language: it stops on a hole pattern it cannot read.
+	var engine_tier := str(EngineRules.normalize_engine(state.get("engine", {})).get("type", ""))
+	if engine_tier.is_empty() or not EngineRules.reads(engine_tier, instruction_type):
+		_set_terminal_status(state, "halted", allow_world_side_effects)
+		var stop_text := "no engine" if engine_tier.is_empty() else "the %s cannot read step %d (%s)" % [
+			EngineRules.title(engine_tier), pointer + 1, instruction_type.to_upper()]
+		state["last_mission_summary"] = "Halted: %s" % stop_text
+		if allow_world_side_effects:
+			_append_bot_log_entry(state, "status", "Halted: %s" % stop_text)
 		return {"state": state, "changed": true}
 	var remaining_energy := int(state.get("power_charge", 0)) - 1
 	state["power_charge"] = remaining_energy
@@ -3954,6 +4279,17 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		"rot":
 			state["outside_facing"] = _rotate_facing(str(state.get("outside_facing", START_FACING)), instruction_arg)
 			action_result = "ROT -> %s, power %d" % [str(state.get("outside_facing", START_FACING)).to_upper(), remaining_energy]
+		"sns":
+			var sensors: Array = Array(EngineRules.normalize_engine(state.get("engine", {})).get("sensors", []))
+			if instruction_arg < 0 or instruction_arg >= sensors.size() or str(sensors[instruction_arg]).is_empty():
+				_set_terminal_status(state, "halted", allow_world_side_effects)
+				action_result = "SNS %d: no sensor in that slot -> halt, power %d" % [instruction_arg, remaining_energy]
+			else:
+				var reading := _read_sensor(state, str(sensors[instruction_arg]))
+				state["outside_acc"] = reading
+				action_result = "SNS %d %s -> ACC %d, power %d" % [instruction_arg, EngineRules.sensor_title(str(sensors[instruction_arg])), reading, remaining_energy]
+		"yld":
+			action_result = "YLD -> tape %d, power %d" % [_yield_to_next_tape(state, programs) + 1, remaining_energy]
 		_:
 			_set_terminal_status(state, "halted", allow_world_side_effects)
 			action_result = "%s unsupported, power %d" % [instruction_type.to_upper(), remaining_energy]
@@ -3965,7 +4301,10 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 			_append_bot_log_entry(state, "tick", "[%d,%d] %s -> %s" % [int(start_position.x), int(start_position.y), instruction_type.to_upper(), action_result], true)
 		return {"state": state, "changed": true}
 
-	if str(state.get("outside_status", "active")) == "active" and int(state.get("outside_ptr", 0)) >= program.size():
+	var running_program := program
+	if not programs.is_empty():
+		running_program = _active_program(state, programs)
+	if str(state.get("outside_status", "active")) == "active" and int(state.get("outside_ptr", 0)) >= running_program.size():
 		_set_terminal_status(state, "halted", allow_world_side_effects)
 	elif str(state.get("outside_status", "active")) == "active" and int(state.get("power_charge", 0)) <= 0:
 		_set_terminal_status(state, "halted", allow_world_side_effects)
@@ -3977,6 +4316,33 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		_append_bot_log_entry(state, "tick", "[%d,%d] %s -> %s" % [int(start_position.x), int(start_position.y), instruction_type.to_upper(), action_result], true)
 
 	return {"state": state, "changed": changed}
+
+## YLD: the running tape keeps its row and ACC; the next filled tape slot
+## resumes where it left off. Round-robin is the whole scheduler.
+func _yield_to_next_tape(state: Dictionary, programs: Array) -> int:
+	var active := int(state.get("active_tape", 0))
+	if programs.size() <= 1:
+		return active
+	var ptrs: Array = Array(state.get("tape_ptrs", [])).duplicate()
+	var accs: Array = Array(state.get("tape_accs", [])).duplicate()
+	while ptrs.size() < programs.size():
+		ptrs.append(0)
+	while accs.size() < programs.size():
+		accs.append(0)
+	ptrs[active] = int(state.get("outside_ptr", 0))
+	accs[active] = int(state.get("outside_acc", 0))
+	var next := active
+	for step in range(1, programs.size() + 1):
+		var candidate := posmod(active + step, programs.size())
+		if not Array(programs[candidate]).is_empty():
+			next = candidate
+			break
+	state["tape_ptrs"] = ptrs
+	state["tape_accs"] = accs
+	state["active_tape"] = next
+	state["outside_ptr"] = int(ptrs[next])
+	state["outside_acc"] = int(accs[next])
+	return next
 
 func _should_complete_location_mission(state: Dictionary) -> bool:
 	if str(state.get("outside_status", "active")) != "active":
@@ -4023,8 +4389,12 @@ func _refresh_bot_predictions():
 		bot_loadouts[bot_index]["predicted_trail"] = _predict_bot_trail(bot_index)
 
 func _predict_bot_trail(bot_index: int) -> Array:
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
-	if program.is_empty():
+	var programs := _programs_for_state(bot_loadouts[bot_index])
+	var has_tape := false
+	for candidate in programs:
+		if not Array(candidate).is_empty():
+			has_tape = true
+	if not has_tape:
 		return []
 
 	var status := str(bot_loadouts[bot_index].get("outside_status", "cabinet"))
@@ -4033,20 +4403,26 @@ func _predict_bot_trail(bot_index: int) -> Array:
 		simulation_state["outside_status"] = "active"
 		simulation_state["outside_position"] = get_shelter_position()
 		simulation_state["outside_facing"] = START_FACING
-		simulation_state["outside_acc"] = 0
-		simulation_state["outside_ptr"] = 0
 		simulation_state["outside_trail"] = [get_shelter_position()]
+		_reset_tape_pointers(simulation_state)
+	elif Array(simulation_state.get("tape_ptrs", [])).size() != programs.size():
+		var keep_ptr := int(simulation_state.get("outside_ptr", 0))
+		var keep_acc := int(simulation_state.get("outside_acc", 0))
+		_reset_tape_pointers(simulation_state)
+		simulation_state["outside_ptr"] = keep_ptr
+		simulation_state["outside_acc"] = keep_acc
 
 	if str(simulation_state.get("outside_status", "active")) != "active":
 		return []
 
 	var starting_trail: Array = simulation_state.get("outside_trail", []).duplicate()
 	for _step_index in range(MAX_PREDICTION_STEPS):
-		var result := _execute_instruction_on_state(simulation_state, program, false, false)
+		var program := _active_program(simulation_state, programs)
+		if int(simulation_state.get("outside_ptr", 0)) >= program.size():
+			break
+		var result := _execute_instruction_on_state(simulation_state, program, false, false, programs)
 		simulation_state = result["state"]
 		if str(simulation_state.get("outside_status", "active")) != "active":
-			break
-		if int(simulation_state.get("outside_ptr", 0)) >= program.size():
 			break
 
 	var predicted_trail: Array = simulation_state.get("outside_trail", []).duplicate()
@@ -4075,6 +4451,10 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 	if state.is_empty() and not bot_loadouts.is_empty():
 		state = Dictionary(bot_loadouts[0]).duplicate(true)
 	state["drone_type"] = "spider"
+	# The bench is not a drone: its dry run reads every opcode. The drone's
+	# engine decides at launch.
+	state["engine"] = EngineRules.make_engine("drum")
+	state["active_tape"] = 0
 	state["outside_status"] = "active"
 	state["outside_position"] = shelter
 	state["outside_facing"] = START_FACING
@@ -5061,6 +5441,18 @@ func _get_bot_index_from_state(state: Dictionary) -> int:
 func _apply_saved_bot_entry(bot_index: int, bot_entry: Dictionary):
 	bot_loadouts[bot_index]["drone_type"] = _normalize_drone_type(str(bot_entry.get("drone_type", str(bot_loadouts[bot_index].get("drone_type", "")))))
 	bot_loadouts[bot_index]["loaded_cartridge_id"] = str(bot_entry.get("loaded_cartridge_id", ""))
+	if bot_entry.has("engine"):
+		bot_loadouts[bot_index]["engine"] = EngineRules.normalize_engine(bot_entry.get("engine", {}))
+	else:
+		# Saved before engines (#18): keep its loops working with a CAM.
+		var legacy_tapes: Array = []
+		if not str(bot_entry.get("loaded_cartridge_id", "")).is_empty():
+			legacy_tapes.append(str(bot_entry.get("loaded_cartridge_id", "")))
+		bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("cam", legacy_tapes)
+	bot_loadouts[bot_index]["tape_ptrs"] = Array(bot_entry.get("tape_ptrs", [])).duplicate()
+	bot_loadouts[bot_index]["tape_accs"] = Array(bot_entry.get("tape_accs", [])).duplicate()
+	bot_loadouts[bot_index]["active_tape"] = int(bot_entry.get("active_tape", 0))
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = int(bot_entry.get("combat_ptr", 0))
 	var saved_power_charge := int(bot_entry.get("power_charge", bot_entry.get("wound_energy", 0)))
 	var saved_max_power := int(bot_entry.get("max_power_charge", bot_entry.get("max_wound_energy", BOT_POWER_CAPACITY)))
@@ -5149,6 +5541,10 @@ func _serialize_bot_loadouts() -> Array:
 			"id": str(bot.get("id", "")),
 			"drone_type": str(bot.get("drone_type", "")),
 			"loaded_cartridge_id": str(bot.get("loaded_cartridge_id", "")),
+			"engine": EngineRules.normalize_engine(bot.get("engine", {})),
+			"tape_ptrs": Array(bot.get("tape_ptrs", [])).duplicate(),
+			"tape_accs": Array(bot.get("tape_accs", [])).duplicate(),
+			"active_tape": int(bot.get("active_tape", 0)),
 			"combat_ptr": int(bot.get("combat_ptr", 0)),
 			"power_charge": int(bot.get("power_charge", 0)),
 			"power_card_count": int(bot.get("power_card_count", 0)),
@@ -5315,12 +5711,18 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 		var spec := _get_equipment_type_spec(equipment_type)
 		if spec.is_empty():
 			continue
-		result.append({
+		var normalized_card := {
 			"id": str(entry.get("id", "")),
 			"type": equipment_type,
 			"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
 			"stats": Dictionary(spec.get("stats", {})).duplicate(true),
-		})
+		}
+		if EngineRules.is_engine_card_type(equipment_type):
+			var engine_record := EngineRules.normalize_engine(entry.get("engine", {}))
+			if str(engine_record.get("type", "")) != EngineRules.tier_of_card_type(equipment_type):
+				engine_record = EngineRules.make_engine(EngineRules.tier_of_card_type(equipment_type))
+			normalized_card["engine"] = engine_record
+		result.append(normalized_card)
 	return result
 
 func _normalize_saved_blueprint_cards(cards: Array) -> Array:
@@ -5634,6 +6036,7 @@ func _store_card_in_tool_chest(container_index: int, container: Dictionary, sour
 			if equipment_index == -1:
 				return {"ok": false, "message": "Equipment card not found"}
 			var equipment_card: Dictionary = Dictionary(equipment_cards[equipment_index]).duplicate(true)
+			equipment_card = _empty_engine_card_tapes(equipment_card)
 			stored_cards.append({
 				"entry_id": entry_id,
 				"kind": "equipment",
@@ -6559,6 +6962,17 @@ func _is_drone_result_name(result_name: String) -> bool:
 	var normalized_type := _result_name_to_type(result_name).replace("_drone", "")
 	return DRONE_TYPE_DEFS.has(normalized_type)
 
+func _get_equipment_card_type(card_id: String) -> String:
+	var index := _find_equipment_card_index(card_id)
+	return str(Dictionary(equipment_cards[index]).get("type", "")) if index != -1 else ""
+
+## Ids stay unique when cards are taken out in the same second (the list size
+## alone repeats after a card is fitted and another comes out).
+var _equipment_serial := 0
+func _next_equipment_serial() -> int:
+	_equipment_serial += 1
+	return equipment_cards.size() * 1000 + _equipment_serial
+
 func _find_equipment_card_index(card_id: String) -> int:
 	if card_id.is_empty():
 		return -1
@@ -6574,11 +6988,13 @@ func _add_equipment_card(entry: Dictionary) -> Dictionary:
 		return {}
 	var stats := Dictionary(spec.get("stats", {})).duplicate(true)
 	var card := {
-		"id": "equipment_%d_%d" % [int(Time.get_unix_time_from_system()), equipment_cards.size()],
+		"id": "equipment_%d_%d" % [int(Time.get_unix_time_from_system()), _next_equipment_serial()],
 		"type": equipment_type,
 		"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
 		"stats": stats,
 	}
+	if EngineRules.is_engine_card_type(equipment_type):
+		card["engine"] = EngineRules.make_engine(EngineRules.tier_of_card_type(equipment_type))
 	equipment_cards.append(card)
 	return card.duplicate(true)
 
@@ -6591,6 +7007,8 @@ func _equip_equipment_into_slots(card_id: String, slots: Array) -> Dictionary:
 	var spec := _get_equipment_type_spec(equipment_type)
 	if spec.is_empty():
 		return {"ok": false, "message": "Unsupported equipment"}
+	if EngineRules.is_engine_card_type(equipment_type) or EngineRules.is_sensor_card_type(equipment_type):
+		return {"ok": false, "message": "%s fits only into a drone" % str(spec.get("display_name", "It"))}
 	var next_slots := _normalize_equipment_slots(slots)
 	for slot_index in range(next_slots.size()):
 		var slot_entry := Dictionary(next_slots[slot_index]).duplicate(true)

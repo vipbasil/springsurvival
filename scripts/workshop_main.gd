@@ -2185,6 +2185,12 @@ func _on_map_gui_input(event: InputEvent):
 				_try_extract_equipment_at_point(root_point, drone_data, dog_data)
 			_drag_candidate.clear()
 			return
+		var engine_hit := _get_drone_engine_hit(root_point, drone_data)
+		if not engine_hit.is_empty():
+			if mouse_event.double_click:
+				_extract_engine_part(engine_hit)
+			_drag_candidate.clear()
+			return
 		var badge_hit := WorkshopTableControllerData.get_top_tape_badge_at_point(drone_data, root_point)
 		if not badge_hit.is_empty():
 			var badge_drag_state := WorkshopTableControllerData.build_badge_drag_state(root_point, badge_hit)
@@ -2615,6 +2621,9 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 						_emit_equipment_total_feedback("operator", 0, before_totals, GameState.get_operator_equipment_totals())
 					"bot":
 						_emit_equipment_total_feedback("bot", int(target_id), before_totals, GameState.get_bot_equipment_totals(int(target_id)))
+						var old_engine := Dictionary(equipment_drop_result.get("engine_card", {}))
+						if not str(old_engine.get("id", "")).is_empty():
+							_place_generated_equipment_card(str(old_engine.get("id", "")), Rect2(equipment_drop_result.get("card_rect", Rect2(_table_operator_position, CARD_SIZE))))
 					"dog":
 						_emit_equipment_total_feedback("dog", str(target_id), before_totals, GameState.get_dog_combat_totals(str(target_id)))
 			EventBus.log_message.emit(str(equipment_drop_result.get("message", "Equipment handled")))
@@ -3255,6 +3264,38 @@ func _has_occupied_equipment_slot_at_point(root_point: Vector2, drone_data: Arra
 		drone_data,
 		dog_data
 	)
+
+## The engine plate or a filled sensor chip on a drone card at home.
+func _get_drone_engine_hit(root_point: Vector2, drone_data: Array) -> Dictionary:
+	for slot_variant in drone_data:
+		var slot: Dictionary = Dictionary(slot_variant)
+		if not bool(slot.get("available_in_workshop", false)):
+			continue
+		var card_rect := Rect2(slot.get("rect", Rect2()))
+		var engine: Dictionary = Dictionary(slot.get("engine", {}))
+		if str(engine.get("type", "")).is_empty():
+			continue
+		var sensors: Array = Array(engine.get("sensors", []))
+		var chips: Array = WorkshopArt.sensor_chip_rects(card_rect, sensors.size())
+		for index in range(sensors.size()):
+			if Rect2(chips[index]).has_point(root_point) and not str(sensors[index]).is_empty():
+				return {"bot_index": int(slot.get("index", -1)), "part": "sensor", "slot": index, "card_rect": card_rect}
+		if WorkshopArt.engine_plate_rect(card_rect).has_point(root_point):
+			return {"bot_index": int(slot.get("index", -1)), "part": "engine", "card_rect": card_rect}
+	return {}
+
+func _extract_engine_part(hit: Dictionary) -> void:
+	var bot_index := int(hit.get("bot_index", -1))
+	var result: Dictionary
+	if str(hit.get("part", "")) == "sensor":
+		result = GameState.extract_sensor_from_bot(bot_index, int(hit.get("slot", -1)))
+	else:
+		result = GameState.extract_engine_from_bot(bot_index)
+	if bool(result.get("ok", false)):
+		var card: Dictionary = Dictionary(result.get("engine_card", result.get("equipment_card", {})))
+		if not str(card.get("id", "")).is_empty():
+			_place_generated_equipment_card(str(card.get("id", "")), Rect2(hit.get("card_rect", Rect2())))
+	EventBus.log_message.emit(str(result.get("message", "")))
 
 func _try_extract_equipment_at_point(root_point: Vector2, drone_data: Array, dog_data: Array = []) -> bool:
 	var extraction_result: Dictionary = WorkshopUnitInteractionsRuntimeData.extract_equipment_at_point(
