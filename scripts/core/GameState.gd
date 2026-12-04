@@ -4112,7 +4112,8 @@ func _default_campaign() -> Dictionary:
 
 ## 2: the campaign in three acts. Runs saved with the first list keep the
 ## goals they had done, mapped by id. 3: FIND THE FACILITY added as goal 3.
-const CAMPAIGN_GOALS_VERSION := 3
+## 4: MAKE MEDICINE added at the end of Act 1 (index 8).
+const CAMPAIGN_GOALS_VERSION := 4
 
 func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	if entry.is_empty():
@@ -4124,6 +4125,8 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
 	elif saved_version == 2 and goal_index >= 2:
 		goal_index += 1  # past goal 2 in v2: FIND THE FACILITY counts as done
+	if saved_version >= 2 and saved_version < 4 and goal_index >= 8:
+		goal_index += 1  # already in Act 2: MAKE MEDICINE counts as done
 	return {
 		"goals_version": CAMPAIGN_GOALS_VERSION,
 		"side_done": Array(entry.get("side_done", [])).duplicate(),

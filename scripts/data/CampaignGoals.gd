@@ -82,6 +82,14 @@ const GOALS := [
 		"reward": [{"type": "biomass", "quantity": 2}],
 	},
 	{
+		"id": "make_medicine",
+		"act": 0,
+		"title": "MAKE MEDICINE",
+		"how": "Only MEDICINE heals the operator. Study BIOMASS until it teaches MEDICINE, then stack the blueprint, the operator, BIOMASS x2, FIBER and BONE. Drop medicine on the operator to heal.",
+		"check": {"stat": "crafted_medicine", "at_least": 1},
+		"reward": [{"type": "bone", "quantity": 2}],
+	},
+	{
 		"id": "survive_visit",
 		"act": 1,
 		"title": "SURVIVE A VISIT",
@@ -185,6 +193,8 @@ static func migrate_legacy_index(legacy_index: int) -> int:
 		done["step_outside"] = true  # new in this list; anyone past goal 1 has been out
 	if legacy_index > 1:
 		done["find_facility"] = true
+	if legacy_index > 8:
+		done["make_medicine"] = true  # past the old GROW A CULTURE
 	for index in range(mini(legacy_index, LEGACY_GOAL_IDS.size())):
 		var legacy_id := str(LEGACY_GOAL_IDS[index])
 		done[str(LEGACY_ID_MAP.get(legacy_id, legacy_id))] = true

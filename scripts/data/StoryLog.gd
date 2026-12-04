@@ -43,6 +43,7 @@ const GOAL_ENTRIES := {
 	"growth_medium": [{"author": "", "text": "Growth medium made. Something can live here besides me."}],
 	"tank": [{"author": "", "text": "Tank built. It is warm. Warm things are seen."}],
 	"grow_food": [{"author": "", "text": "Rations out of the tank. Food that did not come from the Ark. The first week is over."}],
+	"make_medicine": [{"author": "", "text": "Made medicine from what grows here. I can feed myself and mend myself. Now I can stay."}],
 	"survive_visit": [{"author": "", "text": "Something came to the shelter and I won. Hands still shaking."}],
 	"arm": [{"author": "", "text": "Made a weapon. It hangs by the door."}],
 	"leaks": [{"author": "", "text": "Leak detector up. The needle moves when I work. Working in the dark now."}],
