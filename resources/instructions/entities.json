@@ -173,6 +173,60 @@
         "armor": 4,
         "stealth": -2
       }
+    },
+    {
+      "id": "clockwork_engine",
+      "label": "Clockwork Engine",
+      "card_kind": "equipment",
+      "role": "drone engine: straight tapes"
+    },
+    {
+      "id": "cam_engine",
+      "label": "Cam Engine",
+      "card_kind": "equipment",
+      "role": "drone engine: loops, 2 tapes, 1 sensor"
+    },
+    {
+      "id": "drum_engine",
+      "label": "Drum Engine",
+      "card_kind": "equipment",
+      "role": "drone engine: 4 tapes, 3 sensors"
+    },
+    {
+      "id": "whisker",
+      "label": "Whisker",
+      "card_kind": "equipment",
+      "role": "passive sensor: contact"
+    },
+    {
+      "id": "vane_nose",
+      "label": "Vane Nose",
+      "card_kind": "equipment",
+      "role": "passive sensor: creature smell"
+    },
+    {
+      "id": "light_cell",
+      "label": "Light Cell",
+      "card_kind": "equipment",
+      "role": "passive sensor: daylight"
+    },
+    {
+      "id": "spring_scale",
+      "label": "Spring Scale",
+      "card_kind": "equipment",
+      "role": "passive sensor: load carried"
+    },
+    {
+      "id": "tension_gauge",
+      "label": "Tension Gauge",
+      "card_kind": "equipment",
+      "role": "passive sensor: power left"
+    },
+    {
+      "id": "lodestone",
+      "label": "Lodestone",
+      "card_kind": "equipment",
+      "role": "passive sensor: direction home"
     }
   ],
   "materials": [

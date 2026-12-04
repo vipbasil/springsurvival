@@ -115,6 +115,11 @@ static func draw_journal_overlay(
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
 		return result
 
+	if str(entry.get("subject_kind", "")) == "manual":
+		_draw_journal_manual_page(canvas, left_page, right_page, entry, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
+		return result
+
 	if str(entry.get("subject_kind", "")) == "goals":
 		_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
 		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, entries.size()], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
@@ -477,7 +482,7 @@ static func _draw_journal_index_page(
 		var top_y := page.position.y + 30.0
 		var step := minf(84.0, (page.end.y - top_y - 4.0) / float(maxi(per_page, 1)))
 		var item_rect := Rect2(Vector2(page.position.x, top_y + float(row) * step), Vector2(page.size.x - 8.0, step - 8.0))
-		var known := int(category.get("discovered", 0)) > 0 or str(category.get("kind", "")) in ["logbook", "goals"]
+		var known := int(category.get("discovered", 0)) > 0 or str(category.get("kind", "")) in ["logbook", "goals", "manual"]
 		var target := int(category.get("page_index", -1))
 		var active := known and target >= 0
 		canvas.draw_rect(item_rect, Color(0.84, 0.78, 0.62) if active else Color(0.86, 0.81, 0.69))
@@ -637,6 +642,52 @@ static func _draw_journal_logbook_page(
 				y += line_height
 			y += 10.0
 			canvas.draw_line(Vector2(page.position.x, y - 14.0), Vector2(page.position.x + 40.0, y - 14.0), Color(tape_shade, 0.5), 1.0)
+
+## A MANUAL spread: items {holes?, head, text} down each page. Holes are the
+## command's 5-hole punch pattern, drawn as on the tape (filled = punched).
+static func _draw_journal_manual_page(
+	canvas: Control,
+	left_page: Rect2,
+	right_page: Rect2,
+	entry: Dictionary,
+	steel_dark: Color,
+	tape_shade: Color,
+	accent_dim: Color,
+	font_size_banner: int,
+	font_size_card_value: int,
+	font_size_card_meta: int,
+	wrap_text: Callable,
+	draw_outlined_text: Callable
+) -> void:
+	var font := ThemeDB.fallback_font
+	var paper_hi := Color(0.96, 0.92, 0.84)
+	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "MANUAL")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, paper_hi)
+	var line_height := 15.0
+	for side in range(2):
+		var page: Rect2 = left_page if side == 0 else right_page
+		var items: Array = Array(entry.get("manual_left" if side == 0 else "manual_right", []))
+		var y := page.position.y + (40.0 if side == 0 else 18.0)
+		for item_variant in items:
+			var item: Dictionary = Dictionary(item_variant)
+			var x := page.position.x
+			var hole_bits := str(item.get("holes", ""))
+			if not hole_bits.is_empty():
+				for bit_index in range(hole_bits.length()):
+					var center := Vector2(x + 5.0 + float(bit_index) * 11.0, y - 4.0)
+					if hole_bits.substr(bit_index, 1) == "1":
+						canvas.draw_circle(center, 4.0, steel_dark)
+					else:
+						canvas.draw_arc(center, 4.0, 0.0, TAU, 12, tape_shade, 1.0)
+				x += 62.0
+			canvas.draw_string(font, Vector2(x, y), str(item.get("head", "")), HORIZONTAL_ALIGNMENT_LEFT, page.end.x - x - 8.0, font_size_card_value + 1, accent_dim)
+			y += line_height + 1.0
+			for paragraph in str(item.get("text", "")).split("\n"):
+				for text_line in Array(wrap_text.call(str(paragraph), page.size.x - 12.0, font_size_card_meta + 3, 6)):
+					if y > page.end.y - 30.0:
+						break
+					canvas.draw_string(font, Vector2(page.position.x, y), str(text_line), HORIZONTAL_ALIGNMENT_LEFT, page.size.x - 12.0, font_size_card_meta + 3, steel_dark)
+					y += line_height - 2.0
+			y += 9.0
 
 ## Foot of a subject's left page: how far the study is, how risky it is, and
 ## how much is still unknown.

@@ -3735,23 +3735,7 @@ func _get_journal_display_entries() -> Array:
 	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 
 func _build_journal_goals_entry() -> Dictionary:
-	var view := GameState.get_campaign_view()
-	return {
-		"subject_key": GameState.CAMPAIGN_PAGE_KEY,
-		"subject_kind": "goals",
-		"subject_type": "goals",
-		"title": "GOALS",
-		"locked": false,
-		"unread": bool(view.get("unread", false)),
-		"badge": "goal_done" if int(view.get("done_unseen", 0)) > 0 else "goal_new",
-		"attempts": 0,
-		"recipes": [],
-		"recipe_ids": [],
-		"goal_index": int(view.get("goal_index", 0)),
-		"goals": Array(view.get("goals", [])),
-		"side_goals": Array(view.get("side_goals", [])),
-		"side_done": Array(view.get("side_done", [])),
-	}
+	return JournalPagesData.build_goals_page()
 
 func _find_journal_page_index_by_subject_key(subject_key: String) -> int:
 	if subject_key.is_empty():

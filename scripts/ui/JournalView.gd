@@ -1,6 +1,6 @@
 extends Control
 
-## The journal as read on the Ark: the same pages as on the shelter table
+## The journal as read on the Ark and at the programming bench: the same pages as on the shelter table
 ## (INDEX, LOGBOOK, everything known, the FALLEN), for reading only. Recipes
 ## are turned into blueprints in a shelter, not here.
 
@@ -46,6 +46,17 @@ func open() -> void:
 	visible = true
 	queue_redraw()
 
+## Opens on the first page of one kind (for example "manual" at the bench).
+func open_on(subject_kind: String) -> void:
+	open()
+	var entries := _entries()
+	for index in range(entries.size()):
+		if str(Dictionary(entries[index]).get("subject_kind", "")) == subject_kind:
+			_page_index = index
+			_viewed_subject_key = str(Dictionary(entries[index]).get("subject_key", ""))
+			break
+	queue_redraw()
+
 func close() -> void:
 	_commit_read()
 	visible = false
@@ -53,7 +64,12 @@ func close() -> void:
 	closed.emit()
 
 func _entries() -> Array:
-	return JournalPagesData.assemble(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()), GameState.get_journal_display_entries())
+	var front_pages: Array = []
+	# In a run (the programming bench) the run's GOALS lead, as on the table.
+	if GameState.has_active_run():
+		front_pages.append(JournalPagesData.build_goals_page())
+	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
+	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 
 func _commit_read() -> void:
 	if not _viewed_subject_key.is_empty():

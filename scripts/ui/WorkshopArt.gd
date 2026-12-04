@@ -2043,6 +2043,8 @@ static func get_journal_category_texture(kind: String) -> Texture2D:
 	match kind:
 		"goals", "logbook":
 			return _get_machine_texture("journal")
+		"manual":
+			return _get_machine_texture("bench")
 		"location":
 			return get_location_texture("field")
 		"material":

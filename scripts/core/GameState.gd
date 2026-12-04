@@ -1284,6 +1284,17 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 
 # --- Engines (#18) -----------------------------------------------------------
 
+## True once a CAM or DRUM engine exists (fitted or as a card): the manual
+## then shows loops, sensors and coroutines.
+func has_advanced_engine() -> bool:
+	for bot_index in range(bot_loadouts.size()):
+		if str(get_bot_engine(bot_index).get("type", "")) in ["cam", "drum"]:
+			return true
+	for card in equipment_cards:
+		if str(Dictionary(card).get("type", "")) in ["cam_engine", "drum_engine"]:
+			return true
+	return false
+
 func get_bot_engine(bot_index: int) -> Dictionary:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return EngineRules.make_engine("")
@@ -4124,7 +4135,7 @@ func _read_sensor(state: Dictionary, sensor_id: String) -> int:
 			var probe := facing
 			var best := 0
 			var best_distance := INF
-			for turn in range(4):
+			for turn in range(8):
 				var next_distance := (here + _get_direction_vector(probe)).distance_to(shelter)
 				if next_distance < best_distance - 0.001:
 					best_distance = next_distance

@@ -46,7 +46,7 @@ const SENSORS := {
 	"light": {"title": "LIGHT CELL", "text": "Selenium cell. Daylight, 9 at dawn down to 0 at dusk."},
 	"scale": {"title": "SPRING SCALE", "text": "Load spring. How much the drone carries, 0-9 (one per item picked up)."},
 	"gauge": {"title": "TENSION GAUGE", "text": "Spring tension. Power left, 9 full down to 0 empty."},
-	"lodestone": {"title": "LODESTONE", "text": "Needle to home. Quarter turns right (ROT 1) to face home, 0-3; 0 also when at home."},
+	"lodestone": {"title": "LODESTONE", "text": "Needle to home. How many eighth turns right (ROT 1 each) until the drone faces home, 0-7; 0 also when at home."},
 }
 
 ## Card types (they follow the recipe result names).
