@@ -37,6 +37,7 @@ const DEPLOY_ENTRY_DEFAULT := "Deployed. Shelter intact. Two drones in the cabin
 const GOAL_ENTRIES := {
 	"step_outside": [{"author": "", "text": "Went out on foot. Cold, wet, quiet. My tracks lead straight back to the door."}],
 	"drone_scan": [{"author": "", "text": "Butterfly back. A place charted without leaving a footprint."}],
+	"find_facility": [{"author": "", "text": "Found the old facility. Tanks, pipes, cold metal. HALE's notes said it was here."}],
 	"bring_home": [{"author": "", "text": "Spider back with salvage. Walked out and home on a tape I punched."}],
 	"learn_recipe": [{"author": "", "text": "First recipe worked out from what the drones found. Written down."}],
 	"growth_medium": [{"author": "", "text": "Growth medium made. Something can live here besides me."}],

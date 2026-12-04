@@ -221,7 +221,7 @@ func _draw_entry_preview(preview_rect: Rect2, entry: Dictionary) -> void:
 				"power_card_count": 0,
 				"available_in_workshop": true,
 				"outside_status": "cabinet",
-				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.end.y - 48.0), Vector2(48.0, 16.0)),
+				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.position.y + 22.0), Vector2(48.0, 16.0)),
 			}, false, false)
 		"tape":
 			WorkshopArtData.draw_tape_card(self, preview_rect, subject_type == "programmed", subject_type.to_upper(), false)

@@ -10,6 +10,7 @@ class_name CampaignGoals
 ##
 ## check: {"stat": key, "at_least": n}  - a counter GameState.bump_campaign_stat keeps
 ##        {"locations": n}               - known places on the map
+##        {"place_type": type}           - a known place of that type
 ## reward: material cards, [{"type", "quantity"}]
 
 ## act: the act a goal belongs to; ACTS holds their titles.
@@ -31,6 +32,14 @@ const GOALS := [
 		"how": "Load the BUTTERFLY with a tape that scans (SCN) and send it from the ROUTE TABLE. A drone leaves no tracks and eats nothing.",
 		"check": {"stat": "drone_places", "at_least": 1},
 		"reward": [{"type": "power_unit", "quantity": 50}],
+	},
+	{
+		"id": "find_facility",
+		"act": 0,
+		"title": "FIND THE FACILITY",
+		"how": "Somewhere near the shelter stands an old FACILITY: tanks, tools and metal. Find it on foot or with the BUTTERFLY. Its card is needed to build a TANK.",
+		"check": {"place_type": "facility"},
+		"reward": [{"type": "metal", "quantity": 2}],
 	},
 	{
 		"id": "bring_home",
@@ -174,6 +183,8 @@ static func migrate_legacy_index(legacy_index: int) -> int:
 	var done := {}
 	if legacy_index > 0:
 		done["step_outside"] = true  # new in this list; anyone past goal 1 has been out
+	if legacy_index > 1:
+		done["find_facility"] = true
 	for index in range(mini(legacy_index, LEGACY_GOAL_IDS.size())):
 		var legacy_id := str(LEGACY_GOAL_IDS[index])
 		done[str(LEGACY_ID_MAP.get(legacy_id, legacy_id))] = true

@@ -3452,7 +3452,7 @@ func _draw_drag_overlay():
 		var moved_slot: Dictionary = slot.duplicate(true)
 		moved_slot["rect"] = Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE)
 		moved_slot["body_hotspot"] = moved_slot["rect"]
-		moved_slot["tape_badge_rect"] = Rect2(Vector2(moved_slot["rect"].position.x + 14.0, moved_slot["rect"].end.y - 48.0), Vector2(48.0, 16.0))
+		moved_slot["tape_badge_rect"] = Rect2(Vector2(moved_slot["rect"].position.x + 14.0, moved_slot["rect"].position.y + 22.0), Vector2(48.0, 16.0))
 		_draw_table_drone_card(moved_slot)
 	elif drag_kind == "blank":
 		WorkshopArtData.draw_tape_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), false, "", false)
@@ -4138,7 +4138,7 @@ func _draw_journal_entry_preview(preview_rect: Rect2, entry: Dictionary):
 				"power_card_count": 0,
 				"available_in_workshop": true,
 				"outside_status": "cabinet",
-				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.end.y - 48.0), Vector2(48.0, 16.0)),
+				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.position.y + 22.0), Vector2(48.0, 16.0)),
 			}, false, false)
 		"tape":
 			WorkshopArtData.draw_tape_card(self, preview_rect, subject_type == "programmed", subject_type.to_upper(), false)

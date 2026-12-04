@@ -20,7 +20,7 @@ static func build_table_drone_data(
 		var drone_type := str(get_bot_drone_type.call(drone_index))
 		var drone_rect := Rect2(Vector2(drone_positions.get(drone_index, default_workspace_position)), card_size)
 		var tape_badge_rect := Rect2(
-			Vector2(drone_rect.position.x + 14.0, drone_rect.end.y - 48.0),
+			Vector2(drone_rect.position.x + 14.0, drone_rect.position.y + 22.0),
 			Vector2(48.0, 16.0)
 		)
 		var available_in_workshop := bool(is_bot_available_in_workshop.call(drone_index))

@@ -4111,16 +4111,19 @@ func _default_campaign() -> Dictionary:
 	return {"goal_index": 0, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION, "side_done": []}
 
 ## 2: the campaign in three acts. Runs saved with the first list keep the
-## goals they had done, mapped by id.
-const CAMPAIGN_GOALS_VERSION := 2
+## goals they had done, mapped by id. 3: FIND THE FACILITY added as goal 3.
+const CAMPAIGN_GOALS_VERSION := 3
 
 func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	if entry.is_empty():
 		# Runs saved before the campaign existed start it now, unread.
 		return _default_campaign()
 	var goal_index := int(entry.get("goal_index", 0))
-	if int(entry.get("goals_version", 1)) < CAMPAIGN_GOALS_VERSION:
+	var saved_version := int(entry.get("goals_version", 1))
+	if saved_version < 2:
 		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
+	elif saved_version == 2 and goal_index >= 2:
+		goal_index += 1  # past goal 2 in v2: FIND THE FACILITY counts as done
 	return {
 		"goals_version": CAMPAIGN_GOALS_VERSION,
 		"side_done": Array(entry.get("side_done", [])).duplicate(),
@@ -4145,6 +4148,11 @@ func _is_campaign_goal_done(goal: Dictionary) -> bool:
 	var check: Dictionary = Dictionary(goal.get("check", {}))
 	if check.has("locations"):
 		return location_cards.size() >= int(check.get("locations", 1))
+	if check.has("place_type"):
+		for location_card in location_cards:
+			if str(Dictionary(location_card).get("type", "")) == str(check.get("place_type", "")):
+				return true
+		return false
 	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
 	return int(stats.get(str(check.get("stat", "")), 0)) >= int(check.get("at_least", 1))
 
