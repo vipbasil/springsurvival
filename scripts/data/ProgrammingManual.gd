@@ -79,7 +79,7 @@ static func build_pages(advanced: bool) -> Array:
 	pages.append(_page("MANUAL: FIRST TAPES", [
 		{"head": "OUT AND BACK", "text": "MOV  MOV  ROT 4  MOV  MOV  DIE\nTwo steps out, a half turn, two steps home. 7 rows."},
 		{"head": "LOOK AHEAD", "text": "SCN  MOV  ROT 4  MOV  DIE\nThe starting tape: scan the tile ahead, step out and back."},
-		{"head": "PICKUP RUN", "text": "MOV  MOV  MOV  PCK  PCK  ROT 4  MOV  MOV  MOV  DIE\nFor a place 3 steps north. Spider only. 11 rows of the CLOCKWORK's 12."},
+		{"head": "PICKUP RUN", "text": "MOV  MOV  MOV  PCK  PCK  ROT 4  MOV  MOV  MOV  DIE\nFor a place 3 steps north. Spider only. 11 rows."},
 	], [
 		{"head": "WHO DOES WHAT", "text": "SPIDER: every command; hauls with PCK.\nBUTTERFLY: MOV ROT SCN only; wide scan.\nMANTIS: MOV ROT SCN ATK; fights."},
 		{"head": "TURNS", "text": "8 headings: ROT 2 is a quarter turn right, ROT -2 left. Diagonal steps count as one step."},
