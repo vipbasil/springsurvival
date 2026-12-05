@@ -3097,6 +3097,17 @@ func create_blueprint_card(recipe: Dictionary) -> Dictionary:
 	EventBus.outside_world_changed.emit()
 	return blueprint_card.duplicate(true)
 
+## Seconds a blueprint takes at the table with the operator on it. Food made
+## at home is slow (#13): the operator is busy with it the whole time.
+const BLUEPRINT_CRAFT_SECONDS := 6.5
+const RECIPE_CRAFT_SECONDS := {"biomass_dry_rations": 90.0}
+
+func get_blueprint_craft_seconds(blueprint_id: String) -> float:
+	for card in blueprint_cards:
+		if str(Dictionary(card).get("id", "")) == blueprint_id:
+			return float(RECIPE_CRAFT_SECONDS.get(str(Dictionary(card).get("recipe_id", "")), BLUEPRINT_CRAFT_SECONDS))
+	return BLUEPRINT_CRAFT_SECONDS
+
 func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array) -> Dictionary:
 	if blueprint_id.is_empty():
 		return {}
@@ -3108,6 +3119,8 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 	if blueprint_index == -1:
 		return {}
 	var blueprint_card: Dictionary = blueprint_cards[blueprint_index]
+	if str(blueprint_card.get("recipe_id", "")) in RETIRED_RECIPE_IDS:
+		return {}
 	var result_name := str(blueprint_card.get("result", "")).to_upper()
 	var crafted_result_spec := _get_craft_result_spec(result_name)
 	var result_kind := str(crafted_result_spec.get("kind", "structure"))
@@ -3708,7 +3721,10 @@ func load_programmed_cartridges():
 
 	var saved_blueprint_cards: Array = parsed.get("blueprint_cards", [])
 	if typeof(saved_blueprint_cards) == TYPE_ARRAY:
+		_retired_blueprints_found = 0
 		blueprint_cards = _normalize_saved_blueprint_cards(saved_blueprint_cards)
+		if _retired_blueprints_found > 0:
+			_add_material_to_stack("paper", _retired_blueprints_found)
 
 	var saved_structure_cards: Array = parsed.get("structure_cards", parsed.get("crafted_cards", []))
 	var saved_mechanism_cards: Array = parsed.get("mechanism_cards", [])
@@ -5772,12 +5788,21 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 		result.append(normalized_card)
 	return result
 
+## Recipes taken out of the game (#13): produce from a place is collected by
+## going there (on foot or by drone), never crafted at home. Saved blueprints
+## of them turn back into PAPER; crafting refuses them.
+const RETIRED_RECIPE_IDS := ["pond_algae", "pond_mushrooms", "field_fiber"]
+var _retired_blueprints_found := 0
+
 func _normalize_saved_blueprint_cards(cards: Array) -> Array:
 	var result: Array = []
 	for entry in cards:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var recipe_id := str(entry.get("recipe_id", ""))
+		if recipe_id in RETIRED_RECIPE_IDS:
+			_retired_blueprints_found += 1
+			continue
 		var live_recipe := _get_loaded_recipe_by_id(recipe_id)
 		var result_name := str(entry.get("result", "Blueprint")).to_upper()
 		var formula := str(entry.get("formula", ""))
@@ -7170,6 +7195,16 @@ func _add_material_card(material_entry: Dictionary) -> Dictionary:
 	}
 	material_cards.append(card)
 	return card.duplicate(true)
+
+## Adds to the first card of that type on the table (or makes one).
+func _add_material_to_stack(material_type: String, quantity: int) -> Dictionary:
+	if quantity <= 0:
+		return {}
+	for index in range(material_cards.size()):
+		if str(Dictionary(material_cards[index]).get("type", "")) == material_type and int(Dictionary(material_cards[index]).get("hungry_nights", 0)) == 0:
+			material_cards[index]["quantity"] = int(material_cards[index].get("quantity", 0)) + quantity
+			return Dictionary(material_cards[index]).duplicate(true)
+	return _add_material_card({"type": material_type, "quantity": quantity})
 
 func _get_total_material_quantity(material_type: String) -> int:
 	var total := 0

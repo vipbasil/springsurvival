@@ -111,6 +111,9 @@ var _study_hold_signature := ""
 var _study_status: Dictionary = {}
 var _study_status_logged := ""
 var _blueprint_craft_cooldown := BLUEPRINT_CRAFT_INTERVAL
+## The blueprint being crafted and how long it takes (recipes differ: rations 90 s).
+var _blueprint_craft_key := ""
+var _blueprint_craft_duration := BLUEPRINT_CRAFT_INTERVAL
 var _enemy_fight_cooldowns := {}
 var _enemy_card_interaction_cooldowns := {}
 var _enemy_wander_cooldowns := {}
@@ -807,12 +810,18 @@ func _tick_blueprint_crafting(delta: float):
 	var craft_state := _get_active_blueprint_craft_state(rect)
 	if craft_state.is_empty():
 		_blueprint_craft_cooldown = BLUEPRINT_CRAFT_INTERVAL
+		_blueprint_craft_key = ""
 		return
+	var craft_key := str(craft_state.get("blueprint_id", ""))
+	if craft_key != _blueprint_craft_key:
+		_blueprint_craft_key = craft_key
+		_blueprint_craft_duration = GameState.get_blueprint_craft_seconds(craft_key)
+		_blueprint_craft_cooldown = _blueprint_craft_duration
 	_blueprint_craft_cooldown -= delta
 	queue_redraw()
 	if _blueprint_craft_cooldown > 0.0:
 		return
-	_blueprint_craft_cooldown = BLUEPRINT_CRAFT_INTERVAL
+	_blueprint_craft_cooldown = _blueprint_craft_duration
 	var crafted_card := GameState.resolve_blueprint_craft(str(craft_state.get("blueprint_id", "")), Array(craft_state.get("material_consumptions", [])))
 	if crafted_card.is_empty():
 		return
@@ -3702,7 +3711,7 @@ func _get_active_process_states(rect: Rect2) -> Array:
 		states.append({
 			"rect": Rect2(craft_state.get("machine_rect", Rect2())),
 			"cooldown": _blueprint_craft_cooldown,
-			"duration": BLUEPRINT_CRAFT_INTERVAL,
+			"duration": _blueprint_craft_duration,
 		})
 	for fight_info in _get_enemy_fight_states(rect):
 		var enemy_id := str(fight_info.get("enemy_id", ""))
