@@ -191,6 +191,14 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"description": "Flexible organic sheet stock. Good for wraps, satchels, and quiet padded layers.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"waste":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "WASTE",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Something living could eat it.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"bone":
 			return {
 				"subject_kind": "material",

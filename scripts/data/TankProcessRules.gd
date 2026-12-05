@@ -53,6 +53,36 @@ const RECIPE_RESULT_TO_PROCESS := {
 }
 
 const CULTURE_TYPES := ["algae", "bacteria", "mealworms", "mushrooms"]
+
+## Tanks run by nights (#13). What each living culture eats every night, how
+## many fed nights one output takes, how long one GROWTH MEDIUM lasts, and
+## which cultures leave WASTE.
+const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "growth_medium"}
+const PROCESS_NIGHTS := {"rations_cycle": 2, "medicine_cycle": 2, "biomass_cycle": 1, "fiber_cycle": 1}
+const MEDIUM_NIGHTS := 2
+const STARVE_NIGHTS := 2
+const WASTE_CULTURES := ["mealworms", "bacteria"]
+
+static func feed_for_culture(culture_type: String) -> String:
+	return str(CULTURE_FEED.get(culture_type, ""))
+
+static func nights_for_process(process_id: String) -> int:
+	return int(PROCESS_NIGHTS.get(normalize_process_id(process_id), 1))
+
+## The process the tank's recipe runs with its culture ({} when they do not
+## match). Feed is checked separately, night by night.
+static func process_for_culture_and_recipe(tank_slots: Dictionary) -> Dictionary:
+	var slots := normalize_slots(tank_slots)
+	var culture_card: Dictionary = Dictionary(slots.get("culture", {}))
+	var recipe_card: Dictionary = Dictionary(slots.get("recipe", {}))
+	if culture_card.is_empty() or recipe_card.is_empty():
+		return {}
+	var process_id := process_id_for_recipe_result(str(recipe_card.get("result", "")))
+	var spec := spec_for_process_id(process_id)
+	if spec.is_empty() or str(culture_card.get("type", "")) != str(spec.get("culture_type", "")):
+		return {}
+	spec["process_id"] = process_id
+	return spec
 const FEED_TYPES := ["growth_medium", "biomass"]
 const LEGACY_PROCESS_IDS := {
 	"algae_to_fiber": "fiber_cycle",

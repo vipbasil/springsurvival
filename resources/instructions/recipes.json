@@ -1,11 +1,4 @@
 {
-  "location_field": [
-    {"id": "field_fiber", "result": "FIBER", "parts": ["BLUEPRINT", "OPERATOR", "FIELD"]}
-  ],
-  "location_pond": [
-    {"id": "pond_algae", "result": "ALGAE", "parts": ["BLUEPRINT", "OPERATOR", "POND", "GROWTH MEDIUM x1"]},
-    {"id": "pond_mushrooms", "result": "MUSHROOMS", "parts": ["BLUEPRINT", "OPERATOR", "POND", "GROWTH MEDIUM x1"]}
-  ],
   "material_fiber": [
     {"id": "fiber_paper", "result": "PAPER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2"]}
   ],
