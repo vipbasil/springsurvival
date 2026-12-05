@@ -12,6 +12,7 @@ const WorkshopUnitInteractionsRuntimeData := preload("res://scripts/ui/WorkshopU
 const WorkshopUnitRuntimeData := preload("res://scripts/ui/WorkshopUnitRuntime.gd")
 const WorkshopTableCardDataRuntimeData := preload("res://scripts/ui/WorkshopTableCardDataRuntime.gd")
 const JournalPagesData := preload("res://scripts/ui/JournalPages.gd")
+const JournalNavData := preload("res://scripts/ui/JournalNav.gd")
 const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
 const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
@@ -176,21 +177,9 @@ var _time_paused := false
 var _time_speed := 1
 var _day_pause_rect := Rect2()
 var _day_speed_rect := Rect2()
-var _journal_page_index := 0
-var _journal_recipe_click_rects := []
-var _journal_index_click_rects := []
-var _journal_related_click_rects := []
-var _journal_recipe_prev_rect := Rect2()
-var _journal_recipe_next_rect := Rect2()
-var _journal_prev_rect := Rect2()
-var _journal_next_rect := Rect2()
-var _journal_index_rect := Rect2()
-var _journal_close_rect := Rect2()
-# Pages visited since the journal opened, newest last: BACK returns along
-# this path (it used to go to page number - 1).
-var _journal_history: Array = []
-var _journal_back_rect := Rect2()
-var _journal_recipe_page_index := 0
+## Where the reader is in the journal (#7), shared rules with the bench and Ark.
+var _journal_nav = JournalNavData.new()
+var _journal_hits: Array = []
 var _journal_viewed_subject_key := ""
 var _campaign_check_cooldown := 0.0
 var _bot_log_open := false
@@ -2377,7 +2366,7 @@ func _complete_click_candidate(candidate: Dictionary):
 		"journal_card":
 			_bot_log_open = false
 			_storage_open = false
-			_open_journal_at(_journal_page_index)
+			_open_journal_on("")
 		"structure":
 			var crafted_id := str(candidate.get("structure_id", ""))
 			if crafted_id.is_empty() or not GameState.is_archive_shelf_crafted_card(crafted_id):
@@ -2472,33 +2461,33 @@ func _try_journal_lookup_drop(drag_info: Dictionary, drop_rect: Rect2, table_bef
 	var card_info := _find_dropped_table_card(rect, drag_info)
 	if card_info.is_empty():
 		return
-	var page_index := _get_journal_page_for_card(card_info)
-	if page_index == -1:
+	var subject_key := _get_journal_key_for_card(card_info)
+	var entry: Dictionary = JournalNavData.find_entry(_get_journal_display_entries(), subject_key)
+	if entry.is_empty():
 		return
-	var entry: Dictionary = Dictionary(_get_journal_display_entries()[page_index])
 	var study: Dictionary = Dictionary(entry.get("study", {}))
 	var nothing_to_learn := study.is_empty() or bool(study.get("done", false)) or int(study.get("unlearned", 0)) <= 0
 	if kind == "blueprint" or (not bool(entry.get("locked", false)) and nothing_to_learn):
 		if bool(entry.get("locked", false)):
 			return
 		_restore_table_positions(table_before)
-		_open_journal_at(page_index)
+		_open_journal_on(subject_key)
 		return
 	# Still something to learn: the card stays as the start of a study.
 	EventBus.log_message.emit("Add the operator to the JOURNAL to study %s" % str(entry.get("title", "it")))
 
-## The journal page of a table card, or -1. A blueprint gives the page of the
-## thing it makes.
-func _get_journal_page_for_card(card_info: Dictionary) -> int:
+## The journal subject of a table card, or "". A blueprint gives the subject
+## it makes.
+func _get_journal_key_for_card(card_info: Dictionary) -> String:
 	var subject_key := ""
 	if str(card_info.get("kind", "")) == "blueprint":
 		subject_key = GameState._get_named_subject_key(str(Dictionary(card_info.get("card_data", {})).get("result", "")))
 	else:
 		var subject := _build_research_subject_from_card(card_info)
 		if subject.is_empty():
-			return -1
+			return ""
 		subject_key = GameState._get_research_subject_key(subject)
-	return _find_journal_page_index_by_subject_key(subject_key)
+	return subject_key
 
 ## Right-click a card on the table: read its journal page (if it has one).
 func _open_journal_for_card_at(root_point: Vector2) -> bool:
@@ -2509,16 +2498,19 @@ func _open_journal_for_card_at(root_point: Vector2) -> bool:
 		return false
 	var kind := str(top_card.get("kind", ""))
 	if kind == "journal_card":
-		_open_journal_at(_journal_page_index)
+		_open_journal_on("")
 		return true
-	var page_index := _get_journal_page_for_card(top_card)
-	if page_index == -1:
+	var subject_key := _get_journal_key_for_card(top_card)
+	var entry: Dictionary = JournalNavData.find_entry(_get_journal_display_entries(), subject_key)
+	if entry.is_empty():
 		return false
-	var entry: Dictionary = Dictionary(_get_journal_display_entries()[page_index])
 	if bool(entry.get("locked", false)):
-		EventBus.log_message.emit("Nothing in the journal about this yet: study it first")
+		# No page yet: show its section, where it waits as a "?".
+		_open_journal_on("")
+		_journal_nav.open_section(JournalNavData.section_of_kind(str(entry.get("subject_kind", ""))), false)
+		_journal_viewed_subject_key = ""
 		return true
-	_open_journal_at(page_index)
+	_open_journal_on(subject_key)
 	return true
 
 func _find_dropped_table_card(rect: Rect2, drag_info: Dictionary) -> Dictionary:
@@ -3923,11 +3915,7 @@ func _commit_current_journal_page_read() -> void:
 	_journal_viewed_subject_key = ""
 
 func _get_current_journal_subject_key() -> String:
-	var entries := _get_journal_display_entries()
-	if entries.is_empty():
-		return ""
-	var page_index := clampi(_journal_page_index, 0, entries.size() - 1)
-	return str(Dictionary(entries[page_index]).get("subject_key", ""))
+	return str(_journal_nav.current_entry(_get_journal_display_entries()).get("subject_key", ""))
 
 func _get_journal_display_entries() -> Array:
 	var front_pages: Array = [_build_journal_goals_entry()]
@@ -3936,16 +3924,6 @@ func _get_journal_display_entries() -> Array:
 
 func _build_journal_goals_entry() -> Dictionary:
 	return JournalPagesData.build_goals_page()
-
-func _find_journal_page_index_by_subject_key(subject_key: String) -> int:
-	if subject_key.is_empty():
-		return -1
-	var entries := _get_journal_display_entries()
-	for entry_index in range(entries.size()):
-		var entry: Dictionary = Dictionary(entries[entry_index])
-		if str(entry.get("subject_key", "")) == subject_key:
-			return entry_index
-	return -1
 
 func _draw_run_end_overlay():
 	var overlay_rect := Rect2(Vector2.ZERO, size)
@@ -3976,47 +3954,31 @@ func _get_latest_bot_log_page_index(bot_index: int) -> int:
 	return maxi(int(ceili(float(entries.size()) / float(BOT_LOG_PAGE_SIZE))) - 1, 0)
 
 func _handle_journal_modal_click(root_point: Vector2):
-	if _journal_back_rect.has_point(root_point):
-		_journal_go_back()
-		return
 	var entries := _get_journal_display_entries()
-	var result: Dictionary = WorkshopOverlayRuntimeData.handle_journal_modal_click(
-		root_point,
-		_get_journal_overlay_rect(),
-		_journal_close_rect,
-		_journal_prev_rect,
-		_journal_next_rect,
-		_journal_index_rect,
-		_journal_index_click_rects,
-		_journal_recipe_prev_rect,
-		_journal_recipe_next_rect,
-		_journal_recipe_click_rects,
-		_journal_related_click_rects,
-		entries,
-		_journal_page_index,
-		_journal_recipe_page_index,
-		Callable(self, "_find_journal_page_index_by_subject_key"),
-		Callable(self, "_copy_journal_recipe_blueprint")
-	)
-	var next_open := bool(result.get("journal_open", _journal_open))
-	var next_page_index := int(result.get("page_index", _journal_page_index))
-	if not next_open or next_page_index != _journal_page_index:
+	var hit := WorkshopOverlayRuntimeData.journal_hit_at(_journal_hits, root_point)
+	if hit.is_empty():
+		# A click beside the book (not on a tab) closes it.
+		if not _get_journal_overlay_rect().has_point(root_point):
+			_close_journal()
+		return
+	var outcome: Dictionary = WorkshopOverlayRuntimeData.apply_journal_hit(_journal_nav, hit, entries)
+	if bool(outcome.get("close", false)):
+		_close_journal()
+		return
+	var recipe: Dictionary = Dictionary(outcome.get("copy", {}))
+	if not recipe.is_empty():
+		var copy_message := _copy_journal_recipe_blueprint(recipe).strip_edges()
+		if not copy_message.is_empty():
+			EventBus.log_message.emit(copy_message)
+	_journal_after_move()
+
+## After the reader moved: the page they left counts as read.
+func _journal_after_move() -> void:
+	var now_key := _get_current_journal_subject_key()
+	if now_key != _journal_viewed_subject_key:
 		_commit_current_journal_page_read()
-	if not next_open:
-		_journal_history.clear()
-	elif next_page_index != _journal_page_index:
-		_journal_history.append(_journal_page_index)
-	_journal_open = next_open
-	_journal_page_index = next_page_index
-	_journal_recipe_page_index = int(result.get("recipe_page_index", _journal_recipe_page_index))
-	_journal_viewed_subject_key = str(result.get("viewed_subject_key", _journal_viewed_subject_key))
-	if not _journal_open:
-		_journal_recipe_click_rects.clear()
-		_journal_index_click_rects.clear()
-		_journal_related_click_rects.clear()
-	var log_message := str(result.get("log_message", "")).strip_edges()
-	if not log_message.is_empty():
-		EventBus.log_message.emit(log_message)
+		_journal_viewed_subject_key = now_key
+	queue_redraw()
 
 func _copy_journal_recipe_blueprint(recipe: Dictionary) -> String:
 	var blueprint := GameState.create_blueprint_card(recipe)
@@ -4063,22 +4025,13 @@ func _handle_storage_modal_click(root_point: Vector2):
 		EventBus.log_message.emit(log_message)
 
 func _draw_journal_overlay():
-	_journal_recipe_click_rects.clear()
-	_journal_index_click_rects.clear()
-	_journal_related_click_rects.clear()
-	_journal_recipe_prev_rect = Rect2()
-	_journal_recipe_next_rect = Rect2()
-	_journal_prev_rect = Rect2()
-	_journal_next_rect = Rect2()
-	_journal_index_rect = Rect2()
-	_journal_close_rect = Rect2()
-	var draw_result: Dictionary = WorkshopOverlayRuntimeData.draw_journal_overlay(
+	_journal_hits = WorkshopOverlayRuntimeData.draw_journal_book(
 		self,
 		size,
 		_get_journal_overlay_rect(),
+		_journal_nav,
 		_get_journal_display_entries(),
-		_journal_page_index,
-		_journal_recipe_page_index,
+		true,
 		TAPE,
 		PANEL_BORDER,
 		STEEL_DARK,
@@ -4107,58 +4060,28 @@ func _draw_journal_overlay():
 		Callable(self, "_draw_unread_badge"),
 		Callable(self, "_draw_journal_entry_preview")
 	)
-	_journal_page_index = int(draw_result.get("page_index", _journal_page_index))
-	_journal_recipe_page_index = int(draw_result.get("recipe_page_index", _journal_recipe_page_index))
-	_journal_recipe_click_rects = Array(draw_result.get("recipe_click_rects", []))
-	_journal_index_click_rects = Array(draw_result.get("index_click_rects", []))
-	_journal_related_click_rects = Array(draw_result.get("related_click_rects", []))
-	_journal_recipe_prev_rect = Rect2(draw_result.get("recipe_prev_rect", Rect2()))
-	_journal_recipe_next_rect = Rect2(draw_result.get("recipe_next_rect", Rect2()))
-	_journal_prev_rect = Rect2(draw_result.get("prev_rect", Rect2()))
-	_journal_next_rect = Rect2(draw_result.get("next_rect", Rect2()))
-	_journal_index_rect = Rect2(draw_result.get("index_rect", Rect2()))
-	_journal_close_rect = Rect2(draw_result.get("close_rect", Rect2()))
-	_journal_back_rect = Rect2()
-	if not _journal_history.is_empty():
-		var page_rect := _get_journal_overlay_rect()
-		_journal_back_rect = Rect2(Vector2(page_rect.position.x + 106.0, page_rect.position.y + 12.0), Vector2(52.0, 18.0))
-		draw_rect(_journal_back_rect, Color(0.79, 0.72, 0.56))
-		draw_rect(_journal_back_rect, PANEL_BORDER, false, 1.0)
-		draw_string(ThemeDB.fallback_font, Vector2(_journal_back_rect.position.x, _journal_back_rect.position.y + 13.0), "BACK", HORIZONTAL_ALIGNMENT_CENTER, _journal_back_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
 
-func _open_journal_at(page_index: int) -> void:
+## Opens the journal: on a subject's page, or (key "") where the reader left
+## it - the GOALS on the first opening.
+func _open_journal_on(subject_key: String) -> void:
 	_bot_log_open = false
 	_storage_open = false
 	_journal_open = true
-	_journal_history.clear()
-	_journal_page_index = clampi(page_index, 0, maxi(_get_journal_display_entries().size() - 1, 0))
-	_journal_recipe_page_index = 0
+	_journal_nav.clear_history()
+	if not subject_key.is_empty():
+		_journal_nav.open_subject(_get_journal_display_entries(), subject_key, false)
 	_journal_viewed_subject_key = _get_current_journal_subject_key()
 	queue_redraw()
 
-func _journal_show_page(page_index: int, remember: bool) -> void:
-	if page_index == _journal_page_index:
-		return
-	_commit_current_journal_page_read()
-	if remember:
-		_journal_history.append(_journal_page_index)
-	_journal_page_index = page_index
-	_journal_recipe_page_index = 0
-	_journal_viewed_subject_key = _get_current_journal_subject_key()
-
 func _journal_go_back() -> void:
-	if _journal_history.is_empty():
-		return
-	_journal_show_page(int(_journal_history.pop_back()), false)
+	if _journal_nav.back():
+		_journal_after_move()
 
 func _close_journal() -> void:
 	_commit_current_journal_page_read()
 	_journal_open = false
-	_journal_history.clear()
-	_journal_recipe_page_index = 0
-	_journal_recipe_click_rects.clear()
-	_journal_index_click_rects.clear()
-	_journal_related_click_rects.clear()
+	_journal_nav.clear_history()
+	_journal_hits.clear()
 
 func _handle_journal_key(key_event: InputEventKey) -> void:
 	var entries := _get_journal_display_entries()
@@ -4166,9 +4089,11 @@ func _handle_journal_key(key_event: InputEventKey) -> void:
 		KEY_ESCAPE:
 			_close_journal()
 		KEY_LEFT:
-			_journal_show_page(WorkshopOverlayRuntimeData.find_neighbor_page(entries, _journal_page_index, -1), true)
+			_journal_nav.step(entries, -1)
+			_journal_after_move()
 		KEY_RIGHT:
-			_journal_show_page(WorkshopOverlayRuntimeData.find_neighbor_page(entries, _journal_page_index, 1), true)
+			_journal_nav.step(entries, 1)
+			_journal_after_move()
 		KEY_BACKSPACE:
 			_journal_go_back()
 

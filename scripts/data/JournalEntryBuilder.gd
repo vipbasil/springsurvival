@@ -161,24 +161,8 @@ static func build_formula_known_entries(
 	for subject_key_variant in discovered_by_key.keys():
 		var subject_key := str(subject_key_variant)
 		visible_by_key[subject_key] = Dictionary(discovered_by_key[subject_key]).duplicate(true)
-	var changed := true
-	while changed:
-		changed = false
-		for recipe_variant in loaded_research_recipes:
-			if typeof(recipe_variant) != TYPE_DICTIONARY:
-				continue
-			var recipe: Dictionary = Dictionary(recipe_variant)
-			var result_subject_key := str(get_named_subject_key.call(str(recipe.get("result", ""))))
-			if result_subject_key.is_empty() or visible_by_key.has(result_subject_key):
-				continue
-			var formula_parts: Array = get_normalized_formula_parts(recipe, normalize_recipe_result_parts, sanitize_recipe_parts)
-			if str(get_journal_recipe_state.call(result_subject_key, formula_parts, visible_by_key)) != "complete":
-				continue
-			var subject_def: Dictionary = Dictionary(get_research_subject_definition_by_key.call(result_subject_key))
-			if subject_def.is_empty():
-				continue
-			visible_by_key[result_subject_key] = build_formula_known_entry(result_subject_key, subject_def, get_related_recipe_ids)
-			changed = true
+	# Known = held at least once (#7): a subject is no longer revealed just
+	# because the ingredients of its recipe are known.
 	return visible_by_key
 
 static func build_formula_known_entry(subject_key: String, subject_def: Dictionary, get_related_recipe_ids: Callable) -> Dictionary:

@@ -888,7 +888,40 @@ func _seed_starter_shelter() -> void:
 		_seed_journal_subject(str(subject_key))
 	for subject_key_variant in Array(profile.get("known_subjects", [])):
 		_seed_journal_subject(str(subject_key_variant))
+	# What the shelter starts with is known from the start (no NEW dots for it).
+	note_held_subjects(false)
 	save_programmed_cartridge("START LOOP", _build_starter_demo_cartridge_rows())
+	note_held_subjects(false)
+
+## Known = held at least once (#7): every card on the table gives its subject
+## a journal page (marked NEW unless told otherwise). Studying teaches recipes.
+func note_held_subjects(unread: bool = true) -> void:
+	var subjects: Array = []
+	for card in material_cards:
+		subjects.append({"kind": "material", "type": str(Dictionary(card).get("type", ""))})
+	for card in equipment_cards:
+		subjects.append({"kind": "equipment", "type": str(Dictionary(card).get("type", ""))})
+	for card in location_cards:
+		subjects.append({"kind": "location", "type": str(Dictionary(card).get("type", ""))})
+	for card in enemy_cards:
+		subjects.append({"kind": "enemy", "type": str(Dictionary(card).get("type", ""))})
+	for card in crafted_cards:
+		subjects.append({"kind": "mechanism", "type": str(Dictionary(card).get("type", ""))})
+		subjects.append({"kind": "structure", "type": str(Dictionary(card).get("type", ""))})
+	for bot in bot_loadouts:
+		subjects.append({"kind": "drone", "type": str(Dictionary(bot).get("drone_type", ""))})
+	for machine_type in ["bench", "route", "charge", "journal"]:
+		subjects.append({"kind": "machine", "type": machine_type})
+	if not programmed_cartridges.is_empty():
+		subjects.append({"kind": "tape", "type": "programmed"})
+	if not blank_cartridge_slots.is_empty():
+		subjects.append({"kind": "tape", "type": "blank"})
+	for subject in subjects:
+		if str(Dictionary(subject).get("type", "")).is_empty():
+			continue
+		var subject_key := _get_research_subject_key(subject)
+		if _get_journal_entry_index(subject_key) == -1:
+			_seed_journal_subject(subject_key, unread)
 
 func _seed_journal_subject(subject_key: String, unread: bool = false) -> void:
 	if subject_key.is_empty():
@@ -3839,6 +3872,7 @@ func save_programmed_cartridges():
 	var save_path := _get_active_save_path()
 	if save_path.is_empty():
 		return
+	note_held_subjects()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:

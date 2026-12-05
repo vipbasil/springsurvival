@@ -1,13 +1,14 @@
 extends Control
 
-## The journal as read on the Ark and at the programming bench: the same pages as on the shelter table
-## (INDEX, LOGBOOK, everything known, the FALLEN), for reading only. Recipes
-## are turned into blueprints in a shelter, not here.
+## The journal as read on the Ark and at the programming bench: the same book
+## and the same navigation as on the shelter table (JournalNav), for reading
+## only. Recipes are turned into blueprints in a shelter, not here.
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRuntime.gd")
 const OperatorProfileArtData := preload("res://scripts/ui/OperatorProfileArt.gd")
 const JournalPagesData := preload("res://scripts/ui/JournalPages.gd")
+const JournalNavData := preload("res://scripts/ui/JournalNav.gd")
 
 signal closed
 
@@ -23,38 +24,35 @@ const FONT_SIZE_CARD_META := 6
 const FONT_SIZE_CARD_VALUE := 9
 const LOCATION_TYPES := ["bunker", "cache", "pond", "crater", "tower", "surveillance_zone", "facility", "field", "dump", "nest", "ruin"]
 
-var _page_index := 0
-var _recipe_page_index := 0
+var _nav = JournalNavData.new()
+var _hits: Array = []
 var _viewed_subject_key := ""
-var _rects: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
-## Opens on the newest LOGBOOK spread.
+## Opens on the run's GOALS (at the bench) or the newest LOGBOOK spread (Ark).
 func open() -> void:
 	GameState.use_ark_journal()
-	var entries := _entries()
-	_page_index = 0
-	for index in range(entries.size()):
-		if str(Dictionary(entries[index]).get("subject_kind", "")) == "logbook":
-			_page_index = index
-	_recipe_page_index = 0
-	_viewed_subject_key = str(Dictionary(entries[_page_index]).get("subject_key", ""))
+	_nav.clear_history()
+	_nav.open_section("goals" if GameState.has_active_run() else "log", false)
+	_after_move()
 	visible = true
 	queue_redraw()
 
-## Opens on the first page of one kind (for example "manual" at the bench).
-func open_on(subject_kind: String) -> void:
+## Opens on a section (for example "manual" at the bench).
+func open_on(section_id: String) -> void:
 	open()
-	var entries := _entries()
-	for index in range(entries.size()):
-		if str(Dictionary(entries[index]).get("subject_kind", "")) == subject_kind:
-			_page_index = index
-			_viewed_subject_key = str(Dictionary(entries[index]).get("subject_key", ""))
-			break
+	_nav.open_section(section_id, false)
+	_after_move()
+
+func _after_move() -> void:
+	var now_key := str(_nav.current_entry(_entries()).get("subject_key", ""))
+	if now_key != _viewed_subject_key:
+		_commit_read()
+		_viewed_subject_key = now_key
 	queue_redraw()
 
 func close() -> void:
@@ -85,60 +83,46 @@ func _process(_delta: float) -> void:
 		queue_redraw()  # the unread badge wobbles
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if visible and event.is_pressed() and event.is_action("ui_cancel"):
+	if not visible or not event.is_pressed():
+		return
+	if event.is_action("ui_cancel"):
 		close()
+		accept_event()
+		return
+	if event is InputEventKey:
+		match (event as InputEventKey).keycode:
+			KEY_LEFT:
+				_nav.step(_entries(), -1)
+			KEY_RIGHT:
+				_nav.step(_entries(), 1)
+			KEY_BACKSPACE:
+				_nav.back()
+			_:
+				return
+		_after_move()
 		accept_event()
 
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	accept_event()
-	var entries := _entries()
-	var result: Dictionary = WorkshopOverlayRuntimeData.handle_journal_modal_click(
-		event.position,
-		_overlay_rect(),
-		Rect2(_rects.get("close_rect", Rect2())),
-		Rect2(_rects.get("prev_rect", Rect2())),
-		Rect2(_rects.get("next_rect", Rect2())),
-		Rect2(_rects.get("index_rect", Rect2())),
-		Array(_rects.get("index_click_rects", [])),
-		Rect2(_rects.get("recipe_prev_rect", Rect2())),
-		Rect2(_rects.get("recipe_next_rect", Rect2())),
-		Array(_rects.get("recipe_click_rects", [])),
-		Array(_rects.get("related_click_rects", [])),
-		entries,
-		_page_index,
-		_recipe_page_index,
-		Callable(self, "_find_page_by_subject_key"),
-		Callable(self, "_no_blueprint_here")
-	)
-	var next_page := int(result.get("page_index", _page_index))
-	if not bool(result.get("journal_open", true)):
+	var hit := WorkshopOverlayRuntimeData.journal_hit_at(_hits, event.position)
+	if hit.is_empty():
+		if not _overlay_rect().has_point(event.position):
+			close()
+		return
+	var outcome: Dictionary = WorkshopOverlayRuntimeData.apply_journal_hit(_nav, hit, _entries())
+	if bool(outcome.get("close", false)):
 		close()
 		return
-	if next_page != _page_index:
-		_commit_read()
-	_page_index = next_page
-	_recipe_page_index = int(result.get("recipe_page_index", _recipe_page_index))
-	_viewed_subject_key = str(result.get("viewed_subject_key", _viewed_subject_key))
-	queue_redraw()
-
-func _find_page_by_subject_key(subject_key: String) -> int:
-	var entries := _entries()
-	for index in range(entries.size()):
-		if str(Dictionary(entries[index]).get("subject_key", "")) == subject_key:
-			return index
-	return -1
-
-func _no_blueprint_here(_recipe: Dictionary) -> String:
-	return ""
+	_after_move()
 
 func _draw() -> void:
 	var textures := {}
 	for location_type in LOCATION_TYPES:
 		textures[location_type] = WorkshopArtData.get_location_texture(location_type)
-	_rects = WorkshopOverlayRuntimeData.draw_journal_overlay(
-		self, size, _overlay_rect(), _entries(), _page_index, _recipe_page_index,
+	_hits = WorkshopOverlayRuntimeData.draw_journal_book(
+		self, size, _overlay_rect(), _nav, _entries(), false,
 		TAPE, PANEL_BORDER, STEEL_DARK, TEXT, TAPE_SHADE, ACCENT_DIM,
 		FONT_SIZE_BANNER, FONT_SIZE_VALUE, FONT_SIZE_CARD_VALUE, FONT_SIZE_CARD_META,
 		textures,
@@ -147,8 +131,6 @@ func _draw() -> void:
 		Callable(self, "_draw_unread_badge"),
 		Callable(self, "_draw_entry_preview")
 	)
-	_page_index = int(_rects.get("page_index", _page_index))
-	_recipe_page_index = int(_rects.get("recipe_page_index", _recipe_page_index))
 
 func _wrap_text(text: String, max_width: float, font_size: int, max_lines: int) -> Array:
 	var font := ThemeDB.fallback_font
