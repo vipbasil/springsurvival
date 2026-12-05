@@ -1213,16 +1213,11 @@ func load_cartridge_into_bot(bot_index: int, cartridge_id: String) -> bool:
 	if str(selected.get("location", "")) != "shelf":
 		return false
 
+	var load_blocker := get_cartridge_load_blocker(bot_index, cartridge_id)
+	if not load_blocker.is_empty():
+		EventBus.log_message.emit(load_blocker)
+		return false
 	var engine := get_bot_engine(bot_index)
-	var tier_id := str(engine.get("type", ""))
-	if tier_id.is_empty():
-		EventBus.log_message.emit("%s has no engine: fit an engine before loading a tape" % _bot_display_name(bot_index))
-		return false
-	var row_count := Array(selected.get("rows", [])).size()
-	if row_count > EngineRules.max_rows(tier_id):
-		EventBus.log_message.emit("Tape %s is too long for the %s (%d rows, it reads %d)" % [
-			str(selected.get("label", cartridge_id)), EngineRules.title(tier_id), row_count, EngineRules.max_rows(tier_id)])
-		return false
 
 	# The first free tape slot; when all are full the last slot's tape goes back to the shelf.
 	var tapes: Array = Array(engine.get("tapes", [])).duplicate()
@@ -1283,6 +1278,45 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 	return true
 
 # --- Engines (#18) -----------------------------------------------------------
+
+## Why a tape cannot go into this drone now ("" when it can). Said to the
+## player in a bubble on the drone card.
+func get_cartridge_load_blocker(bot_index: int, cartridge_id: String) -> String:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return "No drone there."
+	if not is_bot_available_in_workshop(bot_index):
+		return "It is outside. Tapes go in at home."
+	var index := _get_programmed_cartridge_index(cartridge_id)
+	if index == -1:
+		return "That tape is gone."
+	var tape: Dictionary = programmed_cartridges[index]
+	if str(tape.get("location", "")) != "shelf":
+		return "That tape is already in a drone or an engine."
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	if tier_id.is_empty():
+		return "No engine in it. Drop an engine card on the drone first."
+	var rows := Array(tape.get("rows", [])).size()
+	if rows > EngineRules.max_rows(tier_id):
+		var hint := "Shorten it, or fit a LOOP ENGINE (48 rows)." if tier_id == "clockwork" else "Shorten it."
+		return "%s is %d rows; the %s reads %d. %s" % [str(tape.get("label", "The tape")), rows, EngineRules.title(tier_id), EngineRules.max_rows(tier_id), hint]
+	return ""
+
+## The first command of a tape this drone's engine cannot read ("" when it
+## reads all of it): the tape still loads, and the drone will stop there.
+func get_tape_unreadable_note(bot_index: int, cartridge_id: String) -> String:
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	var index := _get_programmed_cartridge_index(cartridge_id)
+	if tier_id.is_empty() or index == -1:
+		return ""
+	var program := _decode_program_from_rows(Array(programmed_cartridges[index].get("rows", [])))
+	for step in range(program.size()):
+		var op := str(Dictionary(program[step]).get("type", ""))
+		if not EngineRules.reads(tier_id, op):
+			var needs := EngineRules.first_tier_reading(op)
+			return "The %s cannot read step %d (%s); it will stop there.%s" % [
+				EngineRules.title(tier_id), step, op.to_upper(),
+				"" if needs.is_empty() else " %s needs a %s." % [op.to_upper(), EngineRules.title(needs)]]
+	return ""
 
 ## True once a LOOP or DRUM engine exists (fitted or as a card): the manual
 ## then shows loops, sensors and coroutines.
@@ -1537,19 +1571,19 @@ func get_bot_launch_blocker(bot_index: int) -> String:
 		return "Invalid bot"
 	var bot: Dictionary = bot_loadouts[bot_index]
 	if not is_bot_available_in_workshop(bot_index):
-		return "Bot is already outside"
+		return "It is already outside."
 	var engine := get_bot_engine(bot_index)
 	var tier_id := str(engine.get("type", ""))
 	if tier_id.is_empty():
-		return "No engine fitted"
+		return "No engine. Drop an engine card on it."
 	if get_bot_loaded_cartridge(bot_index).is_empty():
-		return "No cartridge loaded"
+		return "No tape. Drop a punched tape on it."
 	for tape in get_bot_tapes(bot_index):
 		var rows := Array(Dictionary(tape).get("rows", [])).size()
 		if rows > EngineRules.max_rows(tier_id):
 			return "Tape %s is too long for the %s (%d rows, it reads %d)" % [str(Dictionary(tape).get("label", "")), EngineRules.title(tier_id), rows, EngineRules.max_rows(tier_id)]
 	if int(bot.get("power_charge", 0)) <= 0:
-		return "No power unit installed"
+		return "No power. Drop a POWER UNIT on it, or wind it at the CHARGE machine."
 	return ""
 
 func get_location_card_by_id(location_id: String) -> Dictionary:

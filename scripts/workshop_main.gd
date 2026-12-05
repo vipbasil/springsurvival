@@ -158,6 +158,9 @@ var _combat_card_fx := {}
 var _location_marker_fx := {}
 var _floating_numbers := []
 var _floating_announcements := []
+## Feedback bubbles (one per card): {key, anchor, title, text, kind, timer, box}.
+var _bubbles: Array = []
+const BUBBLE_DURATION := 4.0
 var _journal_open := false
 ## Day timer: Space pauses, the speed button cycles x1/x2/x3. Time also stops
 ## while the journal, the drone log or storage is open.
@@ -546,7 +549,23 @@ func _process(delta: float):
 	if _outside_step_cooldown > 0.0:
 		return
 	_outside_step_cooldown = OUTSIDE_STEP_INTERVAL
+	var statuses_before: Array = []
+	for bot in GameState.bot_loadouts:
+		statuses_before.append(str(Dictionary(bot).get("outside_status", "")))
 	GameState.tick_active_bots()
+	for bot_index in range(mini(statuses_before.size(), GameState.bot_loadouts.size())):
+		if str(statuses_before[bot_index]) != "active":
+			continue
+		var bot_now: Dictionary = GameState.bot_loadouts[bot_index]
+		var status_now := str(bot_now.get("outside_status", ""))
+		if status_now == "active":
+			continue
+		var summary := str(bot_now.get("last_mission_summary", ""))
+		if summary.begins_with("Halted:") or status_now != "returned":
+			var reason := summary.trim_prefix("Halted: ")
+			if not reason.is_empty():
+				reason = reason.substr(0, 1).to_upper() + reason.substr(1) + "."
+			_show_drone_bubble(bot_index, "Stopped", reason)
 
 func _is_time_stopped() -> bool:
 	return _time_paused or _journal_open or _bot_log_open or _storage_open
@@ -1295,6 +1314,7 @@ func _trigger_enemy_landing_unit_feedback(enemy_rect: Rect2, rect: Rect2) -> voi
 			_trigger_jump_feedback("dog", str(dog_slot.get("dog_id", "")))
 
 func _tick_combat_feedback(delta: float):
+	_tick_bubbles(delta)
 	var active := false
 	for fx_key in _combat_card_fx.keys():
 		var tick_result := WorkshopCardRuntimeData.tick_feedback_entry(Dictionary(_combat_card_fx[fx_key]), delta)
@@ -2022,6 +2042,7 @@ func _draw():
 	_draw_drag_overlay()
 	_draw_floating_numbers()
 	_draw_floating_announcements()
+	_draw_bubbles()
 	_draw_day_bar()
 	if _journal_open:
 		_draw_journal_overlay()
@@ -2176,6 +2197,8 @@ func _on_map_gui_input(event: InputEvent):
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var mouse_event: InputEventMouseButton = event
 		var root_point := map_region.global_position - global_position + mouse_event.position
+		if _dismiss_bubble_at(root_point):
+			return
 		_ensure_table_layout(_rect_in_root(map_region))
 		var tape_data := _get_tape_hand_data(_rect_in_root(map_region))
 		var drone_data := _get_table_drone_data(_rect_in_root(map_region))
@@ -2505,6 +2528,13 @@ func _is_valid_drop_target(root_point: Vector2) -> bool:
 func _complete_cartridge_drag(drop_root: Vector2):
 	var cartridge_id := str(_active_drag.get("cartridge_id", ""))
 	var drop_rect := _get_drop_rect(drop_root)
+	var tape_target := _get_drop_drone_index_for_rect(drop_rect)
+	if tape_target != -1:
+		var load_blocker := GameState.get_cartridge_load_blocker(tape_target, cartridge_id)
+		if not load_blocker.is_empty():
+			_show_drone_bubble(tape_target, "Tape not loaded", load_blocker)
+			EventBus.log_message.emit(load_blocker)
+			return
 	var cartridge_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_cartridge_drop(
 		cartridge_id,
 		_active_drag,
@@ -2524,6 +2554,14 @@ func _complete_cartridge_drag(drop_root: Vector2):
 			var target_bot := int(cartridge_drop_result.get("target_bot", -1))
 			_selected_bot_index = target_bot
 			EventBus.log_message.emit("%s loaded" % _bot_display_name(target_bot))
+			var unreadable := GameState.get_tape_unreadable_note(target_bot, cartridge_id)
+			if not unreadable.is_empty():
+				_show_drone_bubble(target_bot, "Loaded, but", unreadable)
+			else:
+				var engine := GameState.get_bot_engine(target_bot)
+				var tape_ids: Array = Array(engine.get("tapes", []))
+				_show_drone_bubble(target_bot, "Tape loaded", "%s is in tape slot %d of %d." % [
+					str(GameState.get_bot_loaded_cartridge(target_bot).get("label", "The tape")), tape_ids.rfind(cartridge_id) + 1, tape_ids.size()], "info")
 			return
 		"unloaded":
 			var source_bot := int(cartridge_drop_result.get("source_bot", -1))
@@ -2562,6 +2600,10 @@ func _complete_bot_drag(drop_root: Vector2):
 			return
 		"recover_prompt", "blocked":
 			EventBus.log_message.emit(str(bot_drop_result.get("message", "")))
+			if str(bot_drop_result.get("action", "")) == "blocked":
+				_show_drone_bubble(bot_index, "Cannot launch", str(bot_drop_result.get("message", "")))
+			else:
+				_show_drone_bubble(bot_index, "Recovery", str(bot_drop_result.get("message", "")), "info")
 			return
 		"launched":
 			EventBus.log_message.emit("%s launched" % _bot_display_name(bot_index))
@@ -2611,6 +2653,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			Callable(GameState, "equip_equipment_on_dog")
 		)
 		if bool(equipment_drop_result.get("handled", false)):
+			_bubble_equipment_result(equipment_drop_result)
 			if bool(equipment_drop_result.get("ok", false)):
 				_remove_state_table_card_from_table("equipment", equipment_id)
 				var target_kind := str(equipment_drop_result.get("target_kind", ""))
@@ -3265,6 +3308,28 @@ func _has_occupied_equipment_slot_at_point(root_point: Vector2, drone_data: Arra
 		dog_data
 	)
 
+## Bubbles for equipment, engines and sensors dropped on a unit: a refusal
+## always; a fitted engine or sensor as a short note.
+func _bubble_equipment_result(drop_result: Dictionary) -> void:
+	var ok := bool(drop_result.get("ok", false))
+	var message := str(drop_result.get("message", ""))
+	var target_kind := str(drop_result.get("target_kind", ""))
+	var is_engine_part := message.contains("ENGINE") or message.contains("sensor slot") or message.contains("engine")
+	if ok and not is_engine_part:
+		return
+	var title := ("Fitted" if ok else "Does not fit")
+	var kind := "info" if ok else "warn"
+	match target_kind:
+		"bot":
+			_show_drone_bubble(int(drop_result.get("target_id", -1)), title, message, kind)
+		"operator":
+			_show_bubble("operator", Rect2(_table_operator_position, CARD_SIZE), title, message, kind)
+		"dog":
+			for dog_variant in _get_table_dog_data(_rect_in_root(map_region)):
+				var dog: Dictionary = Dictionary(dog_variant)
+				if str(dog.get("dog_id", "")) == str(drop_result.get("target_id", "")):
+					_show_bubble("dog_%s" % str(dog.get("dog_id", "")), Rect2(dog.get("rect", Rect2())), title, message, kind)
+
 ## The engine plate or a filled sensor chip on a drone card at home.
 func _get_drone_engine_hit(root_point: Vector2, drone_data: Array) -> Dictionary:
 	for slot_variant in drone_data:
@@ -3295,6 +3360,8 @@ func _extract_engine_part(hit: Dictionary) -> void:
 		var card: Dictionary = Dictionary(result.get("engine_card", result.get("equipment_card", {})))
 		if not str(card.get("id", "")).is_empty():
 			_place_generated_equipment_card(str(card.get("id", "")), Rect2(hit.get("card_rect", Rect2())))
+	else:
+		_show_drone_bubble(bot_index, "Not taken out", str(result.get("message", "")))
 	EventBus.log_message.emit(str(result.get("message", "")))
 
 func _try_extract_equipment_at_point(root_point: Vector2, drone_data: Array, dog_data: Array = []) -> bool:
@@ -3680,6 +3747,50 @@ func _draw_floating_numbers():
 		var outline := Color(0.08, 0.07, 0.06, color.a)
 		var font_size := maxi(int(round(lerpf(FONT_SIZE_FLOATING_BASE + 2.0, float(FONT_SIZE_FLOATING_BASE), progress))), FONT_SIZE_FLOATING_BASE)
 		_draw_outlined_text(position + Vector2(0.0, 1.0), str(entry.get("value", "")), HORIZONTAL_ALIGNMENT_CENTER, float(entry.get("width", 32.0)), font_size, color, outline)
+
+## Says why something did not happen (or what did) on the card it is about.
+## One bubble at a time: it answers the last action, so a new one replaces it
+## (bubbles on neighbouring cards would cover each other).
+func _show_bubble(key: String, anchor: Rect2, title: String, text: String, kind: String = "warn") -> void:
+	_bubbles.clear()
+	_bubbles.append({"key": key, "anchor": anchor, "title": title, "text": text, "kind": kind, "timer": BUBBLE_DURATION, "box": Rect2()})
+	queue_redraw()
+
+func _show_drone_bubble(bot_index: int, title: String, text: String, kind: String = "warn") -> void:
+	for slot_variant in _get_table_drone_data(_rect_in_root(map_region)):
+		var slot: Dictionary = Dictionary(slot_variant)
+		if int(slot.get("index", -1)) == bot_index:
+			_show_bubble("bot_%d" % bot_index, Rect2(slot.get("rect", Rect2())), title, text, kind)
+			return
+
+func _tick_bubbles(delta: float) -> void:
+	if _bubbles.is_empty():
+		return
+	for index in range(_bubbles.size() - 1, -1, -1):
+		var bubble: Dictionary = _bubbles[index]
+		bubble["timer"] = float(bubble.get("timer", 0.0)) - delta
+		if float(bubble["timer"]) <= 0.0:
+			_bubbles.remove_at(index)
+		else:
+			_bubbles[index] = bubble
+	queue_redraw()
+
+func _draw_bubbles() -> void:
+	var bounds := _rect_in_root(map_region)
+	for index in range(_bubbles.size()):
+		var bubble: Dictionary = _bubbles[index]
+		var alpha := clampf(float(bubble.get("timer", 0.0)) / 0.5, 0.0, 1.0)
+		bubble["box"] = WorkshopArtData.draw_feedback_bubble(self, Rect2(bubble.get("anchor", Rect2())), bounds, str(bubble.get("title", "")), str(bubble.get("text", "")), str(bubble.get("kind", "warn")), alpha)
+		_bubbles[index] = bubble
+
+## A click on a bubble closes it (and does nothing else).
+func _dismiss_bubble_at(root_point: Vector2) -> bool:
+	for index in range(_bubbles.size() - 1, -1, -1):
+		if Rect2(Dictionary(_bubbles[index]).get("box", Rect2())).has_point(root_point):
+			_bubbles.remove_at(index)
+			queue_redraw()
+			return true
+	return false
 
 func _draw_floating_announcements():
 	for entry in _floating_announcements:

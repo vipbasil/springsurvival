@@ -1920,6 +1920,74 @@ static func _draw_drone_tape_badge(canvas: Control, rect: Rect2, loaded_cartridg
 	var short_label := _trim_card_label(str(loaded_cartridge.get("label", "")), 6).to_upper()
 	_draw_card_text(canvas, Rect2(Vector2(tag_rect.position.x + 12.0, tag_rect.position.y + 2.0), Vector2(tag_rect.size.x - 16.0, tag_rect.size.y - 4.0)), short_label, "tag_left", STEEL_DARK)
 
+## Feedback bubble: a comic speech bubble in the card style (tape paper, dark
+## outline, offset shadow, cut corners) with its tail on the card it speaks
+## for. kind "warn" = red !, "info" = blue i. Below the card, or above it when
+## there is no room. Returns the bubble's rect (for click-to-dismiss).
+const BUBBLE_WIDTH := 236.0
+static func draw_feedback_bubble(canvas: Control, anchor: Rect2, bounds: Rect2, title: String, text: String, kind: String, alpha: float) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var body_size := 11
+	var title_size := 12
+	var lines: Array = []
+	for paragraph in text.split("\n"):
+		var words := paragraph.split(" ", false)
+		var line := ""
+		for word in words:
+			var trial := word if line.is_empty() else line + " " + word
+			if font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, body_size).x > BUBBLE_WIDTH - 20.0 and not line.is_empty():
+				lines.append(line)
+				line = word
+			else:
+				line = trial
+		if not line.is_empty():
+			lines.append(line)
+	lines = lines.slice(0, 4)
+	var height := 30.0 + 15.0 * float(lines.size())
+	var tail := 14.0
+	var below := anchor.end.y + tail + height + 6.0 <= bounds.end.y
+	var tip := Vector2(anchor.get_center().x, anchor.end.y - 4.0 if below else anchor.position.y + 4.0)
+	var x0 := clampf(tip.x - BUBBLE_WIDTH * 0.5, bounds.position.x + 4.0, bounds.end.x - BUBBLE_WIDTH - 4.0)
+	var y0 := tip.y + tail if below else tip.y - tail - height
+	var box := Rect2(Vector2(x0, y0), Vector2(BUBBLE_WIDTH, height))
+	var c := 4.0
+	var tail_x := clampf(tip.x, box.position.x + 14.0, box.end.x - 14.0)
+	var outline := PackedVector2Array()
+	outline.append(box.position + Vector2(c, 0.0))
+	if below:
+		outline.append(Vector2(tail_x - 6.0, box.position.y))
+		outline.append(tip)
+		outline.append(Vector2(tail_x + 8.0, box.position.y))
+	outline.append(Vector2(box.end.x - c, box.position.y))
+	outline.append(Vector2(box.end.x, box.position.y + c))
+	outline.append(Vector2(box.end.x, box.end.y - c))
+	outline.append(Vector2(box.end.x - c, box.end.y))
+	if not below:
+		outline.append(Vector2(tail_x + 8.0, box.end.y))
+		outline.append(tip)
+		outline.append(Vector2(tail_x - 6.0, box.end.y))
+	outline.append(Vector2(box.position.x + c, box.end.y))
+	outline.append(Vector2(box.position.x, box.end.y - c))
+	outline.append(Vector2(box.position.x, box.position.y + c))
+	var shadow := PackedVector2Array()
+	for point in outline:
+		shadow.append(point + Vector2(3.0, 3.0))
+	canvas.draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.32 * alpha))
+	canvas.draw_colored_polygon(outline, Color(TAPE, alpha))
+	var closed := outline.duplicate()
+	closed.append(outline[0])
+	canvas.draw_polyline(closed, Color(STEEL_DARK, alpha), 2.0)
+	var mark := Rect2(box.position + Vector2(8.0, 7.0), Vector2(15.0, 15.0))
+	var mark_fill := Color(0.70, 0.16, 0.13, alpha) if kind == "warn" else Color(0.13, 0.27, 0.55, alpha)
+	canvas.draw_rect(mark, mark_fill)
+	canvas.draw_rect(mark, Color(STEEL_DARK, alpha), false, 1.0)
+	canvas.draw_string(font, Vector2(mark.position.x, mark.position.y + 12.0), "!" if kind == "warn" else "i", HORIZONTAL_ALIGNMENT_CENTER, mark.size.x, 12, Color(0.96, 0.92, 0.84, alpha))
+	canvas.draw_string(font, Vector2(box.position.x + 30.0, box.position.y + 19.0), title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, BUBBLE_WIDTH - 40.0, title_size, Color(STEEL_DARK, alpha))
+	canvas.draw_line(Vector2(box.position.x + 30.0, box.position.y + 24.0), Vector2(box.end.x - 10.0, box.position.y + 24.0), Color(PANEL_BORDER, alpha), 1.0)
+	for index in range(lines.size()):
+		canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 39.0 + 15.0 * float(index)), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, BUBBLE_WIDTH - 16.0, body_size, Color(STEEL_DARK, alpha))
+	return box
+
 ## Engine plate (top right of the drone card) and its sensor chips below it.
 ## Rects come from engine_plate_rect / sensor_chip_rects so clicks match.
 static func engine_plate_rect(card_rect: Rect2) -> Rect2:
