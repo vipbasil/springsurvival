@@ -69,7 +69,7 @@
     {"id": "bench_spring_scale", "result": "SPRING SCALE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "FIBER x1"]},
     {"id": "bench_lodestone", "result": "LODESTONE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2"]},
     {"id": "bench_light_cell", "result": "LIGHT CELL", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "PAPER x1"]},
-    {"id": "bench_vane_nose", "result": "VANE NOSE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2", "BONE x1"]}
+    {"id": "bench_scent_tube", "result": "SCENT TUBE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2", "BONE x1"]}
   ],
   "location_tower": [
     {"id": "tower_drum_engine", "result": "DRUM ENGINE", "parts": ["BLUEPRINT", "OPERATOR", "TOWER", "METAL x3", "PAPER x2"]}

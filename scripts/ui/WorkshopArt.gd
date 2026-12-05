@@ -215,6 +215,16 @@ static var _dog_unit_art: Texture2D = null
 static var _material_hide_art: Texture2D = null
 static var _material_biomass_art: Texture2D = null
 static var _material_bone_art: Texture2D = null
+static var _material_waste_art: Texture2D = null
+static var _equipment_clockwork_engine_art: Texture2D = null
+static var _equipment_loop_engine_art: Texture2D = null
+static var _equipment_drum_engine_art: Texture2D = null
+static var _equipment_whisker_art: Texture2D = null
+static var _equipment_scent_tube_art: Texture2D = null
+static var _equipment_light_cell_art: Texture2D = null
+static var _equipment_spring_scale_art: Texture2D = null
+static var _equipment_tension_gauge_art: Texture2D = null
+static var _equipment_lodestone_art: Texture2D = null
 static var _material_dry_rations_art: Texture2D = null
 static var _material_medicine_art: Texture2D = null
 static var _material_growth_medium_art: Texture2D = null
@@ -739,6 +749,10 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_biomass_art == null:
 				_material_biomass_art = load_svg_texture("res://assets/cards/biomass-1.svg")
 			return _material_biomass_art
+		"waste":
+			if _material_waste_art == null:
+				_material_waste_art = load_svg_texture("res://assets/cards/waste.svg")
+			return _material_waste_art
 		"bone":
 			if _material_bone_art == null:
 				_material_bone_art = load_svg_texture("res://assets/cards/bone.svg")
@@ -809,6 +823,42 @@ static func _get_drone_texture(drone_type: String) -> Texture2D:
 
 static func _get_equipment_texture(equipment_type: String) -> Texture2D:
 	match equipment_type:
+		"lodestone":
+			if _equipment_lodestone_art == null:
+				_equipment_lodestone_art = load_svg_texture("res://assets/cards/lodestone.svg")
+			return _equipment_lodestone_art
+		"tension_gauge":
+			if _equipment_tension_gauge_art == null:
+				_equipment_tension_gauge_art = load_svg_texture("res://assets/cards/tension_gauge.svg")
+			return _equipment_tension_gauge_art
+		"spring_scale":
+			if _equipment_spring_scale_art == null:
+				_equipment_spring_scale_art = load_svg_texture("res://assets/cards/spring_scale.svg")
+			return _equipment_spring_scale_art
+		"light_cell":
+			if _equipment_light_cell_art == null:
+				_equipment_light_cell_art = load_svg_texture("res://assets/cards/light_cell.svg")
+			return _equipment_light_cell_art
+		"scent_tube":
+			if _equipment_scent_tube_art == null:
+				_equipment_scent_tube_art = load_svg_texture("res://assets/cards/scent_tube.svg")
+			return _equipment_scent_tube_art
+		"whisker":
+			if _equipment_whisker_art == null:
+				_equipment_whisker_art = load_svg_texture("res://assets/cards/whisker.svg")
+			return _equipment_whisker_art
+		"drum_engine":
+			if _equipment_drum_engine_art == null:
+				_equipment_drum_engine_art = load_svg_texture("res://assets/cards/drum_engine.svg")
+			return _equipment_drum_engine_art
+		"loop_engine":
+			if _equipment_loop_engine_art == null:
+				_equipment_loop_engine_art = load_svg_texture("res://assets/cards/loop_engine.svg")
+			return _equipment_loop_engine_art
+		"clockwork_engine":
+			if _equipment_clockwork_engine_art == null:
+				_equipment_clockwork_engine_art = load_svg_texture("res://assets/cards/clockwork_engine.svg")
+			return _equipment_clockwork_engine_art
 		"knife":
 			if _equipment_knife_art == null:
 				_equipment_knife_art = load_svg_texture("res://assets/cards/knife.svg")
@@ -1420,6 +1470,15 @@ static func draw_mechanism_card(canvas: Control, rect: Rect2, card_data: Diction
 		_draw_leak_detector_card(canvas, rect, card_data)
 		return
 	_draw_structure_like_card(canvas, rect, card_data, "mechanism")
+	# A tank whose culture has no meal for tonight says what it needs.
+	var feed_warning := str(card_data.get("feed_warning", ""))
+	if not feed_warning.is_empty():
+		var font := ThemeDB.fallback_font
+		var width := font.get_string_size(feed_warning, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE_CARD_META + 2).x + 10.0
+		var tag := Rect2(Vector2(rect.get_center().x - width * 0.5, rect.position.y + 22.0), Vector2(width, 13.0))
+		canvas.draw_rect(tag, Color(0.70, 0.16, 0.13))
+		canvas.draw_rect(tag, STEEL_DARK, false, 1.0)
+		canvas.draw_string(font, Vector2(tag.position.x, tag.position.y + 10.0), feed_warning, HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, FONT_SIZE_CARD_META + 2, Color(0.96, 0.92, 0.84))
 
 static func _draw_leak_detector_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "mechanism")

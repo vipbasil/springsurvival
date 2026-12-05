@@ -16,6 +16,29 @@ class_name CampaignGoals
 ## act: the act a goal belongs to; ACTS holds their titles.
 const ACTS := ["SURVIVE THE FIRST WEEK", "GO QUIET", "BREAK THE WATCH"]
 
+## Journal links (#7): the subjects each goal is about. A goal's page shows
+## them as chips; a subject's page shows the current goal that needs it.
+const GOAL_SEE := {
+	"step_outside": ["machine_route"],
+	"drone_scan": ["drone_butterfly", "machine_route"],
+	"find_facility": ["location_facility"],
+	"bring_home": ["drone_spider"],
+	"learn_recipe": ["machine_journal"],
+	"growth_medium": ["material_growth_medium", "material_biomass", "material_fiber"],
+	"tank": ["mechanism_tank", "location_facility", "material_metal", "material_hide"],
+	"grow_food": ["mechanism_tank", "material_mealworms", "material_biomass", "material_dry_rations"],
+	"make_medicine": ["material_medicine", "material_bacteria", "material_bone"],
+	"arm": ["equipment_knife", "equipment_bow", "equipment_machete"],
+	"leaks": ["mechanism_leak_detector"],
+	"tame": ["structure_brood_cage", "location_nest"],
+	"map_area": ["drone_butterfly"],
+	"mantis": ["drone_mantis", "location_facility"],
+	"rifle": ["equipment_rifle", "location_tower"],
+	"watchers": ["enemy_surveillance_drone"],
+	"warden": ["enemy_warden", "location_tower"],
+	"records": ["structure_archive_shelf", "location_ruin"],
+}
+
 const GOALS := [
 	{
 		"id": "step_outside",

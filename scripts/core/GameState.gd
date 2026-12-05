@@ -3,6 +3,7 @@ extends Node
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
 const EngineRules = preload("res://scripts/data/EngineRules.gd")
+const ProgrammingManualData = preload("res://scripts/data/ProgrammingManual.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
@@ -448,7 +449,7 @@ const EQUIPMENT_TYPE_SPECS := {
 	"loop_engine": {"type": "loop_engine", "display_name": "Loop Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"vane_nose": {"type": "vane_nose", "display_name": "Vane Nose", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"scent_tube": {"type": "scent_tube", "display_name": "Scent Tube", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"light_cell": {"type": "light_cell", "display_name": "Light Cell", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"spring_scale": {"type": "spring_scale", "display_name": "Spring Scale", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"tension_gauge": {"type": "tension_gauge", "display_name": "Tension Gauge", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
@@ -888,11 +889,260 @@ func _seed_starter_shelter() -> void:
 		_seed_journal_subject(str(subject_key))
 	for subject_key_variant in Array(profile.get("known_subjects", [])):
 		_seed_journal_subject(str(subject_key_variant))
+	# What the shelter starts with is known from the start (no NEW dots for it).
+	note_held_subjects(false)
 	save_programmed_cartridge("START LOOP", _build_starter_demo_cartridge_rows())
+	note_held_subjects(false)
+
+# --- Journal links (#7) -------------------------------------------------------
+
+## Adds to a known page: its recipe rows (MAKE IT / USED IN, learned recipes
+## only, with have/need counts in a run) and its links (FOUND AT, DROPPED BY,
+## YIELDS, DANGERS, DROPS, SEEN AT, GOAL). Each link is {key, label, known}.
+func _add_journal_links(entry: Dictionary, known: Dictionary, learned: Dictionary) -> void:
+	var subject_key := str(entry.get("subject_key", ""))
+	var kind := str(entry.get("subject_kind", ""))
+	var type := str(entry.get("subject_type", ""))
+	var make_it: Array = []
+	var used_in: Array = []
+	var unlearned := 0
+	for recipe_id in _get_related_recipe_ids(subject_key):
+		var recipe := _get_loaded_recipe_by_id(str(recipe_id))
+		if recipe.is_empty():
+			continue
+		if not learned.has(str(recipe_id)):
+			unlearned += 1
+			continue
+		var row := _journal_recipe_row(recipe, known)
+		if str(row.get("result_key", "")) == subject_key:
+			make_it.append(row)
+		else:
+			used_in.append(row)
+	entry["make_it"] = make_it
+	entry["used_in"] = used_in
+	entry["unlearned_recipes"] = unlearned
+	var links := {}
+	match kind:
+		"material", "equipment":
+			links["FOUND AT"] = _journal_link_list(_places_yielding(kind, type), known)
+			links["DROPPED BY"] = _journal_link_list(_enemies_dropping(kind, type), known)
+		"location":
+			var yields: Array = []
+			for drop in Array(LOCATION_SCAVENGE_TABLES.get(type, [])):
+				var drop_kind := str(Dictionary(drop).get("kind", ""))
+				if drop_kind == "power":
+					yields.append("material_power_unit")
+				elif drop_kind in ["material", "equipment"]:
+					yields.append("%s_%s" % [drop_kind, str(Dictionary(drop).get("type", ""))])
+			links["YIELDS"] = _journal_link_list(yields, known)
+			var dangers: Array = []
+			for enemy in Array(Dictionary(LOCATION_ENCOUNTER_TABLES.get(type, {})).get("types", [])):
+				dangers.append("enemy_%s" % str(Dictionary(enemy).get("type", "")))
+			links["DANGERS"] = _journal_link_list(dangers, known)
+		"enemy":
+			var drops: Array = []
+			for drop in Array(enemy_loot_catalog.get(type, [])):
+				var drop_kind := str(Dictionary(drop).get("kind", ""))
+				if drop_kind == "power":
+					drops.append("material_power_unit")
+				elif drop_kind in ["material", "equipment"]:
+					drops.append("%s_%s" % [drop_kind, str(Dictionary(drop).get("type", ""))])
+			links["DROPS"] = _journal_link_list(drops, known)
+			var seen: Array = []
+			for place_type in LOCATION_ENCOUNTER_TABLES.keys():
+				for enemy in Array(Dictionary(LOCATION_ENCOUNTER_TABLES[place_type]).get("types", [])):
+					if str(Dictionary(enemy).get("type", "")) == type:
+						seen.append("location_%s" % str(place_type))
+			links["SEEN AT"] = _journal_link_list(seen, known)
+	var goal_index := int(campaign.get("goal_index", 0)) if has_active_run() else -1
+	if goal_index >= 0 and goal_index < CampaignGoalsData.GOALS.size():
+		var goal: Dictionary = CampaignGoalsData.GOALS[goal_index]
+		if subject_key in Array(CampaignGoalsData.GOAL_SEE.get(str(goal.get("id", "")), [])):
+			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true}]
+	for manual_title in ProgrammingManualData.SEE.keys():
+		if subject_key in Array(ProgrammingManualData.SEE[manual_title]):
+			links["MANUAL"] = [{"key": ProgrammingManualData.page_key(str(manual_title)), "label": str(manual_title).trim_prefix("MANUAL: "), "known": true, "kind": "manual"}]
+			break
+	for link_name in links.keys():
+		if Array(links[link_name]).is_empty():
+			links.erase(link_name)
+	entry["links"] = links
+	entry["on_table"] = has_active_run() and _journal_have_count(kind, type) > 0 and kind in ["material", "equipment", "location", "mechanism", "structure"]
+
+## Subject keys as links (known or "?").
+func journal_links_for(keys: Array) -> Array:
+	var known := {}
+	for journal_entry in journal_entries:
+		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
+	return _journal_link_list(keys, known)
+
+## The current goal's subjects as links (GOALS and NOW pages).
+func get_goal_see_links() -> Array:
+	if not has_active_run():
+		return []
+	var goal_index := int(campaign.get("goal_index", 0))
+	if goal_index < 0 or goal_index >= CampaignGoalsData.GOALS.size():
+		return []
+	var known := {}
+	for journal_entry in journal_entries:
+		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
+	return _journal_link_list(Array(CampaignGoalsData.GOAL_SEE.get(str(Dictionary(CampaignGoalsData.GOALS[goal_index]).get("id", "")), [])), known)
+
+func _journal_link_list(keys: Array, known: Dictionary) -> Array:
+	var result: Array = []
+	var seen := {}
+	for key_variant in keys:
+		var link_key := str(key_variant)
+		if seen.has(link_key):
+			continue
+		var subject_def := _get_research_subject_definition_by_key(link_key)
+		if subject_def.is_empty():
+			continue
+		seen[link_key] = true
+		result.append({"key": link_key, "label": str(subject_def.get("title", link_key)).to_upper(), "known": known.has(link_key), "kind": str(subject_def.get("subject_kind", ""))})
+	return result
+
+func _places_yielding(kind: String, type: String) -> Array:
+	var places: Array = []
+	for place_type in LOCATION_SCAVENGE_TABLES.keys():
+		for drop in Array(LOCATION_SCAVENGE_TABLES[place_type]):
+			var drop_kind := str(Dictionary(drop).get("kind", ""))
+			if (drop_kind == kind and str(Dictionary(drop).get("type", "")) == type) or (drop_kind == "power" and type == "power_unit"):
+				places.append("location_%s" % str(place_type))
+	return places
+
+func _enemies_dropping(kind: String, type: String) -> Array:
+	var enemies: Array = []
+	for enemy_type in enemy_loot_catalog.keys():
+		for drop in Array(enemy_loot_catalog[enemy_type]):
+			var drop_kind := str(Dictionary(drop).get("kind", ""))
+			if (drop_kind == kind and str(Dictionary(drop).get("type", "")) == type) or (drop_kind == "power" and type == "power_unit"):
+				enemies.append("enemy_%s" % str(enemy_type))
+	return enemies
+
+## One recipe as a row of chips: result, ingredients with have/need, station.
+func _journal_recipe_row(recipe: Dictionary, known: Dictionary) -> Dictionary:
+	var result_name := str(recipe.get("result", "")).to_upper()
+	var result_key := _get_named_subject_key(result_name)
+	var parts: Array = []
+	var missing: Array = []
+	var all_known := true
+	var in_run := has_active_run()
+	for part_variant in Array(recipe.get("formula_parts", recipe.get("parts", []))):
+		var part := str(part_variant).strip_edges()
+		var upper := part.to_upper()
+		if upper == "BLUEPRINT" or upper == "OPERATOR" or upper.is_empty():
+			continue
+		var need := 1
+		var name := part
+		var marker := part.to_lower().rfind(" x")
+		if marker != -1:
+			need = maxi(part.substr(marker + 2).to_int(), 1)
+			name = part.substr(0, marker).strip_edges()
+		var part_key := _get_formula_part_subject_key(part)
+		var part_def := _get_research_subject_definition_by_key(part_key)
+		var part_kind := str(part_def.get("subject_kind", ""))
+		var part_known := known.has(part_key)
+		if not part_known:
+			all_known = false
+		var have := -1
+		if in_run:
+			have = _journal_have_count(part_kind, str(part_def.get("subject_type", "")))
+			if have < need:
+				missing.append("%s x%d" % [name.to_upper(), need - maxi(have, 0)] if part_kind == "material" else name.to_upper())
+		parts.append({
+			"key": part_key,
+			"label": name.to_upper(),
+			"known": part_known,
+			"kind": part_kind,
+			"need": need,
+			"have": have,
+			"station": part_kind in ["machine", "location", "mechanism", "structure"],
+		})
+	return {
+		"id": str(recipe.get("id", "")),
+		"result": result_name,
+		"result_key": result_key,
+		"result_known": known.has(result_key),
+		"parts": parts,
+		"missing": missing,
+		"copyable": all_known,
+		"ready": in_run and all_known and missing.is_empty(),
+		"recipe": _build_journal_recipe_entry(result_key, recipe, known),
+	}
+
+func _journal_have_count(part_kind: String, part_type: String) -> int:
+	match part_kind:
+		"material":
+			return _get_total_material_quantity(part_type)
+		"machine":
+			return 1
+		"location":
+			for card in location_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					return 1
+			return 0
+		"mechanism", "structure":
+			for card in crafted_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					return 1
+			return 0
+		"equipment":
+			var count := 0
+			for card in equipment_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					count += 1
+			return count
+	return 0
+
+## Known = held at least once (#7): every card on the table gives its subject
+## a journal page (marked NEW unless told otherwise). Studying teaches recipes.
+func note_held_subjects(unread: bool = true) -> void:
+	var subjects: Array = []
+	for card in material_cards:
+		subjects.append({"kind": "material", "type": str(Dictionary(card).get("type", ""))})
+	for card in equipment_cards:
+		subjects.append({"kind": "equipment", "type": str(Dictionary(card).get("type", ""))})
+	for card in location_cards:
+		subjects.append({"kind": "location", "type": str(Dictionary(card).get("type", ""))})
+	for card in enemy_cards:
+		subjects.append({"kind": "enemy", "type": str(Dictionary(card).get("type", ""))})
+	for card in crafted_cards:
+		subjects.append({"kind": "mechanism", "type": str(Dictionary(card).get("type", ""))})
+		subjects.append({"kind": "structure", "type": str(Dictionary(card).get("type", ""))})
+	for bot in bot_loadouts:
+		subjects.append({"kind": "drone", "type": str(Dictionary(bot).get("drone_type", ""))})
+	for machine_type in ["bench", "route", "charge", "journal"]:
+		subjects.append({"kind": "machine", "type": machine_type})
+	if not programmed_cartridges.is_empty():
+		subjects.append({"kind": "tape", "type": "programmed"})
+	if not blank_cartridge_slots.is_empty():
+		subjects.append({"kind": "tape", "type": "blank"})
+	for subject in subjects:
+		if str(Dictionary(subject).get("type", "")).is_empty():
+			continue
+		var subject_key := _get_research_subject_key(subject)
+		# Only real subjects of the catalog: a crafted card is either a
+		# mechanism or a structure, not both (one TANK page, not two).
+		if ResearchSubjectCatalogData.get_subject(subject_key).is_empty():
+			continue
+		if _get_journal_entry_index(subject_key) == -1:
+			_seed_journal_subject(subject_key, unread)
+	# Pages made twice for one crafted card (mechanism and structure): keep the
+	# catalog's, drop the other while it holds nothing learned.
+	for index in range(journal_entries.size() - 1, -1, -1):
+		var journal_key := str(Dictionary(journal_entries[index]).get("subject_key", ""))
+		if not (journal_key.begins_with("structure_") or journal_key.begins_with("mechanism_")):
+			continue
+		if not ResearchSubjectCatalogData.get_subject(journal_key).is_empty():
+			continue
+		if Array(Dictionary(journal_entries[index]).get("recipes", [])).is_empty() and int(Dictionary(journal_entries[index]).get("attempts", 0)) == 0:
+			journal_entries.remove_at(index)
 
 func _seed_journal_subject(subject_key: String, unread: bool = false) -> void:
 	if subject_key.is_empty():
 		return
+	invalidate_journal_cache()
 	if _get_journal_entry_index(subject_key) != -1:
 		return
 	var subject_def := _get_research_subject_definition_by_key(subject_key)
@@ -1900,13 +2150,44 @@ func get_state_table_card_layout_key(kind: String, card_id: String) -> String:
 func get_journal_entries() -> Array:
 	return journal_entries.duplicate(true)
 
+## The journal's pages are built once and kept until something changes (a
+## save, a page read, a new subject) or a second passes: building them takes
+## a few hundred milliseconds, and the book redraws every frame.
+var _journal_cache: Array = []
+var _journal_cache_msec := -100000
+var _journal_cache_dirty := true
+const JOURNAL_CACHE_MAX_MSEC := 1000
+
+func invalidate_journal_cache() -> void:
+	_journal_cache_dirty = true
+
 func get_journal_display_entries() -> Array:
+	var now := Time.get_ticks_msec()
+	if not _journal_cache_dirty and now - _journal_cache_msec < JOURNAL_CACHE_MAX_MSEC:
+		return _journal_cache
+	_journal_cache = _build_journal_display_entries_now()
+	_journal_cache_msec = now
+	_journal_cache_dirty = false
+	return _journal_cache
+
+func _build_journal_display_entries_now() -> Array:
 	var entries := _build_research_journal_display_entries()
+	var known := {}
+	for entry_variant in entries:
+		if not bool(Dictionary(entry_variant).get("locked", false)):
+			known[str(Dictionary(entry_variant).get("subject_key", ""))] = true
+	var learned := {}
+	for journal_entry in journal_entries:
+		for recipe in Array(Dictionary(journal_entry).get("recipes", [])):
+			if typeof(recipe) == TYPE_DICTIONARY:
+				learned[str(Dictionary(recipe).get("id", Dictionary(recipe).get("recipe_id", "")))] = true
 	for entry_variant in entries:
 		var display_entry: Dictionary = entry_variant
 		var key := str(display_entry.get("subject_key", ""))
 		if not key.is_empty():
 			display_entry["study"] = get_study_info(key)
+			if not bool(display_entry.get("locked", false)):
+				_add_journal_links(display_entry, known, learned)
 	for fallen in fallen_operators:
 		if typeof(fallen) == TYPE_DICTIONARY:
 			entries.append(_build_fallen_operator_journal_entry(Dictionary(fallen)))
@@ -1966,11 +2247,14 @@ func _build_journal_related_subjects(subject_key: String, related_recipe_ids: Ar
 		Callable(self, "is_journal_entry_unread")
 	)
 
+var _subject_def_cache := {}
 func _get_research_subject_definition_by_key(subject_key: String) -> Dictionary:
+	if _subject_def_cache.has(subject_key):
+		return Dictionary(_subject_def_cache[subject_key]).duplicate(true)
 	var subject := _build_research_subject_from_key(subject_key)
-	if subject.is_empty():
-		return {}
-	return _get_research_subject_definition(subject)
+	var definition := {} if subject.is_empty() else _get_research_subject_definition(subject)
+	_subject_def_cache[subject_key] = definition.duplicate(true)
+	return definition
 
 func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 	var normalized_key := _normalize_legacy_subject_key(subject_key)
@@ -2064,6 +2348,7 @@ func _get_discovered_journal_recipe_ids() -> Dictionary:
 func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key.is_empty():
 		return false
+	invalidate_journal_cache()
 	if subject_key == CAMPAIGN_PAGE_KEY:
 		var was_unread := bool(campaign.get("unread", false))
 		campaign["unread"] = false
@@ -3656,6 +3941,7 @@ func resolve_operator_scan() -> Dictionary:
 	return result
 
 func load_programmed_cartridges():
+	invalidate_journal_cache()
 	programmed_cartridges.clear()
 	_initialize_blank_slots()
 	_initialize_power_unit_slots()
@@ -3836,9 +4122,11 @@ func load_programmed_cartridges():
 	EventBus.operator_state_changed.emit(get_operator_state())
 
 func save_programmed_cartridges():
+	invalidate_journal_cache()
 	var save_path := _get_active_save_path()
 	if save_path.is_empty():
 		return
+	note_held_subjects()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
@@ -4984,14 +5272,17 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 			fed = true
 		if not fed:
 			var hunger := int(culture.get("hungry_nights", 0)) + 1
+			var alert := ""
 			if hunger >= TankProcessRulesData.STARVE_NIGHTS:
 				slots["culture"] = {}
 				tank["tank_nights"] = 0
-				lines.append("The %s in the tank starved: %d nights without %s" % [culture_name, hunger, _default_material_display_name(diet).to_upper()])
+				alert = "The %s starved: %d nights without %s." % [culture_name, hunger, _default_material_display_name(diet).to_upper()]
 			else:
 				culture["hungry_nights"] = hunger
 				slots["culture"] = culture
-				lines.append("The %s in the tank went hungry: give it %s or it dies tomorrow night" % [culture_name, _default_material_display_name(diet).to_upper()])
+				alert = "The %s went hungry and made nothing. Give it %s today or it dies tonight." % [culture_name, _default_material_display_name(diet).to_upper()]
+			lines.append("Tank: " + alert)
+			new_cards.append({"alert": alert, "near": "tank:%s" % str(tank.get("id", ""))})
 			tank["tank_slots"] = slots
 			crafted_cards[tank_index] = tank
 			continue
@@ -6448,9 +6739,15 @@ func _get_loaded_enemy_loot_table(enemy_type: String) -> Array:
 		return []
 	return Array(enemy_loot_catalog.get(enemy_type, [])).duplicate(true)
 
+var _recipe_by_id_cache := {}
 func _get_loaded_recipe_by_id(recipe_id: String) -> Dictionary:
 	if recipe_id.is_empty() or recipe_catalog.is_empty():
 		return {}
+	if not _recipe_by_id_cache.has(recipe_id):
+		_recipe_by_id_cache[recipe_id] = _find_loaded_recipe_by_id(recipe_id)
+	return Dictionary(_recipe_by_id_cache[recipe_id]).duplicate(true)
+
+func _find_loaded_recipe_by_id(recipe_id: String) -> Dictionary:
 	for subject_key_variant in recipe_catalog.keys():
 		var subject_key := str(subject_key_variant)
 		var recipe_list_variant: Variant = recipe_catalog[subject_key_variant]
@@ -6490,7 +6787,13 @@ func _get_all_loaded_research_recipes() -> Array:
 			))
 	return loaded
 
+var _related_ids_cache := {}
 func _get_related_recipe_ids(subject_key: String) -> Array:
+	if not _related_ids_cache.has(subject_key):
+		_related_ids_cache[subject_key] = _find_related_recipe_ids(subject_key)
+	return Array(_related_ids_cache[subject_key]).duplicate()
+
+func _find_related_recipe_ids(subject_key: String) -> Array:
 	var related_ids: Array[String] = []
 	for recipe_variant in _get_all_loaded_research_recipes():
 		if typeof(recipe_variant) != TYPE_DICTIONARY:
@@ -7013,6 +7316,25 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 		"message": "Tank stopped and unloaded" if had_active_batch else "Tank unloaded",
 	}
 
+## "" when the culture in this tank has tonight's meal; else what it needs
+## ("NEEDS BIOMASS"). Shown on the tank card.
+func get_tank_feed_warning(tank_id: String) -> String:
+	var index := _find_crafted_card_index(tank_id)
+	if index == -1:
+		return ""
+	var tank: Dictionary = crafted_cards[index]
+	var slots := _normalize_saved_tank_slots(Dictionary(tank.get("tank_slots", {})))
+	var culture: Dictionary = Dictionary(slots.get("culture", {}))
+	if culture.is_empty():
+		return ""
+	var diet := TankProcessRulesData.feed_for_culture(str(culture.get("type", "")))
+	var feed: Dictionary = Dictionary(slots.get("feed", {}))
+	if str(feed.get("type", "")) == diet and int(feed.get("quantity", 0)) > 0:
+		return ""
+	if diet == "growth_medium" and int(tank.get("feed_nights_left", 0)) > 0:
+		return ""
+	return "NEEDS %s" % _default_material_display_name(diet).to_upper()
+
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
 	var into_day := fmod(get_run_clock(), DAY_LENGTH_SECONDS)
@@ -7024,6 +7346,9 @@ func get_active_tank_batches() -> Array:
 			continue
 		var spec := TankProcessRulesData.process_for_culture_and_recipe(Dictionary(tank.get("tank_slots", {})))
 		if spec.is_empty():
+			continue
+		# No bar while tonight's meal is missing: the night would not count.
+		if not get_tank_feed_warning(str(tank.get("id", ""))).is_empty():
 			continue
 		var needed := TankProcessRulesData.nights_for_process(str(spec.get("process_id", "")))
 		var done := int(tank.get("tank_nights", 0))

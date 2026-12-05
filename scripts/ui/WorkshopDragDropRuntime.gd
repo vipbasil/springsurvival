@@ -63,21 +63,13 @@ static func handle_bot_drop(
 	var result := {"handled": false, "message": "", "action": ""}
 	if bot_index == -1:
 		return result
-	if not target_location.is_empty():
-		var location_id := str(target_location.get("location_id", ""))
-		var location_card: Dictionary = Dictionary(target_location.get("card_data", {}))
-		var location_title := str(location_card.get("type", "site")).replace("_", " ").to_upper()
-		var blocker := str(get_bot_launch_blocker.call(bot_index))
-		result["handled"] = true
-		result["target_bot"] = bot_index
-		if blocker.is_empty():
-			if bool(launch_bot_to_location.call(bot_index, location_id)):
-				result["action"] = "dispatch_location"
-				result["location_id"] = location_id
-				result["message"] = "%s dispatched to %s" % [str(bot_index), location_title]
-			return result
-		result["action"] = "blocked"
-		result["message"] = blocker
+	# A drone is launched only from the ROUTE TABLE (the map). Dropped on a
+	# place card it just lies there like any card; a tape that walks to a
+	# known place and PCKs there makes it the target on its own.
+	if not target_location.is_empty() and not in_route_machine:
+		if in_table_workspace:
+			result["handled"] = true
+			result["action"] = "table_place"
 		return result
 	if in_route_machine:
 		result["handled"] = true

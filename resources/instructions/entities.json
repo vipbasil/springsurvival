@@ -199,8 +199,8 @@
       "role": "passive sensor: contact"
     },
     {
-      "id": "vane_nose",
-      "label": "Vane Nose",
+      "id": "scent_tube",
+      "label": "Scent Tube",
       "card_kind": "equipment",
       "role": "passive sensor: creature smell"
     },
