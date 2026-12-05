@@ -111,6 +111,11 @@ var _study_hold_signature := ""
 var _study_status: Dictionary = {}
 var _study_status_logged := ""
 var _blueprint_craft_cooldown := BLUEPRINT_CRAFT_INTERVAL
+## Foraging (#13): the operator on a known place card gathers for FORAGE_SECONDS.
+const FORAGE_SECONDS := 30.0
+var _forage_location_id := ""
+var _forage_cooldown := FORAGE_SECONDS
+var _forage_blocked_key := ""
 ## The blueprint being crafted and how long it takes (recipes differ: rations 90 s).
 var _blueprint_craft_key := ""
 var _blueprint_craft_duration := BLUEPRINT_CRAFT_INTERVAL
@@ -539,6 +544,7 @@ func _process(delta: float):
 		_shelter_leak_tick_cooldown = SHELTER_LEAK_TICK_INTERVAL
 	_tick_charge_machine(delta)
 	_tick_route_scan(delta)
+	_tick_forage(delta)
 	_tick_journal_research(delta)
 	_tick_blueprint_crafting(delta)
 	_tick_tank_process(delta)
@@ -676,6 +682,64 @@ func _tick_charge_machine(delta: float):
 			}))
 		_trigger_research_card_feedback("bot", target_bot)
 		EventBus.log_message.emit("%s +%d power, operator -%d energy" % [_bot_display_name(target_bot), int(charge_result.get("charged", 0)), int(charge_result.get("operator_energy_cost", 0))])
+	queue_redraw()
+
+## The place card the operator stands on (operator on top, overlapping it).
+func _get_operator_forage_place(rect: Rect2) -> Dictionary:
+	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
+	for card_info in _get_table_visual_cards(rect):
+		if str(card_info.get("kind", "")) != "location":
+			continue
+		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), operator_rect, 0.30):
+			return card_info
+	return {}
+
+func _tick_forage(delta: float) -> void:
+	if not is_instance_valid(map_region):
+		return
+	var rect := _rect_in_root(map_region)
+	_ensure_table_layout(rect)
+	var place := {}
+	if _active_drag.is_empty() and _get_active_blueprint_craft_state(rect).is_empty():
+		place = _get_operator_forage_place(rect)
+	var location_id := str(Dictionary(place.get("card_data", {})).get("id", place.get("location_id", "")))
+	if place.is_empty() or location_id.is_empty():
+		_forage_location_id = ""
+		_forage_blocked_key = ""
+		_forage_cooldown = FORAGE_SECONDS
+		return
+	var place_rect := Rect2(place.get("rect", Rect2()))
+	var blocker := GameState.get_forage_blocker(location_id)
+	if not blocker.is_empty():
+		if _forage_blocked_key != location_id + blocker:
+			_forage_blocked_key = location_id + blocker
+			_show_bubble("forage", place_rect, "Cannot forage", blocker)
+		_forage_location_id = ""
+		_forage_cooldown = FORAGE_SECONDS
+		return
+	_forage_blocked_key = ""
+	if location_id != _forage_location_id:
+		_forage_location_id = location_id
+		_forage_cooldown = FORAGE_SECONDS
+	_forage_cooldown -= delta
+	queue_redraw()
+	if _forage_cooldown > 0.0:
+		return
+	_forage_cooldown = FORAGE_SECONDS
+	var result := GameState.resolve_operator_forage(location_id)
+	if not bool(result.get("ok", false)):
+		_show_bubble("forage", place_rect, "Cannot forage", str(result.get("message", "")))
+		return
+	var found: Dictionary = Dictionary(result.get("found", {}))
+	if not str(found.get("id", "")).is_empty():
+		_place_generated_material_card(str(found.get("id", "")), place_rect)
+	var enemy: Dictionary = Dictionary(result.get("enemy", {}))
+	var message := str(result.get("message", ""))
+	if not str(enemy.get("id", "")).is_empty():
+		_place_generated_enemy_card(str(enemy.get("id", "")), place_rect)
+		message += ". %s followed the operator home" % str(enemy.get("display_name", "Something")).to_upper()
+	EventBus.log_message.emit(message)
+	_show_bubble("forage", place_rect, "Foraged" if not found.is_empty() else "Nothing found", message + ".", "info" if enemy.is_empty() else "warn")
 	queue_redraw()
 
 func _tick_route_scan(delta: float):
@@ -3668,6 +3732,14 @@ func _get_active_process_states(rect: Rect2) -> Array:
 			"cooldown": _charge_production_cooldown,
 			"duration": CHARGE_PRODUCTION_INTERVAL,
 		})
+	if not _forage_location_id.is_empty():
+		var forage_place := _get_operator_forage_place(rect)
+		if not forage_place.is_empty():
+			states.append({
+				"rect": Rect2(forage_place.get("rect", Rect2())),
+				"cooldown": _forage_cooldown,
+				"duration": FORAGE_SECONDS,
+			})
 	if _is_route_scan_operating() and GameState.can_operator_scan_route():
 		states.append({
 			"rect": Rect2(_table_route_position, CARD_SIZE),

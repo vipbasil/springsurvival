@@ -3550,6 +3550,63 @@ const OPERATOR_TRIP_FINDS := [
 func can_operator_scan_route() -> bool:
 	return is_run_active() and int(operator_state.get("energy", 0)) >= OPERATOR_TRIP_ENERGY
 
+## Foraging (#13): the operator stacked on a known place within walking
+## distance gathers what grows there. It is a trip (energy, tracks) and the
+## place's creatures may follow; drones forage the same stock with PCK.
+const FORAGE_TYPES := ["biomass", "algae", "mushrooms", "fiber"]
+const FORAGE_ENCOUNTER_BONUS := 0.12
+const FOOD_PICKUP_TYPES := ["dry_rations", "energy_bar", "biomass", "mushrooms", "algae"]
+const FOOD_PICKUP_ENCOUNTER_BONUS := 0.15
+
+func get_forage_blocker(location_id: String) -> String:
+	if not is_run_active():
+		return "The run is over."
+	if int(operator_state.get("energy", 0)) < OPERATOR_TRIP_ENERGY:
+		return "Too tired to walk out: eat or rest first."
+	var site := get_valley_site(location_id)
+	if site.is_empty():
+		return "That place is not on the valley map."
+	var steps := get_shelter_position().distance_to(_site_position(site))
+	if steps > OPERATOR_WALK_RADIUS + 0.01:
+		return "Too far to walk (%d steps, the operator walks %d). Send a drone with PCK." % [roundi(steps), roundi(OPERATOR_WALK_RADIUS)]
+	var grows := false
+	for entry in Array(LOCATION_SCAVENGE_TABLES.get(str(site.get("type", "")), [])):
+		if str(Dictionary(entry).get("type", "")) in FORAGE_TYPES:
+			grows = true
+	if not grows:
+		return "Nothing grows at the %s to forage." % str(site.get("type", "place")).to_upper()
+	return ""
+
+func resolve_operator_forage(location_id: String) -> Dictionary:
+	var blocker := get_forage_blocker(location_id)
+	if not blocker.is_empty():
+		return {"ok": false, "message": blocker}
+	var site := get_valley_site(location_id)
+	var site_type := str(site.get("type", ""))
+	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
+	if int(operator_state.get("energy", 0)) <= 0:
+		operator_state["status"] = "exhausted"
+	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
+	bump_campaign_stat("operator_trips")
+	bump_campaign_stat("forage_trips")
+	var stock: Dictionary = Dictionary(site.get("stock", {}))
+	var chance := 0.5 + 0.4 * ValleyRulesData.richness(stock)
+	var drop := _roll_location_scavenge_drop(site_type, 1, location_id, FORAGE_TYPES, [], chance)
+	var found := {}
+	var message := "Nothing to gather at the %s today" % site_type.to_upper()
+	if not drop.is_empty():
+		found = _add_material_card({"type": str(drop.get("type", "")), "quantity": maxi(int(drop.get("quantity", 1)), 1), "source_location_type": site_type})
+		message = "Foraged at the %s: %dx %s" % [site_type.to_upper(), int(found.get("quantity", 1)), str(drop.get("type", "")).replace("_", " ").to_upper()]
+	elif not ValleyRulesData.has_living_left(stock):
+		message = "The %s is picked clean; it grows back night by night" % site_type.to_upper()
+	var follower := _roll_location_encounter_card(site_type, location_id, FORAGE_ENCOUNTER_BONUS)
+	if not follower.is_empty():
+		enemy_cards.append(follower)
+	save_programmed_cartridges()
+	EventBus.operator_state_changed.emit(get_operator_state())
+	EventBus.outside_world_changed.emit()
+	return {"ok": true, "message": message, "found": found, "enemy": follower}
+
 func resolve_operator_scan() -> Dictionary:
 	if not can_operator_scan_route():
 		return {}
@@ -5318,7 +5375,9 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 	state["mission_pickup_attempts"] = pickup_attempts
 	var pending_drops: Array = Array(state.get("pending_salvage_drops", [])).duplicate(true)
 	var message_parts: Array = ["PCK attempt %d at %s" % [pickup_attempts, mission_location_type.to_upper()]]
-	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id)
+	# At a pond, field or nest a drone forages: the living stock comes first (#13).
+	var prefer: Array = FORAGE_TYPES if mission_location_type in ValleyRulesData.LIVING_PLACES else []
+	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id, [], prefer)
 	if not drop_entry.is_empty():
 		_add_pending_salvage_drop(pending_drops, drop_entry)
 		state["pending_salvage_drops"] = pending_drops
@@ -5337,7 +5396,9 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 		message_parts.append("picked clean")
 	else:
 		message_parts.append("no salvage")
-	var enemy_card := _roll_location_encounter_card(mission_location_type, mission_location_id)
+	# Food taken from a place draws its creatures (#13).
+	var food_bonus := FOOD_PICKUP_ENCOUNTER_BONUS if str(drop_entry.get("type", "")) in FOOD_PICKUP_TYPES else 0.0
+	var enemy_card := _roll_location_encounter_card(mission_location_type, mission_location_id, food_bonus)
 	if not enemy_card.is_empty():
 		enemy_cards.append(enemy_card)
 		state["mission_encounters"] = int(state.get("mission_encounters", 0)) + 1
@@ -5363,13 +5424,23 @@ func _add_pending_salvage_drop(pending_drops: Array, drop_entry: Dictionary) -> 
 
 ## A pickup at a place: only what its stock still holds, and finds thin out
 ## as the place empties.
-func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1, location_id: String = "") -> Dictionary:
+## only_types: take only these (foraging); prefer_types: take these first
+## while the place still holds any (a drone at a living place).
+func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1, location_id: String = "", only_types: Array = [], prefer_types: Array = [], forced_chance: float = -1.0) -> Dictionary:
 	var drop_table: Array = Array(LOCATION_SCAVENGE_TABLES.get(location_type, []))
 	var site_index := _find_site_index(location_id)
 	var stock: Dictionary = {}
 	if site_index >= 0:
 		stock = Dictionary(Dictionary(valley_sites[site_index]).get("stock", {}))
 		drop_table = ValleyRulesData.available_entries(drop_table, stock)
+	if not only_types.is_empty() or not prefer_types.is_empty():
+		var wanted := only_types if not only_types.is_empty() else prefer_types
+		var filtered: Array = []
+		for entry in drop_table:
+			if str(Dictionary(entry).get("type", "")) in wanted:
+				filtered.append(entry)
+		if not filtered.is_empty() or not only_types.is_empty():
+			drop_table = filtered
 	if drop_table.is_empty():
 		return {}
 	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, 0.28))
@@ -5377,6 +5448,8 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 		base_chance *= 0.4 + 0.6 * ValleyRulesData.richness(stock)
 	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * 0.08, 0.0)
 	var success_chance := clampf(base_chance - attempt_penalty, 0.05, 0.90)
+	if forced_chance >= 0.0:
+		success_chance = forced_chance
 	if randf() > success_chance:
 		return {}
 	var drop_entry := _roll_weighted_material_drop_entry(drop_table)
@@ -5423,11 +5496,11 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 		"source_location_type": location_type,
 	}
 
-func _roll_location_encounter_card(location_type: String, location_id: String) -> Dictionary:
+func _roll_location_encounter_card(location_type: String, location_id: String, bonus: float = 0.0) -> Dictionary:
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(location_type, {}))
 	if encounter_def.is_empty():
 		return {}
-	if randf() > _get_location_encounter_chance(encounter_def):
+	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, 0.9):
 		return {}
 	if _find_site_index(location_id) >= 0:
 		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
