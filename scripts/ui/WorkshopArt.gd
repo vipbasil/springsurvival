@@ -223,6 +223,7 @@ static var _equipment_whisker_art: Texture2D = null
 static var _equipment_scent_tube_art: Texture2D = null
 static var _equipment_light_cell_art: Texture2D = null
 static var _equipment_spring_scale_art: Texture2D = null
+static var _equipment_tension_gauge_art: Texture2D = null
 static var _material_dry_rations_art: Texture2D = null
 static var _material_medicine_art: Texture2D = null
 static var _material_growth_medium_art: Texture2D = null
@@ -821,6 +822,10 @@ static func _get_drone_texture(drone_type: String) -> Texture2D:
 
 static func _get_equipment_texture(equipment_type: String) -> Texture2D:
 	match equipment_type:
+		"tension_gauge":
+			if _equipment_tension_gauge_art == null:
+				_equipment_tension_gauge_art = load_svg_texture("res://assets/cards/tension_gauge.svg")
+			return _equipment_tension_gauge_art
 		"spring_scale":
 			if _equipment_spring_scale_art == null:
 				_equipment_spring_scale_art = load_svg_texture("res://assets/cards/spring_scale.svg")
