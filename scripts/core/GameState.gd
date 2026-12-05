@@ -1142,6 +1142,7 @@ func note_held_subjects(unread: bool = true) -> void:
 func _seed_journal_subject(subject_key: String, unread: bool = false) -> void:
 	if subject_key.is_empty():
 		return
+	invalidate_journal_cache()
 	if _get_journal_entry_index(subject_key) != -1:
 		return
 	var subject_def := _get_research_subject_definition_by_key(subject_key)
@@ -2149,7 +2150,27 @@ func get_state_table_card_layout_key(kind: String, card_id: String) -> String:
 func get_journal_entries() -> Array:
 	return journal_entries.duplicate(true)
 
+## The journal's pages are built once and kept until something changes (a
+## save, a page read, a new subject) or a second passes: building them takes
+## a few hundred milliseconds, and the book redraws every frame.
+var _journal_cache: Array = []
+var _journal_cache_msec := -100000
+var _journal_cache_dirty := true
+const JOURNAL_CACHE_MAX_MSEC := 1000
+
+func invalidate_journal_cache() -> void:
+	_journal_cache_dirty = true
+
 func get_journal_display_entries() -> Array:
+	var now := Time.get_ticks_msec()
+	if not _journal_cache_dirty and now - _journal_cache_msec < JOURNAL_CACHE_MAX_MSEC:
+		return _journal_cache
+	_journal_cache = _build_journal_display_entries_now()
+	_journal_cache_msec = now
+	_journal_cache_dirty = false
+	return _journal_cache
+
+func _build_journal_display_entries_now() -> Array:
 	var entries := _build_research_journal_display_entries()
 	var known := {}
 	for entry_variant in entries:
@@ -2226,11 +2247,14 @@ func _build_journal_related_subjects(subject_key: String, related_recipe_ids: Ar
 		Callable(self, "is_journal_entry_unread")
 	)
 
+var _subject_def_cache := {}
 func _get_research_subject_definition_by_key(subject_key: String) -> Dictionary:
+	if _subject_def_cache.has(subject_key):
+		return Dictionary(_subject_def_cache[subject_key]).duplicate(true)
 	var subject := _build_research_subject_from_key(subject_key)
-	if subject.is_empty():
-		return {}
-	return _get_research_subject_definition(subject)
+	var definition := {} if subject.is_empty() else _get_research_subject_definition(subject)
+	_subject_def_cache[subject_key] = definition.duplicate(true)
+	return definition
 
 func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 	var normalized_key := _normalize_legacy_subject_key(subject_key)
@@ -2324,6 +2348,7 @@ func _get_discovered_journal_recipe_ids() -> Dictionary:
 func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key.is_empty():
 		return false
+	invalidate_journal_cache()
 	if subject_key == CAMPAIGN_PAGE_KEY:
 		var was_unread := bool(campaign.get("unread", false))
 		campaign["unread"] = false
@@ -3916,6 +3941,7 @@ func resolve_operator_scan() -> Dictionary:
 	return result
 
 func load_programmed_cartridges():
+	invalidate_journal_cache()
 	programmed_cartridges.clear()
 	_initialize_blank_slots()
 	_initialize_power_unit_slots()
@@ -4096,6 +4122,7 @@ func load_programmed_cartridges():
 	EventBus.operator_state_changed.emit(get_operator_state())
 
 func save_programmed_cartridges():
+	invalidate_journal_cache()
 	var save_path := _get_active_save_path()
 	if save_path.is_empty():
 		return
@@ -6712,9 +6739,15 @@ func _get_loaded_enemy_loot_table(enemy_type: String) -> Array:
 		return []
 	return Array(enemy_loot_catalog.get(enemy_type, [])).duplicate(true)
 
+var _recipe_by_id_cache := {}
 func _get_loaded_recipe_by_id(recipe_id: String) -> Dictionary:
 	if recipe_id.is_empty() or recipe_catalog.is_empty():
 		return {}
+	if not _recipe_by_id_cache.has(recipe_id):
+		_recipe_by_id_cache[recipe_id] = _find_loaded_recipe_by_id(recipe_id)
+	return Dictionary(_recipe_by_id_cache[recipe_id]).duplicate(true)
+
+func _find_loaded_recipe_by_id(recipe_id: String) -> Dictionary:
 	for subject_key_variant in recipe_catalog.keys():
 		var subject_key := str(subject_key_variant)
 		var recipe_list_variant: Variant = recipe_catalog[subject_key_variant]
@@ -6754,7 +6787,13 @@ func _get_all_loaded_research_recipes() -> Array:
 			))
 	return loaded
 
+var _related_ids_cache := {}
 func _get_related_recipe_ids(subject_key: String) -> Array:
+	if not _related_ids_cache.has(subject_key):
+		_related_ids_cache[subject_key] = _find_related_recipe_ids(subject_key)
+	return Array(_related_ids_cache[subject_key]).duplicate()
+
+func _find_related_recipe_ids(subject_key: String) -> Array:
 	var related_ids: Array[String] = []
 	for recipe_variant in _get_all_loaded_research_recipes():
 		if typeof(recipe_variant) != TYPE_DICTIONARY:
