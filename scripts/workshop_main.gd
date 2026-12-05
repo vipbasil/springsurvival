@@ -2687,11 +2687,6 @@ func _complete_bot_drag(drop_root: Vector2):
 		return
 	_selected_bot_index = bot_index
 	match str(bot_drop_result.get("action", "")):
-		"dispatch_location":
-			var location_id := str(bot_drop_result.get("location_id", ""))
-			_trigger_location_target_feedback(location_id)
-			EventBus.log_message.emit("%s dispatched to %s" % [_bot_display_name(bot_index), str(Dictionary(_get_drop_location_target_for_rect(drop_rect).get("card_data", {})).get("type", "site")).replace("_", " ").to_upper()])
-			return
 		"recover_prompt", "blocked":
 			EventBus.log_message.emit(str(bot_drop_result.get("message", "")))
 			if str(bot_drop_result.get("action", "")) == "blocked":
