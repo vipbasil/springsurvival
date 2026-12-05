@@ -210,8 +210,8 @@ static func _draw_journal_goals_page(
 		var card := Rect2(Vector2(left_page.position.x, y + 8.0), Vector2(left_page.size.x - 8.0, 0.0))
 		var how_lines := Array(wrap_text.call(str(goal.get("how", "")), card.size.x - 20.0, font_size_card_value + 1, 8))
 		card.size.y = 44.0 + float(how_lines.size()) * 18.0 + 48.0
-		canvas.draw_rect(card, Color(0.84, 0.78, 0.62))
-		canvas.draw_rect(card, panel_border, false, 2.0)
+		canvas.draw_rect(card, JN_PANEL)
+		canvas.draw_rect(Rect2(card.position, Vector2(4.0, card.size.y)), JN_OCHRE)
 		canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 26.0), str(goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_banner, steel_dark)
 		for line_index in range(how_lines.size()):
 			canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 50.0 + float(line_index) * 18.0), str(how_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, steel_dark)
@@ -259,7 +259,7 @@ static func _draw_journal_goals_page(
 			canvas.draw_line(box.position + Vector2(5.5, 11.0), box.position + Vector2(12.0, 1.0), steel_dark, 2.0)
 			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, tape_shade)
 		elif goal_index == current:
-			canvas.draw_rect(Rect2(Vector2(right_page.position.x - 4.0, row_y - 16.0), Vector2(right_page.size.x - 4.0, row_height)), Color(0.84, 0.78, 0.62))
+			canvas.draw_rect(Rect2(Vector2(right_page.position.x - 4.0, row_y - 16.0), Vector2(right_page.size.x - 4.0, row_height)), JN_PANEL)
 			canvas.draw_rect(box, steel_dark, false, 2.0)
 			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value + 1, steel_dark)
 		else:
@@ -346,7 +346,7 @@ static func _draw_journal_manual_page(
 			if item.has("link"):
 				# A chapter on the CONTENTS page.
 				var row := Rect2(Vector2(page.position.x, y - 14.0), Vector2(page.size.x - 8.0, 30.0))
-				canvas.draw_rect(row, Color(0.86, 0.81, 0.66))
+				canvas.draw_rect(row, JN_PANEL)
 				canvas.draw_rect(row, Color(panel_border, 0.6), false, 1.0)
 				canvas.draw_string(font, Vector2(row.position.x + 10.0, row.position.y + 20.0), str(item.get("head", "")), HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 40.0, font_size_card_value + 3, steel_dark)
 				canvas.draw_string(font, Vector2(row.end.x - 22.0, row.position.y + 21.0), ">", HORIZONTAL_ALIGNMENT_CENTER, 16.0, font_size_banner, steel_dark)
@@ -384,10 +384,10 @@ static func _draw_journal_study_strip(canvas: Control, left_page: Rect2, study: 
 		return
 	var font := ThemeDB.fallback_font
 	var strip := Rect2(Vector2(left_page.position.x, left_page.end.y - 48.0), Vector2(left_page.size.x - 8.0, 40.0))
-	canvas.draw_rect(strip, Color(0.84, 0.78, 0.62))
+	canvas.draw_rect(strip, JN_PANEL)
 	canvas.draw_rect(strip, panel_border, false, 1.0)
 	var risk := str(study.get("risk", "safe"))
-	var risk_ink: Color = {"safe": Color(0.13, 0.27, 0.55), "risky": Color(0.70, 0.40, 0.05), "dangerous": Color(0.70, 0.11, 0.09)}.get(risk, steel_dark)
+	var risk_ink: Color = {"safe": JN_STEEL, "risky": JN_OCHRE, "dangerous": JN_OCHRE}.get(risk, steel_dark)
 	var unlearned := int(study.get("unlearned", 0))
 	var done := bool(study.get("done", false))
 	var status := "ALL RECIPES KNOWN" if done else ("%d RECIPE%s UNKNOWN" % [unlearned, "" if unlearned == 1 else "S"] if unlearned > 0 else "NOTES ONLY")
@@ -399,7 +399,7 @@ static func _draw_journal_study_strip(canvas: Control, left_page: Rect2, study: 
 	var needed := maxi(int(study.get("steps_needed", 1)), 1)
 	var steps := int(study.get("steps", 0))
 	var bar := Rect2(Vector2(strip.position.x + 8.0, strip.end.y - 14.0), Vector2(strip.size.x - 100.0, 8.0))
-	canvas.draw_rect(bar, Color(0.93, 0.88, 0.76))
+	canvas.draw_rect(bar, JOURNAL_PAPER)
 	var fill := clampf(float(steps) / float(needed), 0.0, 1.0)
 	if fill > 0.0:
 		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * fill, bar.size.y)), steel_dark)
@@ -410,10 +410,17 @@ static func _draw_journal_study_strip(canvas: Control, left_page: Rect2, study: 
 
 const JournalNavData := preload("res://scripts/ui/JournalNav.gd")
 const JOURNAL_TAB_WIDTH := 84.0
-const JOURNAL_PAPER := Color(0.90, 0.84, 0.71)
-const JOURNAL_PAPER_HI := Color(0.96, 0.92, 0.84)
-const JOURNAL_TAB_IDLE := Color(0.79, 0.72, 0.56)
-const JOURNAL_OCHRE := Color(0.80, 0.66, 0.27)
+## Graphics pass (#8): the card palette only. Navy for text and frames, steel
+## for secondary things, ochre only for actions, new things and risk.
+const JN_NAVY := Color("#02273D")
+const JN_STEEL := Color("#678B9F")
+const JN_OCHRE := Color("#D56E0C")
+const JN_CREAM := Color("#F6E8C9")
+const JN_PANEL := Color(0.404, 0.545, 0.624, 0.14)
+const JOURNAL_PAPER := JN_CREAM
+const JOURNAL_PAPER_HI := JN_CREAM
+const JOURNAL_TAB_IDLE := JN_STEEL
+const JOURNAL_OCHRE := JN_OCHRE
 
 ## Draws the whole journal for a JournalNav place. Returns the click targets:
 ## [{rect, action, arg}] with actions close, back, prev, next, tab (section),
@@ -443,7 +450,20 @@ static func draw_journal_book(
 ) -> Array:
 	var hits: Array = []
 	var font := ThemeDB.fallback_font
-	canvas.draw_rect(Rect2(Vector2.ZERO, viewport_size), Color(0.02, 0.02, 0.03, 0.48))
+	# One palette and three type sizes (~16 / 12 / 10) for the whole book.
+	tape = JN_NAVY
+	panel_border = JN_NAVY
+	steel_dark = JN_NAVY
+	tape_shade = JN_STEEL
+	accent_dim = JN_OCHRE
+	font_size_banner = 16
+	font_size_card_value = 11
+	font_size_card_meta = 7
+	# New things: a quiet ochre dot, not a wobbling red "!".
+	draw_unread_badge = func(rect: Rect2, _style: String = "news") -> void:
+		canvas.draw_circle(rect.get_center(), 5.0, JN_OCHRE)
+		canvas.draw_arc(rect.get_center(), 5.0, 0.0, TAU, 14, JN_NAVY, 1.0)
+	canvas.draw_rect(Rect2(Vector2.ZERO, viewport_size), Color(0.01, 0.02, 0.04, 0.64))
 	# Tabs first, so the page covers their inner edge; the open tab is drawn
 	# over the page edge to join it.
 	var tab_x := page_rect.end.x - 6.0
@@ -460,23 +480,24 @@ static func draw_journal_book(
 			continue
 		canvas.draw_rect(tab, JOURNAL_TAB_IDLE)
 		canvas.draw_rect(tab, panel_border, false, 1.0)
-		_draw_journal_tab_label(canvas, tab, spec, entries, steel_dark, font_size_card_value, font_size_card_meta)
+		_draw_journal_tab_label(canvas, tab, spec, entries, JN_CREAM, font_size_card_value, font_size_card_meta)
 		hits.append({"rect": tab, "action": "tab", "arg": section_id})
 	canvas.draw_rect(page_rect, tape)
 	canvas.draw_rect(page_rect.grow(-6.0), JOURNAL_PAPER)
 	canvas.draw_rect(page_rect, panel_border, false, 2.0)
 	if open_tab.size.x > 0.0:
 		var joined := Rect2(open_tab.position - Vector2(8.0, 0.0), open_tab.size + Vector2(8.0, 0.0))
-		canvas.draw_rect(joined, JOURNAL_OCHRE)
+		# The open tab is the page itself, reaching out over the edge.
+		canvas.draw_rect(joined, JOURNAL_PAPER)
 		canvas.draw_rect(joined, panel_border, false, 1.0)
-		canvas.draw_rect(Rect2(joined.position + Vector2(0.0, 1.0), Vector2(10.0, joined.size.y - 2.0)), JOURNAL_OCHRE)
+		canvas.draw_rect(Rect2(joined.position + Vector2(0.0, 1.0), Vector2(10.0, joined.size.y - 2.0)), JOURNAL_PAPER)
 		_draw_journal_tab_label(canvas, open_tab, JournalNavData.section_def(str(nav.section)), entries, steel_dark, font_size_card_value, font_size_card_meta)
 
 	var spine_x := page_rect.position.x + page_rect.size.x * 0.5
 	var controls_top := page_rect.position.y + 12.0
 	var controls_bottom := page_rect.position.y + 38.0
-	canvas.draw_line(Vector2(page_rect.position.x + 16.0, controls_bottom), Vector2(page_rect.end.x - 16.0, controls_bottom), Color(0.67, 0.57, 0.35), 1.0)
-	canvas.draw_line(Vector2(spine_x, controls_bottom + 10.0), Vector2(spine_x, page_rect.end.y - 20.0), Color(0.67, 0.57, 0.35), 2.0)
+	canvas.draw_line(Vector2(page_rect.position.x + 16.0, controls_bottom), Vector2(page_rect.end.x - 16.0, controls_bottom), JN_STEEL, 1.0)
+	canvas.draw_line(Vector2(spine_x, controls_bottom + 10.0), Vector2(spine_x, page_rect.end.y - 20.0), JN_STEEL, 2.0)
 
 	# Top bar: BACK, < breadcrumb >, X.
 	if not Array(nav.history).is_empty():
@@ -495,9 +516,8 @@ static func draw_journal_book(
 		hits.append({"rect": next_rect, "action": "next", "arg": null})
 	canvas.draw_string(font, Vector2(crumb_left, controls_top + 15.0), str(nav.breadcrumb(entries)), HORIZONTAL_ALIGNMENT_CENTER, crumb_right - crumb_left, font_size_card_value + 2, steel_dark)
 	var close_rect := Rect2(Vector2(page_rect.end.x - 34.0, controls_top), Vector2(20.0, 20.0))
-	canvas.draw_rect(close_rect, Color(0.42, 0.18, 0.16))
-	canvas.draw_rect(close_rect.grow(-1.0), Color(0.31, 0.14, 0.13))
-	draw_outlined_text.call(close_rect.position + Vector2(0.0, 15.0), "X", HORIZONTAL_ALIGNMENT_CENTER, close_rect.size.x, font_size_banner, text_color, Color(0.12, 0.08, 0.06))
+	canvas.draw_rect(close_rect, JN_NAVY)
+	canvas.draw_string(font, Vector2(close_rect.position.x, close_rect.position.y + 15.0), "X", HORIZONTAL_ALIGNMENT_CENTER, close_rect.size.x, 14, JOURNAL_PAPER)
 	hits.append({"rect": close_rect, "action": "close", "arg": null})
 
 	var left_page := Rect2(page_rect.position + Vector2(20.0, 48.0), Vector2(page_rect.size.x * 0.5 - 32.0, page_rect.size.y - 64.0))
@@ -521,7 +541,7 @@ static func draw_journal_book(
 			return hits
 		"goals":
 			_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
-			hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, left_page.position.y + 262.0), left_page.end.x, "ABOUT", Array(entry.get("see", [])), panel_border, steel_dark, tape_shade, font_size_card_meta))
+			hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, left_page.end.y - 84.0), left_page.end.x, "ABOUT", Array(entry.get("see", [])), panel_border, steel_dark, tape_shade, font_size_card_meta))
 			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 			return hits
 		"now":
@@ -536,7 +556,7 @@ static func draw_journal_book(
 ## One line under the pages for what a click could not do (an unknown link).
 static func _draw_journal_note(canvas: Control, page_rect: Rect2, nav: RefCounted, font_size_card_meta: int) -> void:
 	if not str(nav.note).is_empty():
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 8.0), str(nav.note), HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 3, Color(0.55, 0.20, 0.12))
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 8.0), str(nav.note), HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 3, JN_OCHRE)
 
 ## LABEL chip chip chip..., wrapping; returns the hits.
 static func _draw_journal_chip_line(canvas: Control, origin: Vector2, right_edge: float, label: String, links: Array, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_card_meta: int, max_lines: int = 3) -> Array:
@@ -607,8 +627,7 @@ static func _draw_journal_now_page(canvas: Control, left_page: Rect2, right_page
 		var goals: Array = Array(goals_entry.get("goals", []))
 		var goal_index := int(goals_entry.get("goal_index", 0))
 		var box := Rect2(Vector2(left_page.position.x, y), Vector2(left_page.size.x - 8.0, 150.0))
-		canvas.draw_rect(box, Color(0.84, 0.78, 0.62))
-		canvas.draw_rect(box, panel_border, false, 1.0)
+		canvas.draw_rect(box, JN_PANEL)
 		if goal_index < goals.size():
 			var goal: Dictionary = Dictionary(goals[goal_index])
 			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 16.0), "GOAL  %d / %d" % [goal_index + 1, goals.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 2, tape_shade)
@@ -670,7 +689,7 @@ static func _draw_journal_subject_page(canvas: Control, left_page: Rect2, right_
 	var is_operator := str(entry.get("subject_kind", "")) == "operator"
 	var preview_size := Vector2(100.0, 122.0)
 	var preview_rect := Rect2(Vector2(left_page.position.x, left_page.position.y + 26.0), preview_size)
-	draw_entry_preview.call(preview_rect, entry)
+	_draw_card_scaled(canvas, draw_entry_preview, preview_rect, entry)
 	# Description beside the picture, notes below it.
 	var text_x := preview_rect.end.x + 12.0
 	var text_w := left_page.end.x - text_x - 6.0
@@ -808,8 +827,7 @@ static func _draw_journal_recipe_row(canvas: Control, rect: Rect2, row: Dictiona
 	var hits: Array = []
 	var font := ThemeDB.fallback_font
 	var ready := bool(row.get("ready", false))
-	canvas.draw_rect(rect, Color(0.86, 0.81, 0.66) if not ready else Color(0.82, 0.84, 0.64))
-	canvas.draw_rect(rect, Color(panel_border, 0.6), false, 1.0)
+	canvas.draw_rect(rect, (JN_PANEL if not ready else Color(JN_OCHRE, 0.16)))
 	var chip_size := font_size_card_meta + 3
 	var result_link := {"key": str(row.get("result_key", "")), "label": str(row.get("result", "")), "known": bool(row.get("result_known", false))}
 	var chip := draw_journal_chip(canvas, rect.position + Vector2(5.0, 4.0), result_link, steel_dark, panel_border, chip_size, true)
@@ -825,7 +843,7 @@ static func _draw_journal_recipe_row(canvas: Control, rect: Rect2, row: Dictiona
 			continue
 		var part_chip := draw_journal_chip(canvas, Vector2(x, rect.position.y + 4.0), part, steel_dark, panel_border, chip_size)
 		if part_chip.end.x > rect.end.x - 4.0:
-			canvas.draw_rect(part_chip.grow(1.0), Color(0.86, 0.81, 0.66))
+			canvas.draw_rect(part_chip.grow(1.0), JN_PANEL)
 			canvas.draw_string(font, Vector2(rect.end.x - 18.0, rect.position.y + 17.0), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, chip_size, steel_dark)
 			break
 		hits.append(_journal_link_hit(part_chip, part))
@@ -843,11 +861,11 @@ static func _draw_journal_recipe_row(canvas: Control, rect: Rect2, row: Dictiona
 	var missing: Array = Array(row.get("missing", []))
 	var copy_rect := Rect2(Vector2(rect.end.x - 62.0, y2), Vector2(58.0, 17.0))
 	if not missing.is_empty():
-		canvas.draw_string(font, Vector2(x + 4.0, y2 + 12.0), "missing: " + ", ".join(missing), HORIZONTAL_ALIGNMENT_LEFT, copy_rect.position.x - x - 8.0, font_size_card_meta + 2, Color(0.62, 0.18, 0.12))
+		canvas.draw_string(font, Vector2(x + 4.0, y2 + 12.0), "missing: " + ", ".join(missing), HORIZONTAL_ALIGNMENT_LEFT, copy_rect.position.x - x - 8.0, font_size_card_meta + 2, JN_OCHRE)
 	if not bool(row.get("copyable", false)):
 		canvas.draw_string(font, Vector2(copy_rect.position.x - 4.0, y2 + 12.0), "needs ?", HORIZONTAL_ALIGNMENT_RIGHT, copy_rect.size.x + 4.0, font_size_card_meta + 2, tape_shade)
 	elif can_copy:
-		canvas.draw_rect(copy_rect, Color(0.72, 0.78, 0.58))
+		canvas.draw_rect(copy_rect, JN_OCHRE)
 		canvas.draw_rect(copy_rect, panel_border, false, 1.0)
 		canvas.draw_string(font, Vector2(copy_rect.position.x, copy_rect.position.y + 12.0), "COPY", HORIZONTAL_ALIGNMENT_CENTER, copy_rect.size.x, font_size_card_meta + 3, steel_dark)
 		hits.append({"rect": copy_rect, "action": "copy", "arg": Dictionary(row.get("recipe", {}))})
@@ -877,7 +895,7 @@ static func draw_journal_chip(canvas: Control, origin: Vector2, link: Dictionary
 	var count_w := font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var rect := Rect2(origin, Vector2(6.0 + icon_w + (3.0 if known else 0.0) + text_w + count_w + 6.0, 18.0))
 	if known:
-		canvas.draw_rect(rect, Color(0.95, 0.91, 0.80) if not bold else Color(0.93, 0.86, 0.66))
+		canvas.draw_rect(rect, (JOURNAL_PAPER if not bold else Color(JN_OCHRE, 0.16)))
 		canvas.draw_rect(rect, Color(border, 0.7), false, 1.0)
 		var texture := _journal_subject_texture(str(link.get("key", "")))
 		var icon := Rect2(rect.position + Vector2(4.0, 2.0), Vector2(14.0, 14.0))
@@ -887,7 +905,7 @@ static func draw_journal_chip(canvas: Control, origin: Vector2, link: Dictionary
 		canvas.draw_line(Vector2(icon.end.x + 3.0, rect.end.y - 3.0), Vector2(icon.end.x + 3.0 + text_w, rect.end.y - 3.0), JOURNAL_OCHRE, 1.0)
 		if not count_text.is_empty():
 			var short := have >= 0 and have < need
-			canvas.draw_string(font, Vector2(icon.end.x + 3.0 + text_w, rect.position.y + 13.0), count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.70, 0.16, 0.12) if short else Color(ink, 0.7))
+			canvas.draw_string(font, Vector2(icon.end.x + 3.0 + text_w, rect.position.y + 13.0), count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, JN_OCHRE if short else Color(ink, 0.7))
 	else:
 		var grey := Color(ink, 0.4)
 		var x := rect.position.x
@@ -924,10 +942,20 @@ static func _journal_subject_texture(subject_key: String) -> Texture2D:
 			return WorkshopArtData._get_crafted_texture(type)
 	return WorkshopArtData.get_journal_category_texture(kind)
 
-static func _draw_journal_button(canvas: Control, rect: Rect2, label: String, panel_border: Color, ink: Color, font_size: int) -> void:
+## A card drawn smaller (a thumbnail, a page picture): drawn at full card size
+## and scaled down, so its layout (fixed pixel sizes) stays exact.
+const FULL_CARD := Vector2(128.0, 156.0)
+static func _draw_card_scaled(canvas: Control, draw_entry_preview: Callable, rect: Rect2, entry: Dictionary) -> void:
+	var scale := minf(rect.size.x / FULL_CARD.x, rect.size.y / FULL_CARD.y)
+	var origin := rect.position + (rect.size - FULL_CARD * scale) * 0.5
+	canvas.draw_set_transform(origin, 0.0, Vector2(scale, scale))
+	draw_entry_preview.call(Rect2(Vector2.ZERO, FULL_CARD), entry)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+static func _draw_journal_button(canvas: Control, rect: Rect2, label: String, panel_border: Color, _ink: Color, font_size: int) -> void:
 	canvas.draw_rect(rect, JOURNAL_TAB_IDLE)
 	canvas.draw_rect(rect, panel_border, false, 1.0)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.5 + float(font_size) * 0.36), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, font_size, ink)
+	canvas.draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.5 + float(font_size) * 0.36), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, font_size, JN_CREAM)
 
 static func _draw_journal_tab_label(canvas: Control, tab: Rect2, spec: Dictionary, entries: Array, ink: Color, font_size_card_value: int, font_size_card_meta: int) -> void:
 	var font := ThemeDB.fallback_font
@@ -955,9 +983,9 @@ static func _draw_journal_section_grid(canvas: Control, left_page: Rect2, right_
 		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 3).x + 16.0
 		var filter_rect := Rect2(Vector2(filter_x, left_page.position.y), Vector2(width, 18.0))
 		var active := str(nav.filter) == str(filter_spec[0])
-		canvas.draw_rect(filter_rect, JOURNAL_OCHRE if active else JOURNAL_TAB_IDLE)
+		canvas.draw_rect(filter_rect, JN_NAVY if active else JOURNAL_TAB_IDLE)
 		canvas.draw_rect(filter_rect, panel_border, false, 1.0)
-		canvas.draw_string(font, Vector2(filter_rect.position.x, filter_rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_CENTER, filter_rect.size.x, font_size_card_meta + 3, steel_dark)
+		canvas.draw_string(font, Vector2(filter_rect.position.x, filter_rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_CENTER, filter_rect.size.x, font_size_card_meta + 3, JN_CREAM)
 		hits.append({"rect": filter_rect, "action": "filter", "arg": str(filter_spec[0])})
 		filter_x = filter_rect.end.x + 6.0
 	left_page = Rect2(left_page.position + Vector2(0.0, 26.0), left_page.size - Vector2(0.0, 26.0))
@@ -998,11 +1026,11 @@ static func _draw_journal_section_grid(canvas: Control, left_page: Rect2, right_
 		var card_rect := Rect2(Vector2(cell.position.x + (cell.size.x - card_w) * 0.5, cell.position.y), Vector2(card_w, card_h))
 		var locked := bool(entry.get("locked", false))
 		if locked:
-			canvas.draw_rect(card_rect, Color(0.84, 0.79, 0.67))
+			canvas.draw_rect(card_rect, JN_PANEL)
 			canvas.draw_rect(card_rect, Color(panel_border, 0.5), false, 1.0)
 			canvas.draw_string(font, Vector2(card_rect.position.x, card_rect.get_center().y + 12.0), "?", HORIZONTAL_ALIGNMENT_CENTER, card_rect.size.x, 34, Color(steel_dark, 0.35))
 			continue
-		draw_entry_preview.call(card_rect, entry)
+		_draw_card_scaled(canvas, draw_entry_preview, card_rect, entry)
 		var name_lines := Array(wrap_text.call(str(entry.get("title", "")).to_upper(), cell.size.x, font_size_card_meta + 3, 2))
 		for line_index in range(name_lines.size()):
 			canvas.draw_string(font, Vector2(cell.position.x, card_rect.end.y + 13.0 + float(line_index) * 11.0), str(name_lines[line_index]), HORIZONTAL_ALIGNMENT_CENTER, cell.size.x, font_size_card_meta + 3, steel_dark)
