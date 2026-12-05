@@ -322,6 +322,7 @@ static func _draw_journal_manual_page(
 	left_page: Rect2,
 	right_page: Rect2,
 	entry: Dictionary,
+	panel_border: Color,
 	steel_dark: Color,
 	tape_shade: Color,
 	accent_dim: Color,
@@ -330,7 +331,8 @@ static func _draw_journal_manual_page(
 	font_size_card_meta: int,
 	wrap_text: Callable,
 	draw_outlined_text: Callable
-) -> void:
+) -> Array:
+	var hits: Array = []
 	var font := ThemeDB.fallback_font
 	var paper_hi := Color(0.96, 0.92, 0.84)
 	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "MANUAL")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, paper_hi)
@@ -341,6 +343,16 @@ static func _draw_journal_manual_page(
 		var y := page.position.y + (40.0 if side == 0 else 18.0)
 		for item_variant in items:
 			var item: Dictionary = Dictionary(item_variant)
+			if item.has("link"):
+				# A chapter on the CONTENTS page.
+				var row := Rect2(Vector2(page.position.x, y - 14.0), Vector2(page.size.x - 8.0, 30.0))
+				canvas.draw_rect(row, Color(0.86, 0.81, 0.66))
+				canvas.draw_rect(row, Color(panel_border, 0.6), false, 1.0)
+				canvas.draw_string(font, Vector2(row.position.x + 10.0, row.position.y + 20.0), str(item.get("head", "")), HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 40.0, font_size_card_value + 3, steel_dark)
+				canvas.draw_string(font, Vector2(row.end.x - 22.0, row.position.y + 21.0), ">", HORIZONTAL_ALIGNMENT_CENTER, 16.0, font_size_banner, steel_dark)
+				hits.append({"rect": row, "action": "open", "arg": str(item.get("link", ""))})
+				y += 38.0
+				continue
 			var x := page.position.x
 			var hole_bits := str(item.get("holes", ""))
 			if not hole_bits.is_empty():
@@ -355,11 +367,15 @@ static func _draw_journal_manual_page(
 			y += line_height + 1.0
 			for paragraph in str(item.get("text", "")).split("\n"):
 				for text_line in Array(wrap_text.call(str(paragraph), page.size.x - 12.0, font_size_card_meta + 3, 6)):
-					if y > page.end.y - 30.0:
+					if y > page.end.y - 60.0:
 						break
 					canvas.draw_string(font, Vector2(page.position.x, y), str(text_line), HORIZONTAL_ALIGNMENT_LEFT, page.size.x - 12.0, font_size_card_meta + 3, steel_dark)
 					y += line_height - 2.0
 			y += 9.0
+	var see: Array = Array(entry.get("see_links", []))
+	if not see.is_empty():
+		hits.append_array(_draw_journal_chip_line(canvas, Vector2(right_page.position.x, right_page.end.y - 50.0), right_page.end.x, "SEE", see, panel_border, steel_dark, tape_shade, font_size_card_meta, 2))
+	return hits
 
 ## Foot of a subject's left page: how far the study is, how risky it is, and
 ## how much is still unknown.
@@ -389,216 +405,6 @@ static func _draw_journal_study_strip(canvas: Control, left_page: Rect2, study: 
 		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * fill, bar.size.y)), steel_dark)
 	canvas.draw_rect(bar, panel_border, false, 1.0)
 	canvas.draw_string(font, Vector2(strip.position.x, strip.end.y - 6.0), "%d / %d STEPS" % [steps, needed], HORIZONTAL_ALIGNMENT_RIGHT, strip.size.x - 8.0, font_size_card_meta + 2, tape_shade)
-
-static func _draw_journal_entry_sections(
-	canvas: Control,
-	left_page: Rect2,
-	preview_rect: Rect2,
-	entry: Dictionary,
-	steel_dark: Color,
-	tape_shade: Color,
-	font_size_card_value: int,
-	font_size_card_meta: int,
-	wrap_text: Callable
-) -> void:
-	var lower_rect := Rect2(Vector2(left_page.position.x, preview_rect.end.y + 14.0), Vector2(left_page.size.x, left_page.end.y - (preview_rect.end.y + 24.0) - 48.0))
-	var sections: Array = Array(entry.get("notes_sections", []))
-	if sections.is_empty():
-		sections = [{"title": "SUMMARY", "text": str(entry.get("description", ""))}]
-	_draw_journal_section_list(canvas, lower_rect, sections, 0, 6, steel_dark, tape_shade, font_size_card_value, font_size_card_meta, wrap_text)
-
-static func _draw_journal_section_list(
-	canvas: Control,
-	rect: Rect2,
-	sections: Array,
-	start_index: int,
-	max_sections: int,
-	steel_dark: Color,
-	tape_shade: Color,
-	font_size_card_value: int,
-	font_size_card_meta: int,
-	wrap_text: Callable
-) -> int:
-	var y := rect.position.y
-	var drawn := 0
-	for section_index in range(start_index, sections.size()):
-		if drawn >= max_sections:
-			return section_index
-		var section: Dictionary = Dictionary(sections[section_index])
-		var title := str(section.get("title", "NOTES"))
-		var text := str(section.get("text", "")).strip_edges()
-		if text.is_empty():
-			continue
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, y + 12.0), title, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x, font_size_card_meta + 2, tape_shade)
-		# "\n" starts a new line (the TANK's process table); a section may allow more lines.
-		var max_lines := int(section.get("max_lines", 4 if rect.size.y > 120.0 else 3))
-		var lines: Array = []
-		for paragraph in text.split("\n"):
-			if lines.size() >= max_lines:
-				break
-			lines.append_array(Array(wrap_text.call(paragraph, rect.size.x - 4.0, font_size_card_value, max_lines - lines.size())))
-		for line_index in range(lines.size()):
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, y + 28.0 + float(line_index) * 15.0), str(lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 4.0, font_size_card_value, steel_dark)
-		y += 28.0 + float(lines.size()) * 15.0 + 8.0
-		drawn += 1
-	return sections.size()
-
-static func _draw_journal_recipe_panel(
-	canvas: Control,
-	right_page: Rect2,
-	entry: Dictionary,
-	recipe_page_index: int,
-	panel_border: Color,
-	steel_dark: Color,
-	tape_shade: Color,
-	text_color: Color,
-	font_size_banner: int,
-	font_size_card_value: int,
-	font_size_card_meta: int,
-	location_textures: Dictionary,
-	wrap_text: Callable,
-	draw_outlined_text: Callable,
-	draw_unread_badge: Callable,
-	can_copy: bool = true
-) -> Dictionary:
-	var result := {
-		"recipe_page_index": recipe_page_index,
-		"recipe_click_rects": [],
-		"related_click_rects": [],
-		"recipe_prev_rect": Rect2(),
-		"recipe_next_rect": Rect2(),
-	}
-	if str(entry.get("subject_kind", "")) == "operator":
-		var epitaph_lines := Array(wrap_text.call(str(entry.get("description", "")), right_page.size.x - 16.0, font_size_card_value + 1, 8))
-		for line_index in range(epitaph_lines.size()):
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x, right_page.position.y + 44.0 + float(line_index) * 18.0), str(epitaph_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 16.0, font_size_card_value + 1, steel_dark)
-		return result
-	var recipe_click_rects: Array = []
-	var related_click_rects: Array = []
-	var recipes: Array = Array(entry.get("recipes", []))
-	var related_subjects: Array = Array(entry.get("related_subjects", []))
-	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "RECIPES", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
-	var page_size := 1
-	var recipe_card_height := 136.0
-	var recipes_panel_height := recipe_card_height
-	if recipes.is_empty():
-		var no_result_lines := Array(wrap_text.call("No stable formula recorded yet. Further research may still fail, but can surface a usable blueprint.", right_page.size.x - 16.0, font_size_card_value, 6))
-		for line_index in range(no_result_lines.size()):
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x, right_page.position.y + 40.0 + float(line_index) * 16.0), str(no_result_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 16.0, font_size_card_value, steel_dark)
-	else:
-		var page_count := maxi(int(ceili(float(recipes.size()) / float(page_size))), 1)
-		var clamped_recipe_page_index := clampi(recipe_page_index, 0, page_count - 1)
-		result["recipe_page_index"] = clamped_recipe_page_index
-		var start_index := clamped_recipe_page_index * page_size
-		var end_index := mini(start_index + page_size, recipes.size())
-		for recipe_index in range(start_index, end_index):
-			var recipe: Dictionary = Dictionary(recipes[recipe_index])
-			var recipe_state := str(recipe.get("state", "locked"))
-			var recipe_locked := recipe_state == "locked"
-			var recipe_partial := recipe_state == "partial"
-			var recipe_complete := recipe_state == "complete"
-			var recipe_rect := Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0), Vector2(right_page.size.x - 10.0, recipe_card_height))
-			var fill := Color(0.78, 0.73, 0.60)
-			if recipe_complete:
-				fill = Color(0.84, 0.78, 0.62)
-			elif recipe_partial:
-				fill = Color(0.81, 0.75, 0.58)
-			canvas.draw_rect(recipe_rect, fill)
-			canvas.draw_rect(recipe_rect, panel_border, false, 1.0)
-			var result_name := str(recipe.get("result", "UNKNOWN"))
-			var state_label := "LOCKED"
-			var state_color := Color(0.72, 0.68, 0.60)
-			if recipe_partial:
-				state_label = "PARTIAL"
-				state_color = Color(0.74, 0.58, 0.24)
-			elif recipe_complete:
-				state_label = "COMPLETE"
-				state_color = Color(0.36, 0.54, 0.28)
-			var state_rect := Rect2(Vector2(recipe_rect.end.x - 72.0, recipe_rect.position.y + 6.0), Vector2(66.0, 16.0))
-			canvas.draw_rect(state_rect, state_color)
-			canvas.draw_rect(state_rect, panel_border, false, 1.0)
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(state_rect.position.x, state_rect.position.y + 12.0), state_label, HORIZONTAL_ALIGNMENT_CENTER, state_rect.size.x, font_size_card_meta + 1, text_color)
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 16.0), result_name, HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 88.0, font_size_card_value + 2, steel_dark)
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 32.0), "REQUIRES", HORIZONTAL_ALIGNMENT_LEFT, recipe_rect.size.x - 16.0, font_size_card_meta + 2, tape_shade)
-			var formula_rect := Rect2(Vector2(recipe_rect.position.x + 8.0, recipe_rect.position.y + 40.0), Vector2(recipe_rect.size.x - 16.0, 62.0))
-			canvas.draw_rect(formula_rect, Color(0.90, 0.84, 0.70))
-			canvas.draw_rect(formula_rect.grow(-1.0), Color(0.94, 0.89, 0.76))
-			canvas.draw_rect(formula_rect, panel_border, false, 1.0)
-			var recipe_formula_parts: Array = Array(recipe.get("formula_parts", []))
-			if recipe_formula_parts.is_empty():
-				recipe_formula_parts = Array(recipe.get("parts", []))
-			WorkshopArtData.draw_formula_token_chips(canvas, formula_rect.grow(-6.0), recipe_formula_parts, location_textures)
-			var action_rect := Rect2(Vector2(recipe_rect.position.x + 8.0, recipe_rect.end.y - 24.0), Vector2(recipe_rect.size.x - 16.0, 16.0))
-			var action_fill := Color(0.76, 0.71, 0.58)
-			var action_text := "RESEARCH REQUIRED"
-			if recipe_partial:
-				action_fill = Color(0.77, 0.70, 0.54)
-				action_text = "MORE SUBJECTS NEEDED"
-			elif recipe_complete and not can_copy:
-				action_text = "COPY IT AT THE SHELTER"
-			elif recipe_complete:
-				action_fill = Color(0.72, 0.78, 0.58)
-				action_text = "COPY BLUEPRINT"
-			canvas.draw_rect(action_rect, action_fill)
-			canvas.draw_rect(action_rect, panel_border, false, 1.0)
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(action_rect.position.x, action_rect.position.y + 12.0), action_text, HORIZONTAL_ALIGNMENT_CENTER, action_rect.size.x, font_size_card_meta + 2, steel_dark)
-			if bool(recipe.get("unread", false)) and not recipe_locked:
-				draw_unread_badge.call(Rect2(Vector2(state_rect.position.x - 20.0, state_rect.position.y + 1.0), Vector2(14.0, 14.0)))
-			if recipe_complete and can_copy:
-				recipe_click_rects.append({"rect": action_rect, "recipe": recipe})
-		if page_count > 1:
-			if clamped_recipe_page_index > 0:
-				var recipe_prev_rect := Rect2(Vector2(right_page.position.x, right_page.position.y + 36.0 + recipes_panel_height + 6.0), Vector2(22.0, 16.0))
-				result["recipe_prev_rect"] = recipe_prev_rect
-				canvas.draw_rect(recipe_prev_rect, Color(0.79, 0.72, 0.56))
-				canvas.draw_rect(recipe_prev_rect, panel_border, false, 1.0)
-				canvas.draw_string(ThemeDB.fallback_font, Vector2(recipe_prev_rect.position.x, recipe_prev_rect.position.y + 13.0), "<", HORIZONTAL_ALIGNMENT_CENTER, recipe_prev_rect.size.x, font_size_card_meta + 1, steel_dark)
-			if clamped_recipe_page_index < page_count - 1:
-				var recipe_next_rect := Rect2(Vector2(right_page.end.x - 32.0, right_page.position.y + 36.0 + recipes_panel_height + 6.0), Vector2(22.0, 16.0))
-				result["recipe_next_rect"] = recipe_next_rect
-				canvas.draw_rect(recipe_next_rect, Color(0.79, 0.72, 0.56))
-				canvas.draw_rect(recipe_next_rect, panel_border, false, 1.0)
-				canvas.draw_string(ThemeDB.fallback_font, Vector2(recipe_next_rect.position.x, recipe_next_rect.position.y + 13.0), ">", HORIZONTAL_ALIGNMENT_CENTER, recipe_next_rect.size.x, font_size_card_meta + 1, steel_dark)
-			canvas.draw_string(ThemeDB.fallback_font, Vector2(right_page.position.x, right_page.position.y + 36.0 + recipes_panel_height + 19.0), "RECIPE %d / %d" % [clamped_recipe_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_CENTER, right_page.size.x - 10.0, font_size_card_meta + 2, steel_dark)
-	# RELATED sits below the recipe pager (it used to cover "RECIPE n / m").
-	var related_panel := Rect2(Vector2(right_page.position.x, right_page.position.y + 214.0), Vector2(right_page.size.x - 10.0, right_page.size.y - 222.0))
-	result["recipe_click_rects"] = recipe_click_rects
-	draw_outlined_text.call(Vector2(related_panel.position.x, related_panel.position.y + 4.0), "RELATED", HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, font_size_banner, steel_dark, Color(0.96, 0.92, 0.84))
-	# Known subjects get a row each; unknown ones are only counted.
-	var known_related: Array = []
-	var unknown_count := 0
-	for related_variant in related_subjects:
-		var related_entry: Dictionary = Dictionary(related_variant)
-		if bool(related_entry.get("locked", false)):
-			unknown_count += 1
-		else:
-			known_related.append(related_entry)
-	if known_related.is_empty() and unknown_count == 0:
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(related_panel.position.x, related_panel.position.y + 28.0), "No cross-references yet.", HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, font_size_card_value, tape_shade)
-		return result
-	var row_height := 24.0
-	var row_gap := 4.0
-	var top_y := related_panel.position.y + 22.0
-	var max_items := mini(known_related.size(), maxi(int((related_panel.end.y - top_y - 22.0) / (row_height + row_gap)), 1))
-	for related_index in range(max_items):
-		var related_entry: Dictionary = Dictionary(known_related[related_index])
-		var cell_rect := Rect2(Vector2(related_panel.position.x, top_y + float(related_index) * (row_height + row_gap)), Vector2(related_panel.size.x, row_height))
-		canvas.draw_rect(cell_rect, Color(0.84, 0.78, 0.62))
-		canvas.draw_rect(cell_rect, panel_border, false, 1.0)
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(cell_rect.position.x + 8.0, cell_rect.position.y + 16.0), str(related_entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, cell_rect.size.x - 60.0, font_size_card_meta + 3, steel_dark)
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(cell_rect.end.x - 22.0, cell_rect.position.y + 17.0), ">", HORIZONTAL_ALIGNMENT_CENTER, 16.0, font_size_banner, steel_dark)
-		if bool(related_entry.get("unread", false)):
-			draw_unread_badge.call(Rect2(Vector2(cell_rect.end.x - 42.0, cell_rect.position.y + 5.0), Vector2(14.0, 14.0)))
-		related_click_rects.append({"rect": cell_rect, "subject_key": str(related_entry.get("subject_key", ""))})
-	var footer := []
-	if known_related.size() > max_items:
-		footer.append("+%d MORE KNOWN" % (known_related.size() - max_items))
-	if unknown_count > 0:
-		footer.append("%d NOT YET KNOWN" % unknown_count)
-	if not footer.is_empty():
-		canvas.draw_string(ThemeDB.fallback_font, Vector2(related_panel.position.x, top_y + float(max_items) * (row_height + row_gap) + 12.0), "  ·  ".join(footer), HORIZONTAL_ALIGNMENT_LEFT, related_panel.size.x, font_size_card_meta + 2, tape_shade)
-	result["related_click_rects"] = related_click_rects
-	return result
 
 # --- The journal book (#7): edge tabs, breadcrumb, section grids ------------
 
@@ -710,35 +516,413 @@ static func draw_journal_book(
 			_draw_journal_logbook_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text, draw_unread_badge)
 			return hits
 		"manual":
-			_draw_journal_manual_page(canvas, left_page, right_page, entry, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
+			hits.append_array(_draw_journal_manual_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text))
+			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 			return hits
 		"goals":
 			_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
+			hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, left_page.position.y + 262.0), left_page.end.x, "ABOUT", Array(entry.get("see", [])), panel_border, steel_dark, tape_shade, font_size_card_meta))
+			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
+			return hits
+		"now":
+			hits.append_array(_draw_journal_now_page(canvas, left_page, right_page, entry, entries, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text))
+			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 			return hits
 	# A subject page.
-	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
-	if bool(entry.get("unread", false)):
-		draw_unread_badge.call(Rect2(Vector2(left_page.end.x - 24.0, left_page.position.y - 4.0), Vector2(18.0, 18.0)))
-	if str(entry.get("subject_kind", "")) == "operator":
-		draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "IN MEMORY", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
-	var preview_size := Vector2(156.0, 188.0)
-	if Array(entry.get("notes_sections", [])).size() > 2:
-		preview_size = Vector2(100.0, 120.0)
-	var preview_rect := Rect2(Vector2(left_page.position.x + left_page.size.x * 0.5 - preview_size.x * 0.5, left_page.position.y + 28.0), preview_size)
-	draw_entry_preview.call(preview_rect, entry)
-	_draw_journal_entry_sections(canvas, left_page, preview_rect, entry, steel_dark, tape_shade, font_size_card_value, font_size_card_meta, wrap_text)
-	_draw_journal_study_strip(canvas, left_page, Dictionary(entry.get("study", {})), panel_border, steel_dark, tape_shade, font_size_card_value, font_size_card_meta)
-	var recipe_result := _draw_journal_recipe_panel(canvas, right_page, entry, int(nav.sub), panel_border, steel_dark, tape_shade, text_color, font_size_banner, font_size_card_value, font_size_card_meta, location_textures, wrap_text, draw_outlined_text, draw_unread_badge, can_copy)
-	nav.sub = int(recipe_result.get("recipe_page_index", nav.sub))
-	for click in Array(recipe_result.get("recipe_click_rects", [])):
-		hits.append({"rect": Rect2(Dictionary(click).get("rect", Rect2())), "action": "copy", "arg": Dictionary(click).get("recipe", {})})
-	for click in Array(recipe_result.get("related_click_rects", [])):
-		hits.append({"rect": Rect2(Dictionary(click).get("rect", Rect2())), "action": "open", "arg": str(Dictionary(click).get("subject_key", ""))})
-	if Rect2(recipe_result.get("recipe_prev_rect", Rect2())).size.x > 0.0:
-		hits.append({"rect": Rect2(recipe_result.get("recipe_prev_rect", Rect2())), "action": "recipe_prev", "arg": null})
-	if Rect2(recipe_result.get("recipe_next_rect", Rect2())).size.x > 0.0:
-		hits.append({"rect": Rect2(recipe_result.get("recipe_next_rect", Rect2())), "action": "recipe_next", "arg": null})
+	hits.append_array(_draw_journal_subject_page(canvas, left_page, right_page, nav, entry, can_copy, panel_border, steel_dark, tape_shade, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text, draw_entry_preview))
+	_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 	return hits
+
+## One line under the pages for what a click could not do (an unknown link).
+static func _draw_journal_note(canvas: Control, page_rect: Rect2, nav: RefCounted, font_size_card_meta: int) -> void:
+	if not str(nav.note).is_empty():
+		canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 8.0), str(nav.note), HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 3, Color(0.55, 0.20, 0.12))
+
+## LABEL chip chip chip..., wrapping; returns the hits.
+static func _draw_journal_chip_line(canvas: Control, origin: Vector2, right_edge: float, label: String, links: Array, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_card_meta: int, max_lines: int = 3) -> Array:
+	var hits: Array = []
+	if links.is_empty():
+		return hits
+	var font := ThemeDB.fallback_font
+	var label_w := 0.0
+	if not label.is_empty():
+		canvas.draw_string(font, Vector2(origin.x, origin.y + 13.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 2, tape_shade)
+		label_w = 72.0
+	var x := origin.x + label_w
+	var y := origin.y
+	var lines := 1
+	for link_variant in links:
+		var link: Dictionary = Dictionary(link_variant)
+		var width := _journal_chip_width(link, font_size_card_meta + 3)
+		if x + width > right_edge - 4.0 and x > origin.x + label_w:
+			lines += 1
+			if lines > max_lines:
+				break
+			x = origin.x + label_w
+			y += 22.0
+		var chip := draw_journal_chip(canvas, Vector2(x, y), link, steel_dark, panel_border, font_size_card_meta + 3)
+		hits.append(_journal_link_hit(chip, link))
+		x = chip.end.x + 6.0
+	return hits
+
+static func _journal_chip_width(link: Dictionary, font_size: int) -> float:
+	var font := ThemeDB.fallback_font
+	if not bool(link.get("known", false)):
+		return 6.0 + font.get_string_size("?", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 6.0
+	return 6.0 + 17.0 + font.get_string_size(str(link.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 6.0 + 24.0
+
+## NOW: the current goal and what it is about, what is being studied; NEW
+## pages, what can be made now, what can be studied now - all as links.
+static func _draw_journal_now_page(canvas: Control, left_page: Rect2, right_page: Rect2, entry: Dictionary, entries: Array, panel_border: Color, steel_dark: Color, tape_shade: Color, accent_dim: Color, font_size_banner: int, font_size_card_value: int, font_size_card_meta: int, wrap_text: Callable, draw_outlined_text: Callable) -> Array:
+	var hits: Array = []
+	var font := ThemeDB.fallback_font
+	var goals_entry := {}
+	var new_links: Array = []
+	var make_links: Array = []
+	var study_links: Array = []
+	var studying: Array = []
+	for other_variant in entries:
+		var other: Dictionary = Dictionary(other_variant)
+		var kind := str(other.get("subject_kind", ""))
+		if kind == "goals":
+			goals_entry = other
+			continue
+		if kind in ["now", "manual", "logbook"] or bool(other.get("locked", false)):
+			continue
+		var link := {"key": str(other.get("subject_key", "")), "label": str(other.get("title", "")).to_upper(), "known": true, "kind": kind}
+		if bool(other.get("unread", false)):
+			new_links.append(link)
+		for row in Array(other.get("make_it", [])):
+			if bool(Dictionary(row).get("ready", false)):
+				make_links.append(link)
+				break
+		var study: Dictionary = Dictionary(other.get("study", {}))
+		if int(study.get("steps", 0)) > 0 and not bool(study.get("done", false)):
+			studying.append({"link": link, "study": study})
+		elif bool(other.get("on_table", false)) and int(study.get("unlearned", 0)) > 0:
+			study_links.append(link)
+	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), "NOW", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+	var y := left_page.position.y + 30.0
+	if not goals_entry.is_empty():
+		var goals: Array = Array(goals_entry.get("goals", []))
+		var goal_index := int(goals_entry.get("goal_index", 0))
+		var box := Rect2(Vector2(left_page.position.x, y), Vector2(left_page.size.x - 8.0, 150.0))
+		canvas.draw_rect(box, Color(0.84, 0.78, 0.62))
+		canvas.draw_rect(box, panel_border, false, 1.0)
+		if goal_index < goals.size():
+			var goal: Dictionary = Dictionary(goals[goal_index])
+			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 16.0), "GOAL  %d / %d" % [goal_index + 1, goals.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 2, tape_shade)
+			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 34.0), str(goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_value + 4, steel_dark)
+			var how_lines := Array(wrap_text.call(str(goal.get("how", "")), box.size.x - 20.0, font_size_card_meta + 3, 5))
+			for line_index in range(how_lines.size()):
+				canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 52.0 + float(line_index) * 13.0), str(how_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_meta + 3, steel_dark)
+			var next_titles: Array = []
+			for next_index in range(goal_index + 1, mini(goal_index + 3, goals.size())):
+				next_titles.append(str(Dictionary(goals[next_index]).get("title", "")))
+			if not next_titles.is_empty():
+				canvas.draw_string(font, Vector2(box.position.x + 10.0, box.end.y - 10.0), "NEXT: " + "  ·  ".join(next_titles), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_meta + 2, tape_shade)
+		else:
+			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 34.0), "Every goal is done.", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_value + 2, steel_dark)
+		var all_goals := Rect2(Vector2(box.end.x - 78.0, box.position.y + 6.0), Vector2(72.0, 18.0))
+		_draw_journal_button(canvas, all_goals, "ALL GOALS", panel_border, steel_dark, font_size_card_meta + 2)
+		hits.append({"rect": all_goals, "action": "tab", "arg": "goals"})
+		y = box.end.y + 8.0
+		hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, y), left_page.end.x, "ABOUT", Array(entry.get("goal_see", [])), panel_border, steel_dark, tape_shade, font_size_card_meta, 2))
+		y += 52.0
+	else:
+		var hint := Array(wrap_text.call("No shelter in this deployment. The LOG holds what happened; the sections hold what is known.", left_page.size.x - 8.0, font_size_card_value + 1, 4))
+		for line in hint:
+			canvas.draw_string(font, Vector2(left_page.position.x, y + 12.0), str(line), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_value + 1, steel_dark)
+			y += 16.0
+		y += 16.0
+	canvas.draw_string(font, Vector2(left_page.position.x, y + 12.0), "STUDYING", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_value + 2, accent_dim)
+	y += 20.0
+	if studying.is_empty():
+		canvas.draw_string(font, Vector2(left_page.position.x, y + 12.0), "Nothing. Put the operator and a card on the JOURNAL.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_meta + 3, tape_shade)
+	for item in studying.slice(0, 4):
+		var study: Dictionary = Dictionary(Dictionary(item).get("study", {}))
+		var chip := draw_journal_chip(canvas, Vector2(left_page.position.x, y), Dictionary(Dictionary(item).get("link", {})), steel_dark, panel_border, font_size_card_meta + 3)
+		hits.append(_journal_link_hit(chip, Dictionary(Dictionary(item).get("link", {}))))
+		canvas.draw_string(font, Vector2(chip.end.x + 8.0, y + 13.0), "%d / %d steps" % [int(study.get("steps", 0)), int(study.get("steps_needed", 1))], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 3, steel_dark)
+		y += 24.0
+	# Right page: NEW, CAN MAKE NOW, CAN STUDY NOW.
+	var ry := right_page.position.y
+	for block in [["NEW", new_links, "Nothing new since you last read."], ["CAN MAKE NOW", make_links, "Nothing you know how to make has all its parts on the table."], ["CAN STUDY NOW", study_links, "No card on the table has recipes left to learn."]]:
+		draw_outlined_text.call(Vector2(right_page.position.x, ry + 18.0), str(block[0]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+		ry += 30.0
+		var links: Array = Array(block[1])
+		if links.is_empty():
+			canvas.draw_string(font, Vector2(right_page.position.x, ry + 12.0), str(block[2]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 8.0, font_size_card_meta + 3, tape_shade)
+			ry += 28.0
+			continue
+		hits.append_array(_draw_journal_chip_line(canvas, Vector2(right_page.position.x, ry), right_page.end.x, "", links, panel_border, steel_dark, tape_shade, font_size_card_meta, 5))
+		ry += 22.0 * minf(5.0, ceilf(float(links.size()) / 3.0)) + 14.0
+	return hits
+
+## A subject's spread. Left: name, picture, notes, its links, the STUDY strip.
+## Right: MAKE IT and USED IN as rows of chips (several per page).
+static func _draw_journal_subject_page(canvas: Control, left_page: Rect2, right_page: Rect2, nav: RefCounted, entry: Dictionary, can_copy: bool, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_banner: int, font_size_card_value: int, font_size_card_meta: int, wrap_text: Callable, draw_outlined_text: Callable, draw_entry_preview: Callable) -> Array:
+	var hits: Array = []
+	var font := ThemeDB.fallback_font
+	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), str(entry.get("title", "ENTRY")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 20.0, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+	if bool(entry.get("unread", false)):
+		canvas.draw_circle(Vector2(left_page.end.x - 12.0, left_page.position.y + 2.0), 5.0, Color("#D56E0C"))
+	var is_operator := str(entry.get("subject_kind", "")) == "operator"
+	var preview_size := Vector2(100.0, 122.0)
+	var preview_rect := Rect2(Vector2(left_page.position.x, left_page.position.y + 26.0), preview_size)
+	draw_entry_preview.call(preview_rect, entry)
+	# Description beside the picture, notes below it.
+	var text_x := preview_rect.end.x + 12.0
+	var text_w := left_page.end.x - text_x - 6.0
+	var desc_lines := Array(wrap_text.call(str(entry.get("description", "")), text_w, font_size_card_meta + 3, 8))
+	for line_index in range(desc_lines.size()):
+		canvas.draw_string(font, Vector2(text_x, preview_rect.position.y + 10.0 + float(line_index) * 13.0), str(desc_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, text_w, font_size_card_meta + 3, steel_dark)
+	var y := preview_rect.end.y + 16.0
+	var subject_kind := str(entry.get("subject_kind", ""))
+	var place_like := subject_kind in ["location", "enemy"]
+	for section_variant in Array(entry.get("notes_sections", [])):
+		var section: Dictionary = Dictionary(section_variant)
+		# Places say what they yield and who lives there as links now.
+		if place_like and str(section.get("title", "")).to_upper() in ["EXTRACTS", "THREATS"]:
+			continue
+		canvas.draw_string(font, Vector2(left_page.position.x, y), str(section.get("title", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+		y += 12.0
+		for line in Array(wrap_text.call(str(section.get("text", "")), left_page.size.x - 8.0, font_size_card_meta + 3, 4)):
+			canvas.draw_string(font, Vector2(left_page.position.x, y), str(line), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_meta + 3, steel_dark)
+			y += 12.0
+		y += 4.0
+	# Links (where it is found, who drops it, the goal that needs it).
+	var links: Dictionary = Dictionary(entry.get("links", {}))
+	var study_top := left_page.end.y - 52.0
+	var left_links := ["GOAL", "MANUAL"] if place_like else ["GOAL", "FOUND AT", "DROPPED BY", "MANUAL"]
+	for link_name in left_links:
+		if not links.has(link_name):
+			continue
+		if y > study_top - 24.0:
+			break
+		y += 4.0
+		canvas.draw_string(font, Vector2(left_page.position.x, y + 9.0), link_name, HORIZONTAL_ALIGNMENT_LEFT, 70.0, font_size_card_meta + 2, tape_shade)
+		var chip_x := left_page.position.x + 72.0
+		for link_variant in Array(links[link_name]):
+			var link: Dictionary = Dictionary(link_variant)
+			var chip := draw_journal_chip(canvas, Vector2(chip_x, y), link, steel_dark, panel_border, font_size_card_meta + 3)
+			if chip.end.x > left_page.end.x - 4.0:
+				# Next line.
+				canvas.draw_rect(chip.grow(1.0), JOURNAL_PAPER)
+				y += 22.0
+				chip_x = left_page.position.x + 72.0
+				if y > study_top - 20.0:
+					break
+				chip = draw_journal_chip(canvas, Vector2(chip_x, y), link, steel_dark, panel_border, font_size_card_meta + 3)
+			hits.append(_journal_link_hit(chip, link))
+			chip_x = chip.end.x + 6.0
+		y += 22.0
+	if not is_operator:
+		_draw_journal_study_strip(canvas, left_page, Dictionary(entry.get("study", {})), panel_border, steel_dark, tape_shade, font_size_card_value, font_size_card_meta)
+	if is_operator:
+		draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "IN MEMORY", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+		var epitaph := Array(wrap_text.call(str(entry.get("description", "")), right_page.size.x - 16.0, font_size_card_value + 1, 10))
+		for line_index in range(epitaph.size()):
+			canvas.draw_string(font, Vector2(right_page.position.x, right_page.position.y + 44.0 + float(line_index) * 18.0), str(epitaph[line_index]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 16.0, font_size_card_value + 1, steel_dark)
+		return hits
+	if place_like:
+		# Right page: what a place yields and who is there; what a creature
+		# drops and where it is seen.
+		var ry := right_page.position.y
+		var blocks := [["YIELDS", "WHAT IT YIELDS"], ["DANGERS", "WHO LIVES THERE"]] if subject_kind == "location" else [["DROPS", "WHAT IT DROPS"], ["SEEN AT", "WHERE IT IS SEEN"]]
+		for block in blocks:
+			draw_outlined_text.call(Vector2(right_page.position.x, ry + 18.0), str(block[1]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+			ry += 30.0
+			var block_links: Array = Array(links.get(str(block[0]), []))
+			if block_links.is_empty():
+				canvas.draw_string(font, Vector2(right_page.position.x, ry + 12.0), "Nothing known.", HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_card_meta + 3, tape_shade)
+				ry += 30.0
+				continue
+			hits.append_array(_draw_journal_chip_line(canvas, Vector2(right_page.position.x, ry), right_page.end.x, "", block_links, panel_border, steel_dark, tape_shade, font_size_card_meta, 4))
+			ry += 22.0 * ceilf(float(block_links.size()) / 4.0) + 18.0
+		return hits
+	hits.append_array(_draw_journal_recipe_rows(canvas, right_page, nav, entry, can_copy, panel_border, steel_dark, tape_shade, font_size_banner, font_size_card_value, font_size_card_meta, draw_outlined_text))
+	return hits
+
+const JOURNAL_ROW_HEIGHT := 50.0
+
+## MAKE IT then USED IN: one row per learned recipe, paged with < >.
+static func _draw_journal_recipe_rows(canvas: Control, right_page: Rect2, nav: RefCounted, entry: Dictionary, can_copy: bool, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_banner: int, font_size_card_value: int, font_size_card_meta: int, draw_outlined_text: Callable) -> Array:
+	var hits: Array = []
+	var font := ThemeDB.fallback_font
+	var lines: Array = []
+	var make_it: Array = Array(entry.get("make_it", []))
+	var used_in: Array = Array(entry.get("used_in", []))
+	lines.append({"header": "MAKE IT", "count": make_it.size()})
+	if make_it.is_empty():
+		lines.append({"note": "No recipe makes it that you know. It is found or dropped."})
+	for row in make_it:
+		lines.append({"row": row})
+	lines.append({"header": "USED IN", "count": used_in.size()})
+	if used_in.is_empty():
+		lines.append({"note": "Not used in any recipe you know."})
+	for row in used_in:
+		lines.append({"row": row})
+	var unlearned := int(entry.get("unlearned_recipes", 0))
+	if unlearned > 0:
+		lines.append({"note": "%d more recipe%s to learn: study it or its ingredients at the JOURNAL." % [unlearned, "" if unlearned == 1 else "s"]})
+	# Paging by height.
+	var pages: Array = [[]]
+	var used := 0.0
+	var room := right_page.size.y - 30.0
+	for line in lines:
+		var h := JOURNAL_ROW_HEIGHT if Dictionary(line).has("row") else (26.0 if Dictionary(line).has("header") else 30.0)
+		if used + h > room and not Array(pages[-1]).is_empty():
+			pages.append([])
+			used = 0.0
+		Array(pages[-1]).append(line)
+		used += h
+	var page_index := clampi(int(nav.sub), 0, pages.size() - 1)
+	nav.sub = page_index
+	var y := right_page.position.y
+	for line_variant in Array(pages[page_index]):
+		var line: Dictionary = Dictionary(line_variant)
+		if line.has("header"):
+			draw_outlined_text.call(Vector2(right_page.position.x, y + 18.0), "%s (%d)" % [str(line.get("header", "")), int(line.get("count", 0))], HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
+			y += 26.0
+		elif line.has("note"):
+			canvas.draw_string(font, Vector2(right_page.position.x, y + 14.0), str(line.get("note", "")), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 8.0, font_size_card_meta + 3, tape_shade)
+			y += 30.0
+		else:
+			hits.append_array(_draw_journal_recipe_row(canvas, Rect2(Vector2(right_page.position.x, y), Vector2(right_page.size.x - 6.0, JOURNAL_ROW_HEIGHT - 6.0)), Dictionary(line.get("row", {})), can_copy, panel_border, steel_dark, tape_shade, font_size_card_meta))
+			y += JOURNAL_ROW_HEIGHT
+	if pages.size() > 1:
+		var pager_y := right_page.end.y - 22.0
+		if page_index > 0:
+			var prev_rect := Rect2(Vector2(right_page.position.x, pager_y), Vector2(24.0, 18.0))
+			_draw_journal_button(canvas, prev_rect, "<", panel_border, steel_dark, font_size_card_value + 2)
+			hits.append({"rect": prev_rect, "action": "recipe_prev", "arg": null})
+		if page_index < pages.size() - 1:
+			var next_rect := Rect2(Vector2(right_page.end.x - 30.0, pager_y), Vector2(24.0, 18.0))
+			_draw_journal_button(canvas, next_rect, ">", panel_border, steel_dark, font_size_card_value + 2)
+			hits.append({"rect": next_rect, "action": "recipe_next", "arg": null})
+		canvas.draw_string(font, Vector2(right_page.position.x, pager_y + 13.0), "RECIPES %d / %d" % [page_index + 1, pages.size()], HORIZONTAL_ALIGNMENT_CENTER, right_page.size.x - 6.0, font_size_card_meta + 2, steel_dark)
+	return hits
+
+static func _draw_journal_recipe_row(canvas: Control, rect: Rect2, row: Dictionary, can_copy: bool, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_card_meta: int) -> Array:
+	var hits: Array = []
+	var font := ThemeDB.fallback_font
+	var ready := bool(row.get("ready", false))
+	canvas.draw_rect(rect, Color(0.86, 0.81, 0.66) if not ready else Color(0.82, 0.84, 0.64))
+	canvas.draw_rect(rect, Color(panel_border, 0.6), false, 1.0)
+	var chip_size := font_size_card_meta + 3
+	var result_link := {"key": str(row.get("result_key", "")), "label": str(row.get("result", "")), "known": bool(row.get("result_known", false))}
+	var chip := draw_journal_chip(canvas, rect.position + Vector2(5.0, 4.0), result_link, steel_dark, panel_border, chip_size, true)
+	hits.append(_journal_link_hit(chip, result_link))
+	var x := chip.end.x + 4.0
+	canvas.draw_string(font, Vector2(x, rect.position.y + 17.0), "=", HORIZONTAL_ALIGNMENT_LEFT, -1, chip_size + 1, steel_dark)
+	x += 12.0
+	var station_links: Array = []
+	for part_variant in Array(row.get("parts", [])):
+		var part: Dictionary = Dictionary(part_variant)
+		if bool(part.get("station", false)):
+			station_links.append(part)
+			continue
+		var part_chip := draw_journal_chip(canvas, Vector2(x, rect.position.y + 4.0), part, steel_dark, panel_border, chip_size)
+		if part_chip.end.x > rect.end.x - 4.0:
+			canvas.draw_rect(part_chip.grow(1.0), Color(0.86, 0.81, 0.66))
+			canvas.draw_string(font, Vector2(rect.end.x - 18.0, rect.position.y + 17.0), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, chip_size, steel_dark)
+			break
+		hits.append(_journal_link_hit(part_chip, part))
+		x = part_chip.end.x + 4.0
+	# Second line: where it is made, what is missing, COPY.
+	var y2 := rect.position.y + 25.0
+	x = rect.position.x + 5.0
+	if not station_links.is_empty():
+		canvas.draw_string(font, Vector2(x, y2 + 12.0), "AT", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 2, tape_shade)
+		x += 16.0
+		for station in station_links:
+			var station_chip := draw_journal_chip(canvas, Vector2(x, y2), Dictionary(station), steel_dark, panel_border, chip_size)
+			hits.append(_journal_link_hit(station_chip, Dictionary(station)))
+			x = station_chip.end.x + 4.0
+	var missing: Array = Array(row.get("missing", []))
+	var copy_rect := Rect2(Vector2(rect.end.x - 62.0, y2), Vector2(58.0, 17.0))
+	if not missing.is_empty():
+		canvas.draw_string(font, Vector2(x + 4.0, y2 + 12.0), "missing: " + ", ".join(missing), HORIZONTAL_ALIGNMENT_LEFT, copy_rect.position.x - x - 8.0, font_size_card_meta + 2, Color(0.62, 0.18, 0.12))
+	if not bool(row.get("copyable", false)):
+		canvas.draw_string(font, Vector2(copy_rect.position.x - 4.0, y2 + 12.0), "needs ?", HORIZONTAL_ALIGNMENT_RIGHT, copy_rect.size.x + 4.0, font_size_card_meta + 2, tape_shade)
+	elif can_copy:
+		canvas.draw_rect(copy_rect, Color(0.72, 0.78, 0.58))
+		canvas.draw_rect(copy_rect, panel_border, false, 1.0)
+		canvas.draw_string(font, Vector2(copy_rect.position.x, copy_rect.position.y + 12.0), "COPY", HORIZONTAL_ALIGNMENT_CENTER, copy_rect.size.x, font_size_card_meta + 3, steel_dark)
+		hits.append({"rect": copy_rect, "action": "copy", "arg": Dictionary(row.get("recipe", {}))})
+	else:
+		canvas.draw_string(font, Vector2(copy_rect.position.x - 30.0, y2 + 12.0), "copy at the shelter", HORIZONTAL_ALIGNMENT_RIGHT, copy_rect.size.x + 30.0, font_size_card_meta + 2, tape_shade)
+	return hits
+
+static func _journal_link_hit(rect: Rect2, link: Dictionary) -> Dictionary:
+	if bool(link.get("known", false)):
+		return {"rect": rect, "action": "open", "arg": str(link.get("key", ""))}
+	return {"rect": rect, "action": "unknown", "arg": str(link.get("kind", ""))}
+
+## A link: a chip with the subject's small picture and its name, underlined in
+## ochre. Unknown: a grey dashed chip with "?". have/need as "1/2" (red when
+## short). Returns the chip's rect.
+static func draw_journal_chip(canvas: Control, origin: Vector2, link: Dictionary, ink: Color, border: Color, font_size: int, bold: bool = false) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var known := bool(link.get("known", false))
+	var label := str(link.get("label", "")) if known else "?"
+	var need := int(link.get("need", 0))
+	var have := int(link.get("have", -1))
+	var count_text := ""
+	if known and str(link.get("kind", "")) == "material" and need > 0:
+		count_text = " %d/%d" % [maxi(have, 0), need] if have >= 0 else " x%d" % need
+	var icon_w := 14.0 if known else 0.0
+	var text_w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var count_w := font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var rect := Rect2(origin, Vector2(6.0 + icon_w + (3.0 if known else 0.0) + text_w + count_w + 6.0, 18.0))
+	if known:
+		canvas.draw_rect(rect, Color(0.95, 0.91, 0.80) if not bold else Color(0.93, 0.86, 0.66))
+		canvas.draw_rect(rect, Color(border, 0.7), false, 1.0)
+		var texture := _journal_subject_texture(str(link.get("key", "")))
+		var icon := Rect2(rect.position + Vector2(4.0, 2.0), Vector2(14.0, 14.0))
+		if texture != null:
+			WorkshopArtData.draw_texture_fit(canvas, texture, icon, 0.0)
+		canvas.draw_string(font, Vector2(icon.end.x + 3.0, rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		canvas.draw_line(Vector2(icon.end.x + 3.0, rect.end.y - 3.0), Vector2(icon.end.x + 3.0 + text_w, rect.end.y - 3.0), JOURNAL_OCHRE, 1.0)
+		if not count_text.is_empty():
+			var short := have >= 0 and have < need
+			canvas.draw_string(font, Vector2(icon.end.x + 3.0 + text_w, rect.position.y + 13.0), count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.70, 0.16, 0.12) if short else Color(ink, 0.7))
+	else:
+		var grey := Color(ink, 0.4)
+		var x := rect.position.x
+		while x < rect.end.x:
+			canvas.draw_line(Vector2(x, rect.position.y), Vector2(minf(x + 3.0, rect.end.x), rect.position.y), grey, 1.0)
+			canvas.draw_line(Vector2(x, rect.end.y), Vector2(minf(x + 3.0, rect.end.x), rect.end.y), grey, 1.0)
+			x += 6.0
+		canvas.draw_line(rect.position, Vector2(rect.position.x, rect.end.y), grey, 1.0)
+		canvas.draw_line(Vector2(rect.end.x, rect.position.y), rect.end, grey, 1.0)
+		canvas.draw_string(font, Vector2(rect.position.x + 6.0, rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, grey)
+	return rect
+
+## The small picture for a subject key ("material_metal", "location_pond"...).
+static func _journal_subject_texture(subject_key: String) -> Texture2D:
+	var cut := subject_key.find("_")
+	if cut == -1:
+		return null
+	var kind := subject_key.substr(0, cut)
+	var type := subject_key.substr(cut + 1)
+	match kind:
+		"material":
+			return WorkshopArtData._get_material_texture(type)
+		"location":
+			return WorkshopArtData.get_location_texture(type)
+		"equipment":
+			return WorkshopArtData._get_equipment_texture(type)
+		"drone":
+			return WorkshopArtData._get_drone_texture(type)
+		"machine":
+			return WorkshopArtData._get_machine_texture(type)
+		"enemy":
+			return WorkshopArtData._get_enemy_texture(type)
+		"mechanism", "structure":
+			return WorkshopArtData._get_crafted_texture(type)
+	return WorkshopArtData.get_journal_category_texture(kind)
 
 static func _draw_journal_button(canvas: Control, rect: Rect2, label: String, panel_border: Color, ink: Color, font_size: int) -> void:
 	canvas.draw_rect(rect, JOURNAL_TAB_IDLE)
@@ -764,7 +948,35 @@ static func _draw_journal_tab_label(canvas: Control, tab: Rect2, spec: Dictionar
 static func _draw_journal_section_grid(canvas: Control, left_page: Rect2, right_page: Rect2, nav: RefCounted, entries: Array, panel_border: Color, steel_dark: Color, tape_shade: Color, font_size_card_value: int, font_size_card_meta: int, wrap_text: Callable, draw_unread_badge: Callable, draw_entry_preview: Callable) -> Array:
 	var hits: Array = []
 	var font := ThemeDB.fallback_font
+	# Filters: ALL / NEW / CAN MAKE.
+	var filter_x := left_page.position.x
+	for filter_spec in [["all", "ALL"], ["new", "NEW"], ["make", "CAN MAKE"]]:
+		var label := str(filter_spec[1])
+		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 3).x + 16.0
+		var filter_rect := Rect2(Vector2(filter_x, left_page.position.y), Vector2(width, 18.0))
+		var active := str(nav.filter) == str(filter_spec[0])
+		canvas.draw_rect(filter_rect, JOURNAL_OCHRE if active else JOURNAL_TAB_IDLE)
+		canvas.draw_rect(filter_rect, panel_border, false, 1.0)
+		canvas.draw_string(font, Vector2(filter_rect.position.x, filter_rect.position.y + 13.0), label, HORIZONTAL_ALIGNMENT_CENTER, filter_rect.size.x, font_size_card_meta + 3, steel_dark)
+		hits.append({"rect": filter_rect, "action": "filter", "arg": str(filter_spec[0])})
+		filter_x = filter_rect.end.x + 6.0
+	left_page = Rect2(left_page.position + Vector2(0.0, 26.0), left_page.size - Vector2(0.0, 26.0))
+	right_page = Rect2(right_page.position + Vector2(0.0, 26.0), right_page.size - Vector2(0.0, 26.0))
 	var all: Array = JournalNavData.grid_entries(entries, str(nav.section))
+	if str(nav.filter) != "all":
+		var filtered: Array = []
+		for candidate in all:
+			var page_entry: Dictionary = Dictionary(candidate)
+			if bool(page_entry.get("locked", false)):
+				continue
+			if str(nav.filter) == "new" and bool(page_entry.get("unread", false)):
+				filtered.append(candidate)
+			elif str(nav.filter) == "make":
+				for row in Array(page_entry.get("make_it", [])):
+					if bool(Dictionary(row).get("ready", false)):
+						filtered.append(candidate)
+						break
+		all = filtered
 	var sheet := clampi(int(nav.sub), 0, maxi(nav.grid_sheet_count(entries) - 1, 0))
 	var per_page := JournalNavData.GRID_COLUMNS * JournalNavData.GRID_ROWS
 	var start := sheet * JournalNavData.GRID_PER_SHEET
@@ -799,14 +1011,18 @@ static func _draw_journal_section_grid(canvas: Control, left_page: Rect2, right_
 			canvas.draw_arc(Vector2(card_rect.end.x - 4.0, card_rect.position.y + 4.0), 5.0, 0.0, TAU, 12, steel_dark, 1.0)
 		hits.append({"rect": Rect2(cell.position, Vector2(cell.size.x, card_h + 30.0)), "action": "open", "arg": str(entry.get("subject_key", ""))})
 	if all.is_empty():
-		canvas.draw_string(font, Vector2(left_page.position.x, left_page.position.y + 30.0), "Nothing here yet.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_value + 2, tape_shade)
+		canvas.draw_string(font, Vector2(left_page.position.x, left_page.position.y + 30.0), "Nothing here yet." if str(nav.filter) == "all" else "Nothing matches.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_value + 2, tape_shade)
 	return hits
 
 ## What a click on the book does to the place in it. Returns {"close": bool,
 ## "copy": recipe or {}} for what the host itself must do.
 static func apply_journal_hit(nav: RefCounted, hit: Dictionary, entries: Array) -> Dictionary:
 	var outcome := {"close": false, "copy": {}}
+	nav.note = ""
 	match str(hit.get("action", "")):
+		"unknown":
+			var kind_name := str(hit.get("arg", "")).replace("_", " ").to_upper()
+			nav.note = "UNKNOWN %s: hold one to know it." % (kind_name if not kind_name.is_empty() else "SUBJECT")
 		"close":
 			outcome["close"] = true
 		"back":
@@ -819,6 +1035,9 @@ static func apply_journal_hit(nav: RefCounted, hit: Dictionary, entries: Array) 
 			nav.open_section(str(hit.get("arg", "")))
 		"open":
 			nav.open_subject(entries, str(hit.get("arg", "")))
+		"filter":
+			nav.filter = str(hit.get("arg", "all"))
+			nav.sub = 0
 		"recipe_prev":
 			nav.sub = maxi(int(nav.sub) - 1, 0)
 		"recipe_next":

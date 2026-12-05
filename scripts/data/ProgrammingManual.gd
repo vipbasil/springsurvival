@@ -45,9 +45,25 @@ static func _op_items(ops: Array) -> Array:
 		items.append({"holes": holes(str(op)), "head": str(op), "text": str(OPS.get(op, ""))})
 	return items
 
+static func page_key(title: String) -> String:
+	return "__manual_%s__" % title.to_lower().replace(" ", "_").replace(":", "")
+
+## Subjects each page is about (#7): chips on the page, and a MANUAL link on
+## those subjects' pages.
+const SEE := {
+	"MANUAL: TAPES": ["machine_bench", "tape_blank", "tape_programmed"],
+	"MANUAL: CLOCKWORK": ["equipment_clockwork_engine", "drone_spider", "drone_butterfly", "drone_mantis"],
+	"MANUAL: FIRST TAPES": ["drone_spider", "drone_butterfly", "drone_mantis"],
+	"MANUAL: MORE": ["equipment_loop_engine", "machine_bench"],
+	"MANUAL: LOOP": ["equipment_loop_engine", "equipment_drum_engine"],
+	"MANUAL: SENSORS": ["equipment_whisker", "equipment_vane_nose", "equipment_light_cell", "equipment_spring_scale", "equipment_tension_gauge", "equipment_lodestone"],
+	"MANUAL: LOOPS": ["equipment_loop_engine", "equipment_drum_engine"],
+}
+
 static func _page(title: String, left: Array, right: Array) -> Dictionary:
 	return {
-		"subject_key": "__manual_%s__" % title.to_lower().replace(" ", "_"),
+		"subject_key": page_key(title),
+		"see": Array(SEE.get(title, [])).duplicate(),
 		"subject_kind": "manual",
 		"subject_type": "manual",
 		"title": title,
@@ -61,6 +77,17 @@ static func _page(title: String, left: Array, right: Array) -> Dictionary:
 	}
 
 static func build_pages(advanced: bool) -> Array:
+	var pages := _build_chapters(advanced)
+	# CONTENTS first: every chapter as a link.
+	var links: Array = []
+	for page in pages:
+		links.append({"head": str(Dictionary(page).get("title", "")).trim_prefix("MANUAL: "), "link": str(Dictionary(page).get("subject_key", ""))})
+	var half := ceili(float(links.size()) / 2.0)
+	var contents := _page("MANUAL: CONTENTS", links.slice(0, half), links.slice(half))
+	contents["manual_contents"] = true
+	return [contents] + pages
+
+static func _build_chapters(advanced: bool) -> Array:
 	var pages: Array = []
 	pages.append(_page("MANUAL: TAPES", [
 		{"head": "A TAPE", "text": "Each row is 5 holes, punched at the BENCH. A row is one command; ROT, SET, JMP, JNZ and SNS read the next row as their number."},

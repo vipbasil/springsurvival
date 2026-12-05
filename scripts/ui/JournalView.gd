@@ -33,11 +33,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
-## Opens on the run's GOALS (at the bench) or the newest LOGBOOK spread (Ark).
+## Opens on NOW (the goal at the bench, what is new on the Ark).
 func open() -> void:
 	GameState.use_ark_journal()
 	_nav.clear_history()
-	_nav.open_section("goals" if GameState.has_active_run() else "log", false)
+	_nav.open_section("now", false)
 	_after_move()
 	visible = true
 	queue_redraw()

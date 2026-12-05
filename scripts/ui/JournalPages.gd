@@ -13,8 +13,12 @@ const LOG_LINES_PER_SIDE := 6
 ## front_pages, the MANUAL, then the knowledge entries.
 static func assemble(given_front_pages: Array, entries: Array) -> Array:
 	# The programming MANUAL (#16) is in every journal: table, bench and Ark.
-	var pages: Array = given_front_pages.duplicate()
-	pages.append_array(ProgrammingManualData.build_pages(GameState.has_advanced_engine()))
+	# NOW: the landing page; its lists are drawn from the other pages.
+	var pages: Array = [{"subject_key": "__now__", "subject_kind": "now", "subject_type": "now", "title": "NOW", "locked": false, "unread": false, "goal_see": GameState.get_goal_see_links()}]
+	pages.append_array(given_front_pages)
+	for manual_page in ProgrammingManualData.build_pages(GameState.has_advanced_engine()):
+		manual_page["see_links"] = GameState.journal_links_for(Array(Dictionary(manual_page).get("see", [])))
+		pages.append(manual_page)
 	pages.append_array(entries)
 	return pages
 
@@ -36,6 +40,7 @@ static func build_goals_page() -> Dictionary:
 		"goals": Array(view.get("goals", [])),
 		"side_goals": Array(view.get("side_goals", [])),
 		"side_done": Array(view.get("side_done", [])),
+		"see": GameState.get_goal_see_links(),
 	}
 
 ## One spread per LOG_LINES_PER_SIDE * 2 lines of GameState.get_story_log_view().

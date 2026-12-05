@@ -16,6 +16,7 @@ extends RefCounted
 ## list changes as logbook spreads and new subjects appear).
 
 const SECTIONS := [
+	{"id": "now", "label": "NOW", "kinds": ["now"], "text": true},
 	{"id": "goals", "label": "GOALS", "kinds": ["goals"], "text": true},
 	{"id": "log", "label": "LOG", "kinds": ["logbook", "operator"], "text": true},
 	{"id": "manual", "label": "MANUAL", "kinds": ["manual"], "text": true},
@@ -31,10 +32,14 @@ const GRID_ROWS := 3
 ## Tiles per sheet: both facing pages.
 const GRID_PER_SHEET := GRID_COLUMNS * GRID_ROWS * 2
 
-var section := "goals"
+var section := "now"
 var key := ""
 var sub := 0
 var history: Array = []
+## One line under the book for what a click could not do (an unknown link).
+var note := ""
+## Grid filter: "all", "new" or "make" (subjects that can be made right now).
+var filter := "all"
 
 static func section_def(section_id: String) -> Dictionary:
 	for spec in SECTIONS:
@@ -211,6 +216,7 @@ func open_subject(entries: Array, subject_key: String, push: bool = true) -> boo
 	return true
 
 func open_section(section_id: String, push: bool = true) -> void:
+	filter = "all"
 	go(section_id, "", 0, push)
 
 ## "MATERIALS › METAL · 3 / 9", or "MATERIALS · 9 / 14 KNOWN" on a grid.

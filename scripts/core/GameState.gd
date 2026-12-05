@@ -3,6 +3,7 @@ extends Node
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
 const EngineRules = preload("res://scripts/data/EngineRules.gd")
+const ProgrammingManualData = preload("res://scripts/data/ProgrammingManual.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
@@ -892,6 +893,207 @@ func _seed_starter_shelter() -> void:
 	note_held_subjects(false)
 	save_programmed_cartridge("START LOOP", _build_starter_demo_cartridge_rows())
 	note_held_subjects(false)
+
+# --- Journal links (#7) -------------------------------------------------------
+
+## Adds to a known page: its recipe rows (MAKE IT / USED IN, learned recipes
+## only, with have/need counts in a run) and its links (FOUND AT, DROPPED BY,
+## YIELDS, DANGERS, DROPS, SEEN AT, GOAL). Each link is {key, label, known}.
+func _add_journal_links(entry: Dictionary, known: Dictionary, learned: Dictionary) -> void:
+	var subject_key := str(entry.get("subject_key", ""))
+	var kind := str(entry.get("subject_kind", ""))
+	var type := str(entry.get("subject_type", ""))
+	var make_it: Array = []
+	var used_in: Array = []
+	var unlearned := 0
+	for recipe_id in _get_related_recipe_ids(subject_key):
+		var recipe := _get_loaded_recipe_by_id(str(recipe_id))
+		if recipe.is_empty():
+			continue
+		if not learned.has(str(recipe_id)):
+			unlearned += 1
+			continue
+		var row := _journal_recipe_row(recipe, known)
+		if str(row.get("result_key", "")) == subject_key:
+			make_it.append(row)
+		else:
+			used_in.append(row)
+	entry["make_it"] = make_it
+	entry["used_in"] = used_in
+	entry["unlearned_recipes"] = unlearned
+	var links := {}
+	match kind:
+		"material", "equipment":
+			links["FOUND AT"] = _journal_link_list(_places_yielding(kind, type), known)
+			links["DROPPED BY"] = _journal_link_list(_enemies_dropping(kind, type), known)
+		"location":
+			var yields: Array = []
+			for drop in Array(LOCATION_SCAVENGE_TABLES.get(type, [])):
+				var drop_kind := str(Dictionary(drop).get("kind", ""))
+				if drop_kind == "power":
+					yields.append("material_power_unit")
+				elif drop_kind in ["material", "equipment"]:
+					yields.append("%s_%s" % [drop_kind, str(Dictionary(drop).get("type", ""))])
+			links["YIELDS"] = _journal_link_list(yields, known)
+			var dangers: Array = []
+			for enemy in Array(Dictionary(LOCATION_ENCOUNTER_TABLES.get(type, {})).get("types", [])):
+				dangers.append("enemy_%s" % str(Dictionary(enemy).get("type", "")))
+			links["DANGERS"] = _journal_link_list(dangers, known)
+		"enemy":
+			var drops: Array = []
+			for drop in Array(enemy_loot_catalog.get(type, [])):
+				var drop_kind := str(Dictionary(drop).get("kind", ""))
+				if drop_kind == "power":
+					drops.append("material_power_unit")
+				elif drop_kind in ["material", "equipment"]:
+					drops.append("%s_%s" % [drop_kind, str(Dictionary(drop).get("type", ""))])
+			links["DROPS"] = _journal_link_list(drops, known)
+			var seen: Array = []
+			for place_type in LOCATION_ENCOUNTER_TABLES.keys():
+				for enemy in Array(Dictionary(LOCATION_ENCOUNTER_TABLES[place_type]).get("types", [])):
+					if str(Dictionary(enemy).get("type", "")) == type:
+						seen.append("location_%s" % str(place_type))
+			links["SEEN AT"] = _journal_link_list(seen, known)
+	var goal_index := int(campaign.get("goal_index", 0)) if has_active_run() else -1
+	if goal_index >= 0 and goal_index < CampaignGoalsData.GOALS.size():
+		var goal: Dictionary = CampaignGoalsData.GOALS[goal_index]
+		if subject_key in Array(CampaignGoalsData.GOAL_SEE.get(str(goal.get("id", "")), [])):
+			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true}]
+	for manual_title in ProgrammingManualData.SEE.keys():
+		if subject_key in Array(ProgrammingManualData.SEE[manual_title]):
+			links["MANUAL"] = [{"key": ProgrammingManualData.page_key(str(manual_title)), "label": str(manual_title).trim_prefix("MANUAL: "), "known": true, "kind": "manual"}]
+			break
+	for link_name in links.keys():
+		if Array(links[link_name]).is_empty():
+			links.erase(link_name)
+	entry["links"] = links
+	entry["on_table"] = has_active_run() and _journal_have_count(kind, type) > 0 and kind in ["material", "equipment", "location", "mechanism", "structure"]
+
+## Subject keys as links (known or "?").
+func journal_links_for(keys: Array) -> Array:
+	var known := {}
+	for journal_entry in journal_entries:
+		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
+	return _journal_link_list(keys, known)
+
+## The current goal's subjects as links (GOALS and NOW pages).
+func get_goal_see_links() -> Array:
+	if not has_active_run():
+		return []
+	var goal_index := int(campaign.get("goal_index", 0))
+	if goal_index < 0 or goal_index >= CampaignGoalsData.GOALS.size():
+		return []
+	var known := {}
+	for journal_entry in journal_entries:
+		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
+	return _journal_link_list(Array(CampaignGoalsData.GOAL_SEE.get(str(Dictionary(CampaignGoalsData.GOALS[goal_index]).get("id", "")), [])), known)
+
+func _journal_link_list(keys: Array, known: Dictionary) -> Array:
+	var result: Array = []
+	var seen := {}
+	for key_variant in keys:
+		var link_key := str(key_variant)
+		if seen.has(link_key):
+			continue
+		var subject_def := _get_research_subject_definition_by_key(link_key)
+		if subject_def.is_empty():
+			continue
+		seen[link_key] = true
+		result.append({"key": link_key, "label": str(subject_def.get("title", link_key)).to_upper(), "known": known.has(link_key), "kind": str(subject_def.get("subject_kind", ""))})
+	return result
+
+func _places_yielding(kind: String, type: String) -> Array:
+	var places: Array = []
+	for place_type in LOCATION_SCAVENGE_TABLES.keys():
+		for drop in Array(LOCATION_SCAVENGE_TABLES[place_type]):
+			var drop_kind := str(Dictionary(drop).get("kind", ""))
+			if (drop_kind == kind and str(Dictionary(drop).get("type", "")) == type) or (drop_kind == "power" and type == "power_unit"):
+				places.append("location_%s" % str(place_type))
+	return places
+
+func _enemies_dropping(kind: String, type: String) -> Array:
+	var enemies: Array = []
+	for enemy_type in enemy_loot_catalog.keys():
+		for drop in Array(enemy_loot_catalog[enemy_type]):
+			var drop_kind := str(Dictionary(drop).get("kind", ""))
+			if (drop_kind == kind and str(Dictionary(drop).get("type", "")) == type) or (drop_kind == "power" and type == "power_unit"):
+				enemies.append("enemy_%s" % str(enemy_type))
+	return enemies
+
+## One recipe as a row of chips: result, ingredients with have/need, station.
+func _journal_recipe_row(recipe: Dictionary, known: Dictionary) -> Dictionary:
+	var result_name := str(recipe.get("result", "")).to_upper()
+	var result_key := _get_named_subject_key(result_name)
+	var parts: Array = []
+	var missing: Array = []
+	var all_known := true
+	var in_run := has_active_run()
+	for part_variant in Array(recipe.get("formula_parts", recipe.get("parts", []))):
+		var part := str(part_variant).strip_edges()
+		var upper := part.to_upper()
+		if upper == "BLUEPRINT" or upper == "OPERATOR" or upper.is_empty():
+			continue
+		var need := 1
+		var name := part
+		var marker := part.to_lower().rfind(" x")
+		if marker != -1:
+			need = maxi(part.substr(marker + 2).to_int(), 1)
+			name = part.substr(0, marker).strip_edges()
+		var part_key := _get_formula_part_subject_key(part)
+		var part_def := _get_research_subject_definition_by_key(part_key)
+		var part_kind := str(part_def.get("subject_kind", ""))
+		var part_known := known.has(part_key)
+		if not part_known:
+			all_known = false
+		var have := -1
+		if in_run:
+			have = _journal_have_count(part_kind, str(part_def.get("subject_type", "")))
+			if have < need:
+				missing.append("%s x%d" % [name.to_upper(), need - maxi(have, 0)] if part_kind == "material" else name.to_upper())
+		parts.append({
+			"key": part_key,
+			"label": name.to_upper(),
+			"known": part_known,
+			"kind": part_kind,
+			"need": need,
+			"have": have,
+			"station": part_kind in ["machine", "location", "mechanism", "structure"],
+		})
+	return {
+		"id": str(recipe.get("id", "")),
+		"result": result_name,
+		"result_key": result_key,
+		"result_known": known.has(result_key),
+		"parts": parts,
+		"missing": missing,
+		"copyable": all_known,
+		"ready": in_run and all_known and missing.is_empty(),
+		"recipe": _build_journal_recipe_entry(result_key, recipe, known),
+	}
+
+func _journal_have_count(part_kind: String, part_type: String) -> int:
+	match part_kind:
+		"material":
+			return _get_total_material_quantity(part_type)
+		"machine":
+			return 1
+		"location":
+			for card in location_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					return 1
+			return 0
+		"mechanism", "structure":
+			for card in crafted_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					return 1
+			return 0
+		"equipment":
+			var count := 0
+			for card in equipment_cards:
+				if str(Dictionary(card).get("type", "")) == part_type:
+					count += 1
+			return count
+	return 0
 
 ## Known = held at least once (#7): every card on the table gives its subject
 ## a journal page (marked NEW unless told otherwise). Studying teaches recipes.
@@ -1935,11 +2137,22 @@ func get_journal_entries() -> Array:
 
 func get_journal_display_entries() -> Array:
 	var entries := _build_research_journal_display_entries()
+	var known := {}
+	for entry_variant in entries:
+		if not bool(Dictionary(entry_variant).get("locked", false)):
+			known[str(Dictionary(entry_variant).get("subject_key", ""))] = true
+	var learned := {}
+	for journal_entry in journal_entries:
+		for recipe in Array(Dictionary(journal_entry).get("recipes", [])):
+			if typeof(recipe) == TYPE_DICTIONARY:
+				learned[str(Dictionary(recipe).get("id", Dictionary(recipe).get("recipe_id", "")))] = true
 	for entry_variant in entries:
 		var display_entry: Dictionary = entry_variant
 		var key := str(display_entry.get("subject_key", ""))
 		if not key.is_empty():
 			display_entry["study"] = get_study_info(key)
+			if not bool(display_entry.get("locked", false)):
+				_add_journal_links(display_entry, known, learned)
 	for fallen in fallen_operators:
 		if typeof(fallen) == TYPE_DICTIONARY:
 			entries.append(_build_fallen_operator_journal_entry(Dictionary(fallen)))
