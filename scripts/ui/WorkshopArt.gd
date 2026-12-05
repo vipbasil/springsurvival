@@ -1155,6 +1155,13 @@ static func draw_material_card(canvas: Control, rect: Rect2, card_data: Dictiona
 	_draw_band_title(canvas, face_rect, _trim_card_label(display_name.to_upper(), 18), STEEL_DARK)
 	_draw_card_text(canvas, _get_info_slot(info_rect, "qty_label"), "QTY", "meta_center", TAPE_SHADE)
 	_draw_card_text(canvas, _get_info_slot(info_rect, "qty_value"), str(quantity), "value_right", STEEL_DARK)
+	# A culture that went unfed keeps its hunger (#13): one more night and it dies.
+	var hungry_nights := int(card_data.get("hungry_nights", 0))
+	if hungry_nights > 0:
+		var tag := Rect2(Vector2(art_rect.position.x + 4.0, art_rect.position.y + 4.0), Vector2(52.0, 13.0))
+		canvas.draw_rect(tag, Color(0.70, 0.16, 0.13))
+		canvas.draw_rect(tag, STEEL_DARK, false, 1.0)
+		_draw_card_text(canvas, tag.grow(-1.0), "HUNGRY", "meta_center", Color(0.96, 0.92, 0.84))
 
 static func draw_equipment_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "equipment")

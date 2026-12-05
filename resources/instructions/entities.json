@@ -326,6 +326,12 @@
       "label": "Bone",
       "card_kind": "material",
       "role": "hard organic stock"
+    },
+    {
+      "id": "waste",
+      "label": "Waste",
+      "card_kind": "material",
+      "role": "scraps from meals and cultures; smells at night until something eats it"
     }
   ],
   "locations": [

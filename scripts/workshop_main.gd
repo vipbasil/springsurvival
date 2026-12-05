@@ -599,6 +599,14 @@ func _announce_night(night: Dictionary) -> void:
 	})
 	if bool(night.get("operator_hungry", false)):
 		_trigger_research_failure_card_feedback("operator", 0)
+	# What the night made: tank outputs land by their tank, the first WASTE by the operator.
+	for new_variant in Array(night.get("new_cards", [])):
+		var new_card: Dictionary = Dictionary(new_variant)
+		var near := str(new_card.get("near", "operator"))
+		var source_rect := Rect2(_table_operator_position, CARD_SIZE)
+		if near.begins_with("tank:"):
+			source_rect = Rect2(Vector2(_table_mechanism_positions.get(near.substr(5), _table_operator_position)), CARD_SIZE)
+		_place_generated_material_card(str(new_card.get("id", "")), source_rect)
 	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
 	if not str(visitor.get("id", "")).is_empty():
 		var door_rect := Rect2(_table_route_position, CARD_SIZE)
@@ -4122,13 +4130,8 @@ func _draw_bot_log_overlay():
 	_bot_log_next_rect = Rect2(draw_result.get("next_rect", Rect2()))
 	_bot_log_close_rect = Rect2(draw_result.get("close_rect", Rect2()))
 
+## A tank works over nights now: it can be moved while it runs.
 func _is_card_locked_by_active_process(kind: String, identifier) -> bool:
-	if kind == "mechanism":
-		for tank_batch_variant in GameState.get_active_tank_batches():
-			if typeof(tank_batch_variant) != TYPE_DICTIONARY:
-				continue
-			if str(Dictionary(tank_batch_variant).get("tank_id", "")) == str(identifier):
-				return true
 	if not _enemy_cage_capture_process.is_empty():
 		match kind:
 			"enemy":

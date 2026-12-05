@@ -2121,6 +2121,9 @@ func merge_material_cards(source_card_id: String, target_card_id: String) -> Dic
 	var target_card: Dictionary = material_cards[target_index]
 	if str(source_card.get("type", "")) != str(target_card.get("type", "")):
 		return {}
+	# A hungry culture keeps its hunger: it does not mix with a fed one.
+	if int(source_card.get("hungry_nights", 0)) != int(target_card.get("hungry_nights", 0)):
+		return {}
 	var source_quantity := maxi(int(source_card.get("quantity", 0)), 0)
 	var target_quantity := maxi(int(target_card.get("quantity", 0)), 0)
 	if source_quantity <= 0 or target_quantity <= 0:
@@ -2681,6 +2684,10 @@ func forget_state_table_card(kind: String, card_id: String) -> bool:
 		"dog":
 			removed = _remove_table_card_by_id(dog_cards, card_id)
 		"material":
+			var thrown := _find_material_card_index(card_id)
+			if thrown != -1 and str(Dictionary(material_cards[thrown]).get("type", "")) == "waste":
+				# Dumped outside: it smells once, tonight.
+				_add_day_leaks({"waste": float(int(Dictionary(material_cards[thrown]).get("quantity", 1))) * WASTE_TRASH_SMELL_PER_UNIT})
 			removed = _remove_table_card_by_id(material_cards, card_id)
 		"blueprint":
 			removed = _remove_table_card_by_id(blueprint_cards, card_id)
@@ -4834,10 +4841,7 @@ func _resolve_night() -> Dictionary:
 		if int(operator_state.get("hp", 0)) > 0:
 			operator_state["status"] = "active"
 		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
-	_regrow_valley(day)
-	var visitor := _roll_night_visitor()
-	if not visitor.is_empty():
-		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
+	var waste := 0 if operator_hungry else WASTE_PER_OPERATOR_MEAL
 	var dogs_lost: Array[String] = []
 	for dog_index in range(dog_cards.size() - 1, -1, -1):
 		var dog_card: Dictionary = Dictionary(dog_cards[dog_index]).duplicate(true)
@@ -4852,8 +4856,24 @@ func _resolve_night() -> Dictionary:
 				continue
 			lines.append("%s went hungry: -1 HP" % dog_name)
 		else:
+			waste += WASTE_PER_DOG_MEAL
 			dog_card["energy"] = mini(int(dog_card.get("energy", 0)) + int(dog_meal.get("energy", 0)), int(dog_card.get("max_energy", DOG_MAX_ENERGY)))
 		dog_cards[dog_index] = dog_card
+	var new_cards: Array = []
+	waste += _resolve_tanks_night(lines, new_cards)
+	if waste > 0:
+		var had_waste := _get_total_material_quantity("waste") > 0
+		var waste_card := _add_material_to_stack("waste", waste)
+		if not had_waste and not waste_card.is_empty():
+			new_cards.append({"id": str(waste_card.get("id", "")), "near": "operator"})
+	_regrow_valley(day)
+	# WASTE on the table smells every night until something deals with it.
+	var waste_on_table := _get_total_material_quantity("waste")
+	if waste_on_table > 0:
+		_add_day_leaks({"waste": float(waste_on_table) * WASTE_SMELL_PER_UNIT})
+	var visitor := _roll_night_visitor()
+	if not visitor.is_empty():
+		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
 	return {
 		"day": day,
 		"lines": lines,
@@ -4861,7 +4881,91 @@ func _resolve_night() -> Dictionary:
 		"dogs_lost": dogs_lost,
 		"food_left": count_food_for_days(),
 		"visitor": visitor,
+		"new_cards": new_cards,
 	}
+
+## WASTE (#13): meals and some cultures leave scraps as a real card. It smells
+## at night (night visitors); thrown in the TRASH it smells once, outside.
+const WASTE_PER_OPERATOR_MEAL := 3
+const WASTE_PER_DOG_MEAL := 2
+const WASTE_SMELL_PER_UNIT := 2.0
+const WASTE_TRASH_SMELL_PER_UNIT := 1.0
+
+## Tanks at night (#13): a living culture eats every night (biomass from the
+## feed slot, or one GROWTH MEDIUM per MEDIUM_NIGHTS nights). Fed, it works
+## toward its recipe's output; unfed two nights in a row, it dies. Returns the
+## WASTE the tanks left.
+func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
+	var waste := 0
+	for tank_index in range(crafted_cards.size()):
+		var tank: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
+		if str(tank.get("type", "")) != "tank":
+			continue
+		var slots := _normalize_saved_tank_slots(Dictionary(tank.get("tank_slots", {})))
+		var culture: Dictionary = Dictionary(slots.get("culture", {})).duplicate(true)
+		if culture.is_empty():
+			continue
+		var culture_type := str(culture.get("type", ""))
+		var culture_name := _default_material_display_name(culture_type).to_upper()
+		var diet := TankProcessRulesData.feed_for_culture(culture_type)
+		var feed: Dictionary = Dictionary(slots.get("feed", {})).duplicate(true)
+		var feed_ok := str(feed.get("type", "")) == diet and int(feed.get("quantity", 0)) > 0
+		var fed := false
+		if diet == "growth_medium":
+			var left := int(tank.get("feed_nights_left", 0))
+			if left <= 0 and feed_ok:
+				feed["quantity"] = int(feed.get("quantity", 0)) - 1
+				slots["feed"] = {} if int(feed.get("quantity", 0)) <= 0 else feed
+				left = TankProcessRulesData.MEDIUM_NIGHTS
+			if left > 0:
+				left -= 1
+				fed = true
+			tank["feed_nights_left"] = left
+		elif feed_ok:
+			feed["quantity"] = int(feed.get("quantity", 0)) - 1
+			slots["feed"] = {} if int(feed.get("quantity", 0)) <= 0 else feed
+			fed = true
+		if not fed:
+			var hunger := int(culture.get("hungry_nights", 0)) + 1
+			if hunger >= TankProcessRulesData.STARVE_NIGHTS:
+				slots["culture"] = {}
+				tank["tank_nights"] = 0
+				lines.append("The %s in the tank starved: %d nights without %s" % [culture_name, hunger, _default_material_display_name(diet).to_upper()])
+			else:
+				culture["hungry_nights"] = hunger
+				slots["culture"] = culture
+				lines.append("The %s in the tank went hungry: give it %s or it dies tomorrow night" % [culture_name, _default_material_display_name(diet).to_upper()])
+			tank["tank_slots"] = slots
+			crafted_cards[tank_index] = tank
+			continue
+		culture["hungry_nights"] = 0
+		slots["culture"] = culture
+		if culture_type in TankProcessRulesData.WASTE_CULTURES:
+			waste += 1
+		var spec := TankProcessRulesData.process_for_culture_and_recipe(slots)
+		if spec.is_empty():
+			tank["tank_nights"] = 0
+		else:
+			var needed := TankProcessRulesData.nights_for_process(str(spec.get("process_id", "")))
+			var done := int(tank.get("tank_nights", 0)) + 1
+			if done >= needed:
+				done = 0
+				var result_type := str(spec.get("result_type", ""))
+				var made := _add_material_card({
+					"type": result_type,
+					"quantity": maxi(int(spec.get("quantity", 1)), 1),
+					"source_recipe_id": str(spec.get("process_id", "")),
+				})
+				if not made.is_empty():
+					new_cards.append({"id": str(made.get("id", "")), "near": "tank:%s" % str(tank.get("id", ""))})
+					bump_campaign_stat("tank_batches")
+					bump_campaign_stat("tank_%s" % result_type)
+					lines.append("Tank: +%d %s" % [int(made.get("quantity", 1)), _default_material_display_name(result_type).to_upper()])
+			tank["tank_nights"] = done
+		tank["tank_slots"] = slots
+		tank["tank_batch"] = {}
+		crafted_cards[tank_index] = tank
+	return waste
 
 ## How many nights the food on the table lasts for the operator and the dogs.
 ## Bone is dog food only; dogs eat rations when the bone runs out.
@@ -5754,13 +5858,16 @@ func _normalize_saved_material_cards(cards: Array) -> Array:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var material_type := str(entry.get("type", "metal"))
-		result.append({
+		var normalized_material := {
 			"id": str(entry.get("id", "")),
 			"type": material_type,
 			"display_name": str(entry.get("display_name", _default_material_display_name(material_type))),
 			"quantity": maxi(int(entry.get("quantity", 1)), 1),
 			"source_enemy_type": str(entry.get("source_enemy_type", "")),
-		})
+		}
+		if int(entry.get("hungry_nights", 0)) > 0:
+			normalized_material["hungry_nights"] = int(entry.get("hungry_nights", 0))
+		result.append(normalized_material)
 	return result
 
 func _normalize_saved_equipment_cards(cards: Array) -> Array:
@@ -5838,7 +5945,10 @@ func _normalize_saved_crafted_cards(cards: Array) -> Array:
 			"recipe_id": str(entry.get("recipe_id", "")),
 			"formula": str(entry.get("formula", "")),
 			"stored_cards": _normalize_saved_storage_entries(Array(entry.get("stored_cards", []))),
-			"tank_batch": _normalize_saved_tank_batch(Dictionary(entry.get("tank_batch", {}))),
+			# Tanks run by nights (#13): a running seconds batch does not carry over.
+			"tank_batch": {},
+			"tank_nights": maxi(int(entry.get("tank_nights", 0)), 0),
+			"feed_nights_left": maxi(int(entry.get("feed_nights_left", 0)), 0),
 			"tank_slots": _normalize_saved_tank_slots(Dictionary(entry.get("tank_slots", {}))),
 			"captive_enemy": _normalize_saved_captive_enemy(Dictionary(entry.get("captive_enemy", {}))),
 	})
@@ -5921,9 +6031,6 @@ func _default_tank_slots() -> Dictionary:
 
 func _normalize_saved_tank_slots(entry: Dictionary) -> Dictionary:
 	return TankProcessRulesData.normalize_slots(entry)
-
-func _normalize_saved_tank_batch(entry: Dictionary) -> Dictionary:
-	return TankProcessRulesData.normalize_batch(entry, TANK_PROCESS_DEFAULT_DURATION)
 
 func _migrate_stackable_crafted_cards_to_materials() -> void:
 	if crafted_cards.is_empty():
@@ -6770,6 +6877,7 @@ func withdraw_tank_slot(tank_id: String) -> Dictionary:
 		var slot_card: Dictionary = Dictionary(tank_slots.get(slot_name, {})).duplicate(true)
 		if slot_card.is_empty():
 			continue
+		tank_card["tank_nights"] = 0
 		tank_slots[slot_name] = {}
 		tank_card["tank_slots"] = tank_slots
 		crafted_cards[tank_index] = tank_card
@@ -6818,6 +6926,7 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 			"display_name": str(slot_card.get("display_name", slot_card.get("result", slot_card.get("type", "")))),
 			"slot": slot_name,
 		})
+	tank_card["tank_nights"] = 0
 	tank_card["tank_batch"] = {}
 	tank_card["tank_slots"] = tank_slots
 	crafted_cards[tank_index] = tank_card
@@ -6833,121 +6942,33 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
-	var now := get_run_clock()
+	var into_day := fmod(get_run_clock(), DAY_LENGTH_SECONDS)
 	for crafted_card_variant in crafted_cards:
 		if typeof(crafted_card_variant) != TYPE_DICTIONARY:
 			continue
-		var crafted_card: Dictionary = crafted_card_variant
-		if str(crafted_card.get("type", "")) != "tank":
+		var tank: Dictionary = crafted_card_variant
+		if str(tank.get("type", "")) != "tank":
 			continue
-		var tank_batch: Dictionary = Dictionary(crafted_card.get("tank_batch", {}))
-		if tank_batch.is_empty():
+		var spec := TankProcessRulesData.process_for_culture_and_recipe(Dictionary(tank.get("tank_slots", {})))
+		if spec.is_empty():
 			continue
-		var duration := maxf(float(tank_batch.get("duration", TANK_PROCESS_DEFAULT_DURATION)), 0.1)
-		var remaining := maxf(float(tank_batch.get("ends_at", now)) - now, 0.0)
+		var needed := TankProcessRulesData.nights_for_process(str(spec.get("process_id", "")))
+		var done := int(tank.get("tank_nights", 0))
 		batches.append({
-			"tank_id": str(crafted_card.get("id", "")),
-			"process_id": str(tank_batch.get("process_id", "")),
-			"display_name": str(tank_batch.get("display_name", "Tank Batch")),
-			"duration": duration,
-			"remaining": remaining,
+			"tank_id": str(tank.get("id", "")),
+			"process_id": str(spec.get("process_id", "")),
+			"display_name": str(spec.get("display_name", "Tank")),
+			"duration": float(needed) * DAY_LENGTH_SECONDS,
+			"remaining": maxf(float(needed - done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0),
 		})
 	return batches
 
+## Tanks run by nights now (_resolve_tanks_night); nothing starts by the second.
 func start_available_tank_processes() -> Array:
-	var started: Array = []
-	var now := get_run_clock()
-	var changed := false
-	for tank_index in range(crafted_cards.size()):
-		var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
-		if str(tank_card.get("type", "")) != "tank":
-			continue
-		if not Dictionary(tank_card.get("tank_batch", {})).is_empty():
-			continue
-		var tank_spec := _get_tank_process_spec_for_card(tank_card)
-		if tank_spec.is_empty():
-			continue
-		var duration := maxf(float(tank_spec.get("duration", TANK_PROCESS_DEFAULT_DURATION)), 0.1)
-		tank_card["tank_batch"] = {
-			"process_id": str(tank_spec.get("process_id", "")),
-			"result_type": str(tank_spec.get("result_type", "")),
-			"display_name": str(tank_spec.get("display_name", "Tank Batch")),
-			"quantity": maxi(int(tank_spec.get("quantity", 1)), 1),
-			"duration": duration,
-			"ends_at": now + duration,
-		}
-		crafted_cards[tank_index] = tank_card
-		changed = true
-		started.append({
-			"tank_id": str(tank_card.get("id", "")),
-			"display_name": str(tank_spec.get("display_name", "Tank Batch")),
-		})
-	if changed:
-		save_programmed_cartridges()
-		EventBus.outside_world_changed.emit()
-	return started
+	return []
 
 func tick_tank_processes() -> Array:
-	var completions: Array = []
-	var now := get_run_clock()
-	var changed := false
-	for tank_index in range(crafted_cards.size()):
-		var crafted_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
-		if str(crafted_card.get("type", "")) != "tank":
-			continue
-		var tank_batch: Dictionary = Dictionary(crafted_card.get("tank_batch", {}))
-		if tank_batch.is_empty():
-			continue
-		var batch_ends_at := float(tank_batch.get("ends_at", now + 1.0))
-		var batch_duration := maxf(float(tank_batch.get("duration", TANK_PROCESS_DEFAULT_DURATION)), 0.1)
-		if batch_ends_at - now > batch_duration + 1.0:
-			# Saved with the old wall-clock time: restart the batch on the run clock.
-			tank_batch["ends_at"] = now + batch_duration
-			crafted_card["tank_batch"] = tank_batch
-			crafted_cards[tank_index] = crafted_card
-			changed = true
-			continue
-		if batch_ends_at > now:
-			continue
-		var result_type := str(tank_batch.get("result_type", ""))
-		if result_type.is_empty():
-			crafted_card["tank_batch"] = {}
-			crafted_cards[tank_index] = crafted_card
-			changed = true
-			continue
-		var created_material := _add_material_card({
-			"type": result_type,
-			"display_name": str(tank_batch.get("display_name", _default_material_display_name(result_type))),
-			"quantity": maxi(int(tank_batch.get("quantity", 1)), 1),
-			"source_recipe_id": str(tank_batch.get("process_id", "")),
-		})
-		var tank_slots := _normalize_saved_tank_slots(Dictionary(crafted_card.get("tank_slots", {})))
-		var feed_card: Dictionary = Dictionary(tank_slots.get("feed", {})).duplicate(true)
-		var process_spec := TankProcessRulesData.spec_for_process_id(str(tank_batch.get("process_id", "")))
-		var feed_consumed := bool(process_spec.get("feed_consumed", true))
-		if feed_consumed and not feed_card.is_empty():
-			var next_quantity := maxi(int(feed_card.get("quantity", 0)) - 1, 0)
-			if next_quantity <= 0:
-				tank_slots["feed"] = {}
-			else:
-				feed_card["quantity"] = next_quantity
-				tank_slots["feed"] = feed_card
-		crafted_card["tank_slots"] = tank_slots
-		crafted_card["tank_batch"] = {}
-		crafted_cards[tank_index] = crafted_card
-		changed = true
-		if not created_material.is_empty():
-			bump_campaign_stat("tank_batches")
-			bump_campaign_stat("tank_%s" % result_type)
-			created_material["kind"] = "material"
-			completions.append({
-				"tank_id": str(crafted_card.get("id", "")),
-				"material": created_material.duplicate(true),
-			})
-	if changed:
-		save_programmed_cartridges()
-		EventBus.outside_world_changed.emit()
-	return completions
+	return []
 
 func _result_name_to_type(result_name: String) -> String:
 	return result_name.strip_edges().to_lower().replace(" ", "_").replace("-", "_")
