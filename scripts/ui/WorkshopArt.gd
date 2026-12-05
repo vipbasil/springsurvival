@@ -218,6 +218,7 @@ static var _material_bone_art: Texture2D = null
 static var _material_waste_art: Texture2D = null
 static var _equipment_clockwork_engine_art: Texture2D = null
 static var _equipment_loop_engine_art: Texture2D = null
+static var _equipment_drum_engine_art: Texture2D = null
 static var _material_dry_rations_art: Texture2D = null
 static var _material_medicine_art: Texture2D = null
 static var _material_growth_medium_art: Texture2D = null
@@ -816,6 +817,10 @@ static func _get_drone_texture(drone_type: String) -> Texture2D:
 
 static func _get_equipment_texture(equipment_type: String) -> Texture2D:
 	match equipment_type:
+		"drum_engine":
+			if _equipment_drum_engine_art == null:
+				_equipment_drum_engine_art = load_svg_texture("res://assets/cards/drum_engine.svg")
+			return _equipment_drum_engine_art
 		"loop_engine":
 			if _equipment_loop_engine_art == null:
 				_equipment_loop_engine_art = load_svg_texture("res://assets/cards/loop_engine.svg")
