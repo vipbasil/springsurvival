@@ -1420,6 +1420,15 @@ static func draw_mechanism_card(canvas: Control, rect: Rect2, card_data: Diction
 		_draw_leak_detector_card(canvas, rect, card_data)
 		return
 	_draw_structure_like_card(canvas, rect, card_data, "mechanism")
+	# A tank whose culture has no meal for tonight says what it needs.
+	var feed_warning := str(card_data.get("feed_warning", ""))
+	if not feed_warning.is_empty():
+		var font := ThemeDB.fallback_font
+		var width := font.get_string_size(feed_warning, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE_CARD_META + 2).x + 10.0
+		var tag := Rect2(Vector2(rect.get_center().x - width * 0.5, rect.position.y + 22.0), Vector2(width, 13.0))
+		canvas.draw_rect(tag, Color(0.70, 0.16, 0.13))
+		canvas.draw_rect(tag, STEEL_DARK, false, 1.0)
+		canvas.draw_string(font, Vector2(tag.position.x, tag.position.y + 10.0), feed_warning, HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, FONT_SIZE_CARD_META + 2, Color(0.96, 0.92, 0.84))
 
 static func _draw_leak_detector_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "mechanism")

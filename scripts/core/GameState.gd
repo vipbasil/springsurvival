@@ -1122,8 +1122,22 @@ func note_held_subjects(unread: bool = true) -> void:
 		if str(Dictionary(subject).get("type", "")).is_empty():
 			continue
 		var subject_key := _get_research_subject_key(subject)
+		# Only real subjects of the catalog: a crafted card is either a
+		# mechanism or a structure, not both (one TANK page, not two).
+		if ResearchSubjectCatalogData.get_subject(subject_key).is_empty():
+			continue
 		if _get_journal_entry_index(subject_key) == -1:
 			_seed_journal_subject(subject_key, unread)
+	# Pages made twice for one crafted card (mechanism and structure): keep the
+	# catalog's, drop the other while it holds nothing learned.
+	for index in range(journal_entries.size() - 1, -1, -1):
+		var journal_key := str(Dictionary(journal_entries[index]).get("subject_key", ""))
+		if not (journal_key.begins_with("structure_") or journal_key.begins_with("mechanism_")):
+			continue
+		if not ResearchSubjectCatalogData.get_subject(journal_key).is_empty():
+			continue
+		if Array(Dictionary(journal_entries[index]).get("recipes", [])).is_empty() and int(Dictionary(journal_entries[index]).get("attempts", 0)) == 0:
+			journal_entries.remove_at(index)
 
 func _seed_journal_subject(subject_key: String, unread: bool = false) -> void:
 	if subject_key.is_empty():
@@ -5231,14 +5245,17 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 			fed = true
 		if not fed:
 			var hunger := int(culture.get("hungry_nights", 0)) + 1
+			var alert := ""
 			if hunger >= TankProcessRulesData.STARVE_NIGHTS:
 				slots["culture"] = {}
 				tank["tank_nights"] = 0
-				lines.append("The %s in the tank starved: %d nights without %s" % [culture_name, hunger, _default_material_display_name(diet).to_upper()])
+				alert = "The %s starved: %d nights without %s." % [culture_name, hunger, _default_material_display_name(diet).to_upper()]
 			else:
 				culture["hungry_nights"] = hunger
 				slots["culture"] = culture
-				lines.append("The %s in the tank went hungry: give it %s or it dies tomorrow night" % [culture_name, _default_material_display_name(diet).to_upper()])
+				alert = "The %s went hungry and made nothing. Give it %s today or it dies tonight." % [culture_name, _default_material_display_name(diet).to_upper()]
+			lines.append("Tank: " + alert)
+			new_cards.append({"alert": alert, "near": "tank:%s" % str(tank.get("id", ""))})
 			tank["tank_slots"] = slots
 			crafted_cards[tank_index] = tank
 			continue
@@ -7260,6 +7277,25 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 		"message": "Tank stopped and unloaded" if had_active_batch else "Tank unloaded",
 	}
 
+## "" when the culture in this tank has tonight's meal; else what it needs
+## ("NEEDS BIOMASS"). Shown on the tank card.
+func get_tank_feed_warning(tank_id: String) -> String:
+	var index := _find_crafted_card_index(tank_id)
+	if index == -1:
+		return ""
+	var tank: Dictionary = crafted_cards[index]
+	var slots := _normalize_saved_tank_slots(Dictionary(tank.get("tank_slots", {})))
+	var culture: Dictionary = Dictionary(slots.get("culture", {}))
+	if culture.is_empty():
+		return ""
+	var diet := TankProcessRulesData.feed_for_culture(str(culture.get("type", "")))
+	var feed: Dictionary = Dictionary(slots.get("feed", {}))
+	if str(feed.get("type", "")) == diet and int(feed.get("quantity", 0)) > 0:
+		return ""
+	if diet == "growth_medium" and int(tank.get("feed_nights_left", 0)) > 0:
+		return ""
+	return "NEEDS %s" % _default_material_display_name(diet).to_upper()
+
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
 	var into_day := fmod(get_run_clock(), DAY_LENGTH_SECONDS)
@@ -7271,6 +7307,9 @@ func get_active_tank_batches() -> Array:
 			continue
 		var spec := TankProcessRulesData.process_for_culture_and_recipe(Dictionary(tank.get("tank_slots", {})))
 		if spec.is_empty():
+			continue
+		# No bar while tonight's meal is missing: the night would not count.
+		if not get_tank_feed_warning(str(tank.get("id", ""))).is_empty():
 			continue
 		var needed := TankProcessRulesData.nights_for_process(str(spec.get("process_id", "")))
 		var done := int(tank.get("tank_nights", 0))

@@ -601,6 +601,10 @@ func _announce_night(night: Dictionary) -> void:
 		var source_rect := Rect2(_table_operator_position, CARD_SIZE)
 		if near.begins_with("tank:"):
 			source_rect = Rect2(Vector2(_table_mechanism_positions.get(near.substr(5), _table_operator_position)), CARD_SIZE)
+		if new_card.has("alert"):
+			# A tank's culture went hungry or starved: say it on the tank.
+			_show_bubble(near, source_rect, "Tank", str(new_card.get("alert", "")))
+			continue
 		_place_generated_material_card(str(new_card.get("id", "")), source_rect)
 	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
 	if not str(visitor.get("id", "")).is_empty():
@@ -673,15 +677,31 @@ func _tick_charge_machine(delta: float):
 		EventBus.log_message.emit("%s +%d power, operator -%d energy" % [_bot_display_name(target_bot), int(charge_result.get("charged", 0)), int(charge_result.get("operator_energy_cost", 0))])
 	queue_redraw()
 
-## The place card the operator stands on (operator on top, overlapping it).
+## The place card the operator forages on: only the operator and that place,
+## nothing else in the stack (studying a place at the JOURNAL or crafting at
+## the FACILITY also puts the operator on a place card - that is not foraging).
 func _get_operator_forage_place(rect: Rect2) -> Dictionary:
 	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
+	var place := {}
 	for card_info in _get_table_visual_cards(rect):
-		if str(card_info.get("kind", "")) != "location":
+		var kind := str(card_info.get("kind", ""))
+		if kind == "operator":
 			continue
-		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), operator_rect, 0.30):
-			return card_info
-	return {}
+		var card_rect := Rect2(card_info.get("rect", Rect2()))
+		if not _has_meaningful_overlap(card_rect, operator_rect, 0.30):
+			continue
+		if kind != "location" or not place.is_empty():
+			return {}
+		place = card_info
+	if place.is_empty():
+		return {}
+	for card_info in _get_table_visual_cards(rect):
+		var other_kind := str(card_info.get("kind", ""))
+		if other_kind in ["operator", "location"]:
+			continue
+		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), Rect2(place.get("rect", Rect2())), 0.30):
+			return {}
+	return place
 
 func _tick_forage(delta: float) -> void:
 	if not is_instance_valid(map_region):
@@ -2110,10 +2130,11 @@ func _draw():
 	WorkshopArtData.draw_room_shell(self, size, WALL_DARK, WALL_MID, WALL_BAND, FLOOR, FLOOR_SEAM)
 	_draw_map_bay(Rect2(Vector2(24.0, 24.0), Vector2(size.x - 48.0, size.y - 48.0)))
 	_draw_drag_overlay()
+	if not _active_drag.is_empty():
+		_draw_card_overlays(_rect_in_root(map_region), true)
 	_draw_floating_numbers()
 	_draw_floating_announcements()
 	_draw_bubbles()
-	_draw_day_bar()
 	if _journal_open:
 		_draw_journal_overlay()
 	if _bot_log_open:
@@ -3535,6 +3556,8 @@ func _draw_table_visual_card(card_info: Dictionary) -> void:
 			var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
 			if str(mechanism_card_state.get("type", "")) == "leak_detector":
 				mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
+			if str(mechanism_card_state.get("type", "")) == "tank":
+				mechanism_card_state["feed_warning"] = GameState.get_tank_feed_warning(str(mechanism_card_state.get("id", "")))
 			WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
 		"structure":
 			WorkshopArtData.draw_structure_card(self, Rect2(card_info["rect"]), Dictionary(card_info["card_data"]))
@@ -3552,16 +3575,47 @@ func _draw_map_bay(rect: Rect2):
 	draw_rect(workspace, Color(0.17, 0.14, 0.11))
 	draw_rect(workspace.grow(-4.0), Color(0.20, 0.17, 0.13))
 	draw_rect(workspace, PANEL_BORDER, false, 2.0)
+	# The day bar sits in the frame under the cards: a card moved to the top
+	# edge covers it, not the other way round.
+	_draw_day_bar()
 	for card_info in _get_table_visual_cards(rect):
 		_draw_table_visual_card(card_info)
+	_draw_card_overlays(rect, false)
+
+## Progress bars, the JOURNAL's sign and the study label. A card being
+## dragged (and the stack on it) takes its overlays along: those are drawn
+## after the dragged cards, moved by the drag (moving = true).
+func _draw_card_overlays(rect: Rect2, moving: bool) -> void:
 	for process_info in _get_active_process_overlays(rect):
-		_draw_process_bar(Rect2(process_info["rect"]), float(process_info["progress"]))
-	if _ascent_elapsed > 0.0:
+		var shift := _drag_shift_for(Rect2(process_info["rect"]))
+		if (shift != Vector2.ZERO) == moving:
+			_draw_process_bar(Rect2(Rect2(process_info["rect"]).position + shift, Rect2(process_info["rect"]).size), float(process_info["progress"]))
+	if _ascent_elapsed > 0.0 and not moving:
 		_draw_process_bar(Rect2(_table_satellite_position, CARD_SIZE), _ascent_elapsed / ASCENT_SECONDS)
+	var journal_shift := _drag_shift_for(Rect2(_table_journal_position, CARD_SIZE))
+	if (journal_shift != Vector2.ZERO) != moving:
+		return
+	var journal_origin := _table_journal_position + journal_shift
 	var badge_style := GameState.get_journal_badge_style()
 	if not badge_style.is_empty():
-		_draw_unread_badge(Rect2(Vector2(_table_journal_position.x + CARD_SIZE.x - 18.0, _table_journal_position.y - 6.0), Vector2(18.0, 18.0)), badge_style)
-	_draw_study_label()
+		_draw_unread_badge(Rect2(Vector2(journal_origin.x + CARD_SIZE.x - 18.0, journal_origin.y - 6.0), Vector2(18.0, 18.0)), badge_style)
+	_draw_study_label(journal_origin)
+
+## While a stack is dragged: how far a card at `rect` has moved (zero for a
+## card that is not part of the dragged stack).
+func _drag_shift_for(rect: Rect2) -> Vector2:
+	if _active_drag.is_empty():
+		return Vector2.ZERO
+	var lead := Rect2(_active_drag.get("rect", Rect2()))
+	if lead == Rect2():
+		return Vector2.ZERO
+	var delta := (_drag_mouse_root - _drag_pickup_offset) - lead.position
+	if rect.position.is_equal_approx(lead.position):
+		return delta
+	for follower in _drag_followers:
+		if Rect2(Dictionary(Dictionary(follower).get("card_info", {})).get("rect", Rect2())).position.is_equal_approx(rect.position):
+			return delta
+	return Vector2.ZERO
 
 func _draw_drag_overlay():
 	if _active_drag.is_empty():
@@ -4711,10 +4765,10 @@ func _rect_in_root(control: Control) -> Rect2:
 	return Rect2(control.global_position - global_position, control.size)
 
 ## Above the JOURNAL card while studying: what, the risk, and the state.
-func _draw_study_label() -> void:
+func _draw_study_label(journal_origin: Vector2) -> void:
 	if _study_status.is_empty() or _journal_open or not _is_journal_research_operating():
 		return
-	var card_rect := Rect2(_table_journal_position, CARD_SIZE)
+	var card_rect := Rect2(journal_origin, CARD_SIZE)
 	var risk := str(_study_status.get("risk", "safe"))
 	var risk_color: Color = {"safe": Color(0.62, 0.82, 0.90), "risky": Color(0.95, 0.70, 0.30), "dangerous": Color(0.95, 0.35, 0.28)}.get(risk, TEXT)
 	var label := str(_study_status.get("label", ""))
