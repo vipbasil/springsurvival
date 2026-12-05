@@ -1068,7 +1068,8 @@ static func draw_tape_card(canvas: Control, rect: Rect2, programmed: bool, label
 		_draw_art_label(canvas, art_rect, "programmed tape" if programmed else "blank tape")
 	if programmed and not label.is_empty():
 		band_label = _trim_card_label(label, 18).to_upper()
-	_draw_band_title(canvas, face_rect, band_label, STEEL_DARK)
+	# A blank tape is a dark card: its title is light.
+	_draw_band_title(canvas, face_rect, band_label, STEEL_DARK if programmed else Color("#F6E8C9"))
 	if not programmed:
 		canvas.draw_line(
 			Vector2(info_rect.position.x + 4.0, info_rect.position.y + 10.0),
@@ -1882,24 +1883,26 @@ static func _draw_card_variant(canvas: Control, rect: Rect2, variant_name: Strin
 		variant.get("band_fill", null)
 	)
 
+## Card frames in the card palette (#8): navy edges, steel and cream faces,
+## ochre only where danger is meant (creatures).
 static func _get_card_class_colors(card_class: String) -> Dictionary:
 	match card_class:
 		"machine":
-			return {"edge": MACHINE_CARD_SHADE, "face": MACHINE_CARD, "band": MACHINE_CARD_LIGHT, "shadow_border": Color(0.45, 0.25, 0.22)}
+			return {"edge": Color("#02273D"), "face": Color("#2E5268"), "band": Color("#678B9F"), "shadow_border": Color("#02273D")}
 		"agent":
-			return {"edge": STEEL_DARK, "face": Color(0.14, 0.15, 0.18), "band": Color(0.19, 0.20, 0.24), "shadow_border": Color(0.22, 0.23, 0.26)}
+			return {"edge": Color("#02273D"), "face": Color("#0B2E44"), "band": Color("#163E57"), "shadow_border": Color("#02273D")}
 		"medium":
-			return {"edge": STEEL, "face": TAPE, "band": Color(0.89, 0.84, 0.69), "shadow_border": Color(0.42, 0.36, 0.24)}
+			return {"edge": Color("#678B9F"), "face": Color("#E9DAB4"), "band": Color("#F6E8C9"), "shadow_border": Color("#02273D")}
 		"charge":
-			return {"edge": TAPE_SHADE, "face": TAPE, "band": Color(0.90, 0.83, 0.63), "shadow_border": Color(0.45, 0.38, 0.22)}
+			return {"edge": Color("#678B9F"), "face": Color("#E9DAB4"), "band": Color("#F6E8C9"), "shadow_border": Color("#02273D")}
 		"place":
-			return {"edge": Color(0.27, 0.31, 0.38), "face": Color(0.68, 0.72, 0.78), "band": Color(0.80, 0.84, 0.88), "shadow_border": Color(0.32, 0.36, 0.42)}
+			return {"edge": Color("#02273D"), "face": Color("#A9BFCB"), "band": Color("#C9D6DD"), "shadow_border": Color("#02273D")}
 		"material":
-			return {"edge": Color(0.35, 0.30, 0.20), "face": Color(0.78, 0.73, 0.61), "band": Color(0.88, 0.83, 0.70), "shadow_border": Color(0.40, 0.34, 0.22)}
+			return {"edge": Color("#02273D"), "face": Color("#E9DAB4"), "band": Color("#F6E8C9"), "shadow_border": Color("#02273D")}
 		"threat":
-			return {"edge": Color(0.27, 0.10, 0.10), "face": Color(0.46, 0.16, 0.15), "band": Color(0.58, 0.22, 0.20), "shadow_border": Color(0.32, 0.12, 0.11)}
+			return {"edge": Color("#3D1A04"), "face": Color("#8A3D0B"), "band": Color("#B4560F"), "shadow_border": Color("#3D1A04")}
 		_:
-			return {"edge": STEEL_DARK, "face": PANEL_INNER, "band": STEEL, "shadow_border": PANEL_BORDER}
+			return {"edge": Color("#02273D"), "face": Color("#0B2E44"), "band": Color("#163E57"), "shadow_border": Color("#02273D")}
 
 static func _draw_programming_bench_art(canvas: Control, rect: Rect2) -> void:
 	if _draw_texture_fit(canvas, _get_machine_texture("bench"), rect):

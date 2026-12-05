@@ -4760,16 +4760,47 @@ func _rect_in_root(control: Control) -> Rect2:
 	return Rect2(control.global_position - global_position, control.size)
 
 ## Above the JOURNAL card while studying: what, the risk, and the state.
+## The study in progress, as a plaque on top of the JOURNAL stack (#8): what
+## is studied, the steps, the risk and a progress bar; the card being studied
+## gets an ochre header.
 func _draw_study_label(journal_origin: Vector2) -> void:
 	if _study_status.is_empty() or _journal_open or not _is_journal_research_operating():
 		return
 	var card_rect := Rect2(journal_origin, CARD_SIZE)
 	var risk := str(_study_status.get("risk", "safe"))
-	var risk_color: Color = {"safe": Color(0.62, 0.82, 0.90), "risky": Color(0.95, 0.70, 0.30), "dangerous": Color(0.95, 0.35, 0.28)}.get(risk, TEXT)
 	var label := str(_study_status.get("label", ""))
-	var steps_text := ""
-	if _study_hold_signature == "" and int(GameState.operator_state.get("energy", 0)) > 0:
-		steps_text = "  %d/%d" % [int(_study_status.get("steps", 0)), int(_study_status.get("steps_needed", 1))]
-	var outline := Color(0.06, 0.05, 0.04)
-	_draw_outlined_text(Vector2(card_rect.position.x - 40.0, card_rect.position.y - 30.0), label + steps_text, HORIZONTAL_ALIGNMENT_CENTER, card_rect.size.x + 80.0, FONT_SIZE_CARD_VALUE + 2, TEXT, outline)
-	_draw_outlined_text(Vector2(card_rect.position.x - 40.0, card_rect.position.y - 17.0), risk.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, card_rect.size.x + 80.0, FONT_SIZE_CARD_META + 3, risk_color, outline)
+	var steps := int(_study_status.get("steps", 0))
+	var needed := maxi(int(_study_status.get("steps_needed", 1)), 1)
+	# Under the JOURNAL stack (it often sits on the top row, under the day bar).
+	var stack_bottom := card_rect.end.y
+	var studied_rect := _get_studied_card_rect()
+	if studied_rect.size.x > 0.0:
+		stack_bottom = maxf(stack_bottom, studied_rect.end.y)
+	stack_bottom = maxf(stack_bottom, Rect2(_table_operator_position, CARD_SIZE).end.y if _has_meaningful_overlap(card_rect, Rect2(_table_operator_position, CARD_SIZE), 0.30) else stack_bottom)
+	var plaque := Rect2(Vector2(card_rect.position.x - 26.0, stack_bottom + 6.0), Vector2(card_rect.size.x + 52.0, 46.0))
+	draw_rect(plaque, Color("#02273D"))
+	draw_rect(plaque, Color("#D56E0C") if risk != "safe" else Color("#678B9F"), false, 2.0)
+	var font := ThemeDB.fallback_font
+	draw_string(font, Vector2(plaque.position.x + 8.0, plaque.position.y + 17.0), label, HORIZONTAL_ALIGNMENT_LEFT, plaque.size.x - 60.0, 12, Color("#F6E8C9"))
+	draw_string(font, Vector2(plaque.position.x, plaque.position.y + 17.0), "%d/%d" % [steps, needed], HORIZONTAL_ALIGNMENT_RIGHT, plaque.size.x - 8.0, 12, Color("#F6E8C9"))
+	draw_string(font, Vector2(plaque.position.x + 8.0, plaque.position.y + 36.0), risk.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 10, Color("#D56E0C") if risk != "safe" else Color("#A9BFCB"))
+	var bar := Rect2(Vector2(plaque.position.x + 84.0, plaque.position.y + 28.0), Vector2(plaque.size.x - 92.0, 8.0))
+	draw_rect(bar, Color("#163E57"))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(steps) / float(needed), 0.0, 1.0), bar.size.y)), Color("#D56E0C"))
+	var studied := _get_studied_card_rect()
+	if studied.size.x > 0.0:
+		draw_rect(Rect2(studied.position + Vector2(3.0, 3.0), Vector2(studied.size.x - 6.0, 13.0)), Color(0.835, 0.431, 0.047, 0.55))
+
+func _get_studied_card_rect() -> Rect2:
+	if not is_instance_valid(map_region):
+		return Rect2()
+	var rect := _rect_in_root(map_region)
+	var journal_rect := Rect2(_table_journal_position, CARD_SIZE)
+	var cards := _get_table_visual_cards(rect)
+	for card_index in range(cards.size() - 1, -1, -1):
+		var card_info: Dictionary = cards[card_index]
+		if str(card_info.get("kind", "")) in ["journal_card", "operator", "trash_card", "satellite_card", "blueprint"]:
+			continue
+		if _has_meaningful_overlap(journal_rect, Rect2(card_info.get("rect", Rect2())), 0.30):
+			return Rect2(card_info.get("rect", Rect2()))
+	return Rect2()

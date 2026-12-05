@@ -4645,7 +4645,7 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 					var pending_before := Array(state.get("pending_location_cards", [])).size()
 					_queue_butterfly_scan_findings(state)
 					var pending_after := Array(state.get("pending_location_cards", [])).size()
-					action_result = "SCN radius 4 -> %d new pending finds, power %d" % [maxi(pending_after - pending_before, 0), remaining_energy]
+					action_result = "SCN radius 3 -> %d new pending finds, power %d" % [maxi(pending_after - pending_before, 0), remaining_energy]
 				else:
 					var pending_ids_before := Array(state.get("pending_discovery_ids", [])).size()
 					_queue_discovery_for_state(state, Vector2(state.get("outside_position", get_shelter_position())) + _get_direction_vector(str(state.get("outside_facing", START_FACING))))
@@ -5449,10 +5449,14 @@ func _queue_discovery_for_state(state: Dictionary, position: Vector2):
 		state["pending_discovery_ids"] = pending_ids
 		return
 
-## A scan finds the valley's places within BUTTERFLY_SCAN_RADIUS, each with
-## BUTTERFLY_SCAN_CHANCE; they become known when the drone comes home.
-const BUTTERFLY_SCAN_RADIUS := 2.0
-const BUTTERFLY_SCAN_CHANCE := 0.35
+## A scan sees the valley's places within BUTTERFLY_SCAN_RADIUS; the nearer the
+## surer: a place under the drone is always seen, the chance falls evenly to
+## nothing just past the radius (0 steps 100%, 1 75%, 2 50%, 3 25%). Places
+## seen become known when the drone comes home.
+const BUTTERFLY_SCAN_RADIUS := 3.0
+
+static func butterfly_scan_chance(distance: float) -> float:
+	return clampf(1.0 - distance / (BUTTERFLY_SCAN_RADIUS + 1.0), 0.0, 1.0)
 
 func _queue_butterfly_scan_findings(state: Dictionary):
 	var center := Vector2(state.get("outside_position", get_shelter_position()))
@@ -5464,9 +5468,10 @@ func _queue_butterfly_scan_findings(state: Dictionary):
 		var site: Dictionary = site_variant
 		if bool(site.get("discovered", false)) or pending_ids.has(str(site.get("id", ""))):
 			continue
-		if _site_position(site).distance_to(center) > BUTTERFLY_SCAN_RADIUS:
+		var distance := _site_position(site).distance_to(center)
+		if distance > BUTTERFLY_SCAN_RADIUS:
 			continue
-		if randf() > BUTTERFLY_SCAN_CHANCE:
+		if randf() >= butterfly_scan_chance(distance):
 			continue
 		pending_cards.append(_site_card(site, "butterfly_scan", 1))
 	state["pending_location_cards"] = pending_cards

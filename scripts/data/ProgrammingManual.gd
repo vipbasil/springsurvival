@@ -13,7 +13,7 @@ const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const OPS := {
 	"MOV": "One step forward the way the drone faces. Blocked at the map's edge.",
 	"ROT": "Turn by the next row: +1 is an eighth turn right, +2 a quarter, 4 a half turn; -1 (11111) an eighth left.",
-	"SCN": "Look. Spider and mantis scan the tile ahead; the butterfly scans wide around it.",
+	"SCN": "Look. Spider and mantis scan the tile ahead. The butterfly sees up to 3 steps around: always what is under it, less sure the farther (75%, 50%, 25%).",
 	"PCK": "Pick up at a known place the drone stands on (spider only). Finds come home with it.",
 	"DRP": "Drop. No field effect yet.",
 	"ATK": "Strike during a fight (spider, mantis). Outside a fight it only arms.",
