@@ -216,6 +216,7 @@ static var _material_hide_art: Texture2D = null
 static var _material_biomass_art: Texture2D = null
 static var _material_bone_art: Texture2D = null
 static var _material_waste_art: Texture2D = null
+static var _equipment_clockwork_engine_art: Texture2D = null
 static var _material_dry_rations_art: Texture2D = null
 static var _material_medicine_art: Texture2D = null
 static var _material_growth_medium_art: Texture2D = null
@@ -814,6 +815,10 @@ static func _get_drone_texture(drone_type: String) -> Texture2D:
 
 static func _get_equipment_texture(equipment_type: String) -> Texture2D:
 	match equipment_type:
+		"clockwork_engine":
+			if _equipment_clockwork_engine_art == null:
+				_equipment_clockwork_engine_art = load_svg_texture("res://assets/cards/clockwork_engine.svg")
+			return _equipment_clockwork_engine_art
 		"knife":
 			if _equipment_knife_art == null:
 				_equipment_knife_art = load_svg_texture("res://assets/cards/knife.svg")
