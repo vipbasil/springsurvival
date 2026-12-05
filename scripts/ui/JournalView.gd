@@ -1,6 +1,6 @@
 extends Control
 
-## The journal as read on the Ark: the same pages as on the shelter table
+## The journal as read on the Ark and at the programming bench: the same pages as on the shelter table
 ## (INDEX, LOGBOOK, everything known, the FALLEN), for reading only. Recipes
 ## are turned into blueprints in a shelter, not here.
 
@@ -46,6 +46,17 @@ func open() -> void:
 	visible = true
 	queue_redraw()
 
+## Opens on the first page of one kind (for example "manual" at the bench).
+func open_on(subject_kind: String) -> void:
+	open()
+	var entries := _entries()
+	for index in range(entries.size()):
+		if str(Dictionary(entries[index]).get("subject_kind", "")) == subject_kind:
+			_page_index = index
+			_viewed_subject_key = str(Dictionary(entries[index]).get("subject_key", ""))
+			break
+	queue_redraw()
+
 func close() -> void:
 	_commit_read()
 	visible = false
@@ -53,7 +64,12 @@ func close() -> void:
 	closed.emit()
 
 func _entries() -> Array:
-	return JournalPagesData.assemble(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()), GameState.get_journal_display_entries())
+	var front_pages: Array = []
+	# In a run (the programming bench) the run's GOALS lead, as on the table.
+	if GameState.has_active_run():
+		front_pages.append(JournalPagesData.build_goals_page())
+	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
+	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 
 func _commit_read() -> void:
 	if not _viewed_subject_key.is_empty():
@@ -165,13 +181,26 @@ func _draw_outlined_text(position: Vector2, text: String, alignment: HorizontalA
 		draw_string(font, position + offset, text, alignment, width, font_size, outline)
 	draw_string(font, position, text, alignment, width, font_size, fill)
 
-func _draw_unread_badge(rect: Rect2) -> void:
+func _draw_unread_badge(rect: Rect2, style: String = "news") -> void:
+	## "news" = a red "!" (new journal notes); "goal_done" = an ochre "!" (a goal
+	## was reached); "goal_new" = a steel "?" (a new goal to read).
 	var wobble := sin(Time.get_ticks_msec() * 0.012) * 1.5
 	var badge_rect := Rect2(rect.position + Vector2(wobble, 0.0), rect.size)
-	draw_rect(badge_rect, Color(0.65, 0.14, 0.12))
-	draw_rect(badge_rect.grow(-1.0), Color(0.83, 0.22, 0.18))
+	var fill := Color(0.83, 0.22, 0.18)
+	var edge := Color(0.65, 0.14, 0.12)
+	var glyph := "!"
+	match style:
+		"goal_done":
+			fill = Color("#D56E0C")
+			edge = Color("#02273D")
+		"goal_new":
+			fill = Color("#678B9F")
+			edge = Color("#02273D")
+			glyph = "?"
+	draw_rect(badge_rect, edge)
+	draw_rect(badge_rect.grow(-1.0), fill)
 	draw_rect(badge_rect, Color(0.18, 0.08, 0.07), false, 1.0)
-	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), "!", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
+	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), glyph, HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
 
 func _draw_entry_preview(preview_rect: Rect2, entry: Dictionary) -> void:
 	var subject_kind := str(entry.get("subject_kind", ""))
@@ -208,7 +237,7 @@ func _draw_entry_preview(preview_rect: Rect2, entry: Dictionary) -> void:
 				"power_card_count": 0,
 				"available_in_workshop": true,
 				"outside_status": "cabinet",
-				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.end.y - 48.0), Vector2(48.0, 16.0)),
+				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.position.y + 22.0), Vector2(48.0, 16.0)),
 			}, false, false)
 		"tape":
 			WorkshopArtData.draw_tape_card(self, preview_rect, subject_type == "programmed", subject_type.to_upper(), false)

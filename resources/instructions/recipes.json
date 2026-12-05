@@ -10,11 +10,11 @@
     {"id": "fiber_paper", "result": "PAPER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2"]}
   ],
   "material_biomass": [
-    {"id": "biomass_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
-    {"id": "biomass_medicine", "result": "MEDICINE", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1", "BONE x1"]},
     {"id": "biomass_growth_medium", "result": "GROWTH MEDIUM", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
-    {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]},
-    {"id": "biomass_mealworms", "result": "MEALWORMS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]}
+    {"id": "biomass_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
+    {"id": "biomass_mealworms", "result": "MEALWORMS", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
+    {"id": "biomass_medicine", "result": "MEDICINE", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1", "BONE x1"]},
+    {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]}
   ],
   "material_mushrooms": [
     {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]}
@@ -66,13 +66,28 @@
   "equipment_riot_gear": [
     {"id": "riot_gear_enforcer_shell", "result": "RIOT GEAR", "parts": ["BLUEPRINT", "OPERATOR", "SURVEILLANCE ZONE", "METAL x3", "FIBER x1", "HIDE x1"]}
   ],
+  "machine_bench": [
+    {"id": "bench_clockwork_engine", "result": "CLOCKWORK ENGINE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2"]},
+    {"id": "bench_loop_engine", "result": "LOOP ENGINE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2", "HIDE x1"]}
+  ],
+  "equipment_loop_engine": [
+    {"id": "bench_whisker", "result": "WHISKER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1"]},
+    {"id": "bench_tension_gauge", "result": "TENSION GAUGE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "FIBER x1"]},
+    {"id": "bench_spring_scale", "result": "SPRING SCALE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "FIBER x1"]},
+    {"id": "bench_lodestone", "result": "LODESTONE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x2"]},
+    {"id": "bench_light_cell", "result": "LIGHT CELL", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "METAL x1", "PAPER x1"]},
+    {"id": "bench_vane_nose", "result": "VANE NOSE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2", "BONE x1"]}
+  ],
+  "location_tower": [
+    {"id": "tower_drum_engine", "result": "DRUM ENGINE", "parts": ["BLUEPRINT", "OPERATOR", "TOWER", "METAL x3", "PAPER x2"]}
+  ],
   "tape_blank": [
     {"id": "blank_fresh_tape", "result": "FRESH TAPE", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "PAPER x2"]}
   ],
   "mechanism_tank": [
-    {"id": "tank_fiber_cycle", "result": "FIBER", "parts": ["BLUEPRINT", "TANK", "ALGAE x1", "GROWTH MEDIUM x1"]},
-    {"id": "tank_medicine_cycle", "result": "MEDICINE", "parts": ["BLUEPRINT", "TANK", "BACTERIA x1", "BIOMASS x1"]},
     {"id": "tank_rations_cycle", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "TANK", "MEALWORMS x1", "BIOMASS x1"]},
-    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "GROWTH MEDIUM x1"]}
+    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
+    {"id": "tank_fiber_cycle", "result": "FIBER", "parts": ["BLUEPRINT", "TANK", "ALGAE x1", "GROWTH MEDIUM x1"]},
+    {"id": "tank_medicine_cycle", "result": "MEDICINE", "parts": ["BLUEPRINT", "TANK", "BACTERIA x1", "BIOMASS x1"]}
   ]
 }

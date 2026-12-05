@@ -128,6 +128,8 @@ func _draw_sites(origin: Vector2, cell: float) -> void:
 		var scale := minf(icon_box.size.x / texture_size.x, icon_box.size.y / texture_size.y)
 		var icon_size := texture_size * scale
 		draw_texture_rect(texture, Rect2(icon_box.get_center() - icon_size * 0.5, icon_size), false)
+		if bool(entry.get("depleted", false)):
+			WorkshopArtData.draw_depleted_mark(self, tile)
 
 ## Rubber stamp at the end of each replay: did the drone come home?
 func _draw_end_stamp(rect: Rect2) -> void:

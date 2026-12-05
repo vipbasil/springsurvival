@@ -18,4 +18,6 @@ const INSTRUCTIONS = {
     "OUT": {"type": "out", "args": 0},
     "DIE": {"type": "die", "args": 0},
     "ROT": {"type": "rot", "args": 1},  # arg: signed int for rotation
+    "SNS": {"type": "sns", "args": 1},  # arg: sensor slot; reading 0-9 -> ACC
+    "YLD": {"type": "yld", "args": 0},  # pass control to the next tape slot
 }

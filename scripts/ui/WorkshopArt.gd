@@ -2,6 +2,8 @@ extends RefCounted
 
 class_name WorkshopArt
 
+const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
+
 const TAPE := Color(0.84, 0.78, 0.60)
 const TAPE_SHADE := Color(0.68, 0.61, 0.42)
 const STEEL_DARK := Color(0.10, 0.10, 0.11)
@@ -139,6 +141,14 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"HIDE": "hide",
 	"BONE": "bone",
 	"PAPER": "paper",
+	"ALGAE": "algae",
+	"BACTERIA": "bacteria",
+	"MEALWORMS": "mealworms",
+	"MUSHROOMS": "mushrooms",
+	"GROWTH MEDIUM": "growth_medium",
+	"DRY RATIONS": "dry_rations",
+	"MEDICINE": "medicine",
+	"BONE MEAL": "bone_meal",
 }
 const BLUEPRINT_ENEMY_TOKENS := {
 	"SURVEILLANCE DRONE": "surveillance_drone",
@@ -170,6 +180,20 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"SPIDER DRONE": {"kind": "drone", "value": "spider"},
 	"BUTTERFLY DRONE": {"kind": "drone", "value": "butterfly"},
 	"MANTIS DRONE": {"kind": "drone", "value": "mantis"},
+	"TANK": {"kind": "crafted", "value": "tank"},
+	"TOOL CHEST": {"kind": "crafted", "value": "tool_chest"},
+	"BROOD CAGE": {"kind": "crafted", "value": "brood_cage"},
+	"ARCHIVE SHELF": {"kind": "crafted", "value": "archive_shelf"},
+	"KNIFE": {"kind": "equipment", "value": "knife"},
+	"BOW": {"kind": "equipment", "value": "bow"},
+	"MACHETE": {"kind": "equipment", "value": "machete"},
+	"HIDE CLOAK": {"kind": "equipment", "value": "hide_cloak"},
+	"RIFLE": {"kind": "equipment", "value": "rifle"},
+	"SHOCK BATON": {"kind": "equipment", "value": "shock_baton"},
+	"PLATE MAIL": {"kind": "equipment", "value": "plate_mail"},
+	"SCRAP VEST": {"kind": "equipment", "value": "scrap_vest"},
+	"TOOL KIT": {"kind": "equipment", "value": "tool_kit"},
+	"RIOT GEAR": {"kind": "equipment", "value": "riot_gear"},
 }
 
 static var _spider_bot_art: Texture2D = null
@@ -1069,6 +1093,31 @@ static func draw_location_card(canvas: Control, rect: Rect2, card_data: Dictiona
 	draw_location_glyph(canvas, _fit_rect(art_rect, 4.0), location_type, image_seed, bunker_texture, cache_texture, pond_texture, crater_texture, tower_texture, surveillance_texture, facility_texture, field_texture, dump_texture, nest_texture, ruin_texture)
 	_draw_band_title(canvas, face_rect, _trim_card_label(type_label.to_upper(), 18), STEEL_DARK)
 	_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "(%d,%d)" % [int(coords.x), int(coords.y)], "meta_center", Color(0.24, 0.26, 0.30))
+	# How much the place still holds: a stock bar; picked clean, a cross.
+	if card_data.has("richness"):
+		var bar := Rect2(Vector2(info_rect.position.x + 6.0, info_rect.position.y + 2.0), Vector2(info_rect.size.x - 12.0, 3.0))
+		canvas.draw_rect(bar, Color(STEEL_DARK, 0.25))
+		var fill_color := Color("#678B9F") if bool(card_data.get("regrows", false)) else Color("#D56E0C")
+		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(card_data.get("richness", 1.0)), 0.0, 1.0), bar.size.y)), fill_color)
+	if bool(card_data.get("depleted", false)):
+		draw_depleted_mark(canvas, art_rect, bool(card_data.get("regrows", false)))
+
+## Picked clean: a navy cross over the place and the word DEPLETED.
+static func draw_depleted_mark(canvas: CanvasItem, rect: Rect2, regrows: bool = false) -> void:
+	var ink := Color("#02273D")
+	var box := rect.grow(-rect.size.x * 0.12)
+	canvas.draw_rect(rect, Color(0.96, 0.91, 0.79, 0.45))
+	canvas.draw_line(box.position, box.end, ink, maxf(rect.size.x * 0.05, 2.0))
+	canvas.draw_line(Vector2(box.end.x, box.position.y), Vector2(box.position.x, box.end.y), ink, maxf(rect.size.x * 0.05, 2.0))
+	if rect.size.x >= 48.0:
+		var font := ThemeDB.fallback_font
+		var label_rect := Rect2(Vector2(rect.position.x, rect.get_center().y - 7.0), Vector2(rect.size.x, 14.0))
+		canvas.draw_rect(label_rect, Color(0.96, 0.91, 0.79))
+		canvas.draw_string(font, Vector2(rect.position.x, label_rect.end.y - 3.0), "DEPLETED", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 9, ink)
+		if regrows:
+			var regrow_rect := Rect2(Vector2(rect.position.x, label_rect.end.y + 2.0), Vector2(rect.size.x, 12.0))
+			canvas.draw_rect(regrow_rect, Color("#678B9F"))
+			canvas.draw_string(font, Vector2(rect.position.x, regrow_rect.end.y - 3.0), "REGROWS", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 8, Color(0.96, 0.91, 0.79))
 
 static func draw_enemy_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "enemy")
@@ -1119,6 +1168,16 @@ static func draw_equipment_card(canvas: Control, rect: Rect2, card_data: Diction
 	if not _draw_texture_fit(canvas, _get_equipment_texture(equipment_type), _fit_rect(art_rect, 6.0)):
 		_draw_art_label(canvas, Rect2(Vector2(art_rect.position.x + 16.0, art_rect.position.y + 20.0), Vector2(art_rect.size.x - 32.0, 42.0)), _get_equipment_token_text(equipment_type), null, null, FONT_SIZE_CARD_TITLE + 2)
 	_draw_band_title(canvas, face_rect, _trim_card_label(display_name.to_upper(), 18), STEEL_DARK)
+	if EngineRulesData.is_engine_card_type(equipment_type):
+		var engine: Dictionary = EngineRulesData.normalize_engine(card_data.get("engine", {}))
+		var tier_id := EngineRulesData.tier_of_card_type(equipment_type)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "title"), "TAPES %d/%d" % [EngineRulesData.loaded_tapes(engine).size(), EngineRulesData.tape_slots(tier_id)], "meta_center", STEEL_DARK)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "SENSORS %d/%d" % [EngineRulesData.fitted_sensors(engine).size(), EngineRulesData.sensor_slots(tier_id)], "meta_center", STEEL_DARK)
+		return
+	if EngineRulesData.is_sensor_card_type(equipment_type):
+		_draw_card_text(canvas, _get_info_slot(info_rect, "title"), "PASSIVE SENSOR", "meta_center", STEEL_DARK)
+		_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "fits in an engine", "meta_center", STEEL_DARK)
+		return
 	_draw_equipment_stat_impact_panel(canvas, info_rect, stats)
 
 static func draw_blueprint_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
@@ -1280,6 +1339,14 @@ static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: S
 			if not _draw_texture_fit(canvas, _get_enemy_texture(str(spec.get("value", ""))), rect, 1.0):
 				_draw_enemy_glyph(canvas, rect, str(spec.get("value", "")))
 			return
+		"equipment":
+			if not _draw_texture_fit(canvas, _get_equipment_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_equipment_token_text(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
+		"crafted":
+			if not _draw_texture_fit(canvas, _get_crafted_texture(str(spec.get("value", ""))), rect, 1.0):
+				_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
+			return
 		"location":
 			var location_type := str(spec.get("value", ""))
 			var location_texture: Texture2D = location_textures.get(location_type, null)
@@ -1291,34 +1358,8 @@ static func _draw_formula_token_icon(canvas: Control, rect: Rect2, token_name: S
 	_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
 
 static func _draw_blueprint_token_icon(canvas: Control, rect: Rect2, token_name: String) -> void:
-	var spec := _get_blueprint_token_spec(token_name)
-	var kind := str(spec.get("kind", ""))
-	match kind:
-		"operator":
-			_draw_text_token(canvas, rect, "OP", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"machine":
-			_draw_text_token(canvas, rect, _get_machine_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"material":
-			_draw_material_glyph(canvas, rect, str(spec.get("value", "")))
-			return
-		"tape":
-			_draw_text_token(canvas, rect, "TAPE" if bool(spec.get("value", false)) else "BLANK", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"power":
-			_draw_text_token(canvas, rect, "PWR", FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"drone":
-			_draw_text_token(canvas, rect, _get_drone_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-		"enemy":
-			_draw_enemy_glyph(canvas, _fit_rect(rect, 2.0), str(spec.get("value", "")))
-			return
-		"location":
-			_draw_text_token(canvas, rect, _get_location_blueprint_token_label(str(spec.get("value", ""))), FONT_SIZE_CARD_META, STEEL_DARK)
-			return
-	_draw_text_token(canvas, rect, _get_blueprint_token_text(token_name), FONT_SIZE_CARD_META, STEEL_DARK)
+	# Same art as the journal's recipe chips (this used to draw text labels only).
+	_draw_formula_token_icon(canvas, rect, token_name, {})
 
 static func _get_blueprint_token_spec(token_name: String) -> Dictionary:
 	if BLUEPRINT_SPECIAL_TOKENS.has(token_name):
@@ -1564,6 +1605,10 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			return null
 
 static func _get_equipment_token_text(equipment_type: String) -> String:
+	if EngineRulesData.is_engine_card_type(equipment_type):
+		return EngineRulesData.title(EngineRulesData.tier_of_card_type(equipment_type))
+	if EngineRulesData.is_sensor_card_type(equipment_type):
+		return EngineRulesData.sensor_title(EngineRulesData.sensor_of_card_type(equipment_type))
 	match equipment_type:
 		"knife":
 			return "KNF"
@@ -1709,6 +1754,7 @@ static func draw_table_drone_card(canvas: Control, rect: Rect2, slot: Dictionary
 		else:
 			_draw_text_token(canvas, fitted_art_rect, _get_drone_token_label(drone_type), FONT_SIZE_CARD_META, TAPE)
 		_draw_drone_tape_badge(canvas, tape_badge_rect, loaded_cartridge, selected)
+		_draw_drone_engine_plate(canvas, rect, Dictionary(slot.get("engine", {})))
 	else:
 		_draw_empty_drone_card_face(canvas, art_rect, outside_status)
 	_draw_equipment_slot_row(canvas, Rect2(Vector2(art_rect.position.x + 18.0, art_rect.end.y - 30.0), Vector2(art_rect.size.x - 36.0, 24.0)), Array(slot.get("equipment_slots", [])))
@@ -1874,6 +1920,113 @@ static func _draw_drone_tape_badge(canvas: Control, rect: Rect2, loaded_cartridg
 	var short_label := _trim_card_label(str(loaded_cartridge.get("label", "")), 6).to_upper()
 	_draw_card_text(canvas, Rect2(Vector2(tag_rect.position.x + 12.0, tag_rect.position.y + 2.0), Vector2(tag_rect.size.x - 16.0, tag_rect.size.y - 4.0)), short_label, "tag_left", STEEL_DARK)
 
+## Feedback bubble: a comic speech bubble in the card style (tape paper, dark
+## outline, offset shadow, cut corners) with its tail on the card it speaks
+## for. kind "warn" = red !, "info" = blue i. Below the card, or above it when
+## there is no room. Returns the bubble's rect (for click-to-dismiss).
+const BUBBLE_WIDTH := 236.0
+static func draw_feedback_bubble(canvas: Control, anchor: Rect2, bounds: Rect2, title: String, text: String, kind: String, alpha: float) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var body_size := 11
+	var title_size := 12
+	var lines: Array = []
+	for paragraph in text.split("\n"):
+		var words := paragraph.split(" ", false)
+		var line := ""
+		for word in words:
+			var trial := word if line.is_empty() else line + " " + word
+			if font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, body_size).x > BUBBLE_WIDTH - 20.0 and not line.is_empty():
+				lines.append(line)
+				line = word
+			else:
+				line = trial
+		if not line.is_empty():
+			lines.append(line)
+	lines = lines.slice(0, 4)
+	var height := 30.0 + 15.0 * float(lines.size())
+	var tail := 14.0
+	var below := anchor.end.y + tail + height + 6.0 <= bounds.end.y
+	var tip := Vector2(anchor.get_center().x, anchor.end.y - 4.0 if below else anchor.position.y + 4.0)
+	var x0 := clampf(tip.x - BUBBLE_WIDTH * 0.5, bounds.position.x + 4.0, bounds.end.x - BUBBLE_WIDTH - 4.0)
+	var y0 := tip.y + tail if below else tip.y - tail - height
+	var box := Rect2(Vector2(x0, y0), Vector2(BUBBLE_WIDTH, height))
+	var c := 4.0
+	var tail_x := clampf(tip.x, box.position.x + 14.0, box.end.x - 14.0)
+	var outline := PackedVector2Array()
+	outline.append(box.position + Vector2(c, 0.0))
+	if below:
+		outline.append(Vector2(tail_x - 6.0, box.position.y))
+		outline.append(tip)
+		outline.append(Vector2(tail_x + 8.0, box.position.y))
+	outline.append(Vector2(box.end.x - c, box.position.y))
+	outline.append(Vector2(box.end.x, box.position.y + c))
+	outline.append(Vector2(box.end.x, box.end.y - c))
+	outline.append(Vector2(box.end.x - c, box.end.y))
+	if not below:
+		outline.append(Vector2(tail_x + 8.0, box.end.y))
+		outline.append(tip)
+		outline.append(Vector2(tail_x - 6.0, box.end.y))
+	outline.append(Vector2(box.position.x + c, box.end.y))
+	outline.append(Vector2(box.position.x, box.end.y - c))
+	outline.append(Vector2(box.position.x, box.position.y + c))
+	var shadow := PackedVector2Array()
+	for point in outline:
+		shadow.append(point + Vector2(3.0, 3.0))
+	canvas.draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.32 * alpha))
+	canvas.draw_colored_polygon(outline, Color(TAPE, alpha))
+	var closed := outline.duplicate()
+	closed.append(outline[0])
+	canvas.draw_polyline(closed, Color(STEEL_DARK, alpha), 2.0)
+	var mark := Rect2(box.position + Vector2(8.0, 7.0), Vector2(15.0, 15.0))
+	var mark_fill := Color(0.70, 0.16, 0.13, alpha) if kind == "warn" else Color(0.13, 0.27, 0.55, alpha)
+	canvas.draw_rect(mark, mark_fill)
+	canvas.draw_rect(mark, Color(STEEL_DARK, alpha), false, 1.0)
+	canvas.draw_string(font, Vector2(mark.position.x, mark.position.y + 12.0), "!" if kind == "warn" else "i", HORIZONTAL_ALIGNMENT_CENTER, mark.size.x, 12, Color(0.96, 0.92, 0.84, alpha))
+	canvas.draw_string(font, Vector2(box.position.x + 30.0, box.position.y + 19.0), title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, BUBBLE_WIDTH - 40.0, title_size, Color(STEEL_DARK, alpha))
+	canvas.draw_line(Vector2(box.position.x + 30.0, box.position.y + 24.0), Vector2(box.end.x - 10.0, box.position.y + 24.0), Color(PANEL_BORDER, alpha), 1.0)
+	for index in range(lines.size()):
+		canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 39.0 + 15.0 * float(index)), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, BUBBLE_WIDTH - 16.0, body_size, Color(STEEL_DARK, alpha))
+	return box
+
+## Engine plate (top right of the drone card) and its sensor chips below it.
+## Rects come from engine_plate_rect / sensor_chip_rects so clicks match.
+static func engine_plate_rect(card_rect: Rect2) -> Rect2:
+	return Rect2(Vector2(card_rect.end.x - 64.0, card_rect.position.y + 22.0), Vector2(50.0, 16.0))
+
+static func sensor_chip_rects(card_rect: Rect2, count: int) -> Array:
+	var rects: Array = []
+	var plate := engine_plate_rect(card_rect)
+	for index in range(count):
+		rects.append(Rect2(Vector2(plate.end.x - 14.0 * float(count - index), plate.end.y + 3.0), Vector2(12.0, 12.0)))
+	return rects
+
+static func _draw_drone_engine_plate(canvas: Control, card_rect: Rect2, engine_value: Dictionary) -> void:
+	var engine: Dictionary = EngineRulesData.normalize_engine(engine_value)
+	var tier_id := str(engine.get("type", ""))
+	var plate := engine_plate_rect(card_rect)
+	if tier_id.is_empty():
+		canvas.draw_rect(plate, Color(0.76, 0.44, 0.24, 0.85))
+		canvas.draw_rect(plate, PANEL_BORDER, false, 1.0)
+		_draw_card_text(canvas, plate.grow_individual(-3.0, -2.0, -3.0, -2.0), "NO ENGINE", "meta_center", STEEL_DARK)
+		return
+	canvas.draw_rect(plate, STEEL)
+	canvas.draw_rect(plate, PANEL_BORDER, false, 1.0)
+	var short_title := str({"clockwork": "CLOCK", "loop": "LOOP", "drum": "DRUM"}.get(tier_id, "ENG"))
+	var label := "%s %d/%d" % [short_title, EngineRulesData.loaded_tapes(engine).size(), EngineRulesData.tape_slots(tier_id)]
+	_draw_card_text(canvas, plate.grow_individual(-3.0, -2.0, -3.0, -2.0), label, "meta_center", TAPE)
+	var sensors: Array = Array(engine.get("sensors", []))
+	var chips := sensor_chip_rects(card_rect, sensors.size())
+	for index in range(sensors.size()):
+		var chip: Rect2 = chips[index]
+		var sensor_id := str(sensors[index])
+		if sensor_id.is_empty():
+			canvas.draw_rect(chip, Color(0.0, 0.0, 0.0, 0.15))
+			canvas.draw_rect(chip, PANEL_BORDER, false, 1.0)
+			continue
+		canvas.draw_rect(chip, ACCENT)
+		canvas.draw_rect(chip, STEEL_DARK, false, 1.0)
+		_draw_card_text(canvas, chip.grow(-1.0), EngineRulesData.sensor_title(sensor_id).substr(0, 2), "meta_center", STEEL_DARK)
+
 static func _draw_drone_power_badge(canvas: Control, rect: Rect2, power_charge: int, has_power: bool) -> void:
 	if not has_power and power_charge <= 0:
 		return
@@ -1952,3 +2105,38 @@ static func _trim_card_label(label: String, max_length: int) -> String:
 	if trimmed.length() <= max_length:
 		return trimmed
 	return trimmed.substr(0, max_length)
+
+## Icon for a journal INDEX row (one card's art standing for the family).
+static func get_journal_category_texture(kind: String) -> Texture2D:
+	match kind:
+		"goals", "logbook":
+			return _get_machine_texture("journal")
+		"manual":
+			return _get_machine_texture("bench")
+		"location":
+			return get_location_texture("field")
+		"material":
+			return _get_material_texture("metal")
+		"equipment":
+			return _get_equipment_texture("knife")
+		"mechanism":
+			return _get_crafted_texture("tank")
+		"structure":
+			return _get_crafted_texture("archive_shelf")
+		"drone":
+			return _get_drone_texture("spider")
+		"enemy":
+			return _get_enemy_texture("stalker")
+		"machine":
+			return _get_machine_texture("bench")
+		"tape":
+			if _tape_device_art == null:
+				_tape_device_art = load_svg_texture("res://assets/cards/device_pixelperfect_fixed.svg")
+			return _tape_device_art
+		"operator":
+			return _get_stat_icon_texture("hp")
+		_:
+			return null
+
+static func draw_texture_fit(canvas: Control, texture: Texture2D, rect: Rect2, inset: float = 0.0) -> bool:
+	return _draw_texture_fit(canvas, texture, rect, inset)

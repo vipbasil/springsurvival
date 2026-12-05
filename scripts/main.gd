@@ -1,7 +1,10 @@
 extends Node2D
 
 ## The programming bench: the punch machine, the outside map that dry-runs the
-## tape as it is punched, a PAPER card to patch the last row, and EXIT.
+## tape as it is punched, a PAPER card to patch the last row, the JOURNAL
+## (opening on the MANUAL) and EXIT.
+
+const JournalViewScript := preload("res://scripts/ui/JournalView.gd")
 
 const WORKSHOP_SCENE_PATH := "res://scenes/main/Main.tscn"
 
@@ -11,6 +14,8 @@ const WORKSHOP_SCENE_PATH := "res://scenes/main/Main.tscn"
 @onready var paper_card = $UI/PaperCard
 @onready var save_cartridge_dialog: ConfirmationDialog = $UI/SaveCartridgeDialog
 @onready var cartridge_label_edit: LineEdit = $UI/SaveCartridgeDialog/DialogVBox/CartridgeLabelEdit
+var journal_button: Button
+var journal_view: Control
 
 func _ready():
 	exit_button.pressed.connect(_on_exit_pressed)
@@ -18,8 +23,27 @@ func _ready():
 	paper_card.dropped.connect(_on_paper_dropped)
 	save_cartridge_dialog.confirmed.connect(_on_save_cartridge_confirmed)
 	cartridge_label_edit.text_submitted.connect(func(_text): _on_save_cartridge_confirmed())
+	# No screen without the journal: here it opens on the MANUAL.
+	journal_button = Button.new()
+	journal_button.text = "JOURNAL"
+	journal_button.focus_mode = Control.FOCUS_NONE
+	journal_button.position = Vector2(124.0, 10.0)
+	journal_button.size = Vector2(112.0, 30.0)
+	$UI.add_child(journal_button)
+	journal_button.pressed.connect(_open_journal)
+	journal_view = JournalViewScript.new()
+	$UI.add_child(journal_view)
+
+func _open_journal() -> void:
+	if not journal_view.visible:
+		journal_view.open_on("manual")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if journal_view.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_J and not save_cartridge_dialog.visible:
+		_open_journal()
+		return
 	if event.is_action_pressed("ui_cancel") and not save_cartridge_dialog.visible:
 		_on_exit_pressed()
 

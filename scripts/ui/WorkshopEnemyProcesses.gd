@@ -101,7 +101,12 @@ static func get_card_interaction_target_id(kind: String, card_info: Dictionary):
 static func get_card_interaction_target_name(kind: String, card_info: Dictionary) -> String:
 	var card_data: Dictionary = Dictionary(card_info.get("card_data", {}))
 	match kind:
-		"material", "blueprint", "mechanism", "structure", "location", "equipment":
+		"location":
+			# Place names are generated words: say what kind of place it was.
+			var place_type := str(card_data.get("type", "place")).replace("_", " ").to_upper()
+			var place_name := str(card_data.get("display_name", "")).to_upper()
+			return "the place card %s (%s)" % [place_type, place_name] if not place_name.is_empty() else "the place card %s" % place_type
+		"material", "blueprint", "mechanism", "structure", "equipment":
 			var display_name := str(card_data.get("display_name", card_data.get("result", card_data.get("type", ""))))
 			if not display_name.is_empty():
 				return display_name.replace("_", " ").to_upper()
@@ -168,7 +173,10 @@ static func get_fight_states(
 				continue
 			if int(drone_slot.get("power_charge", 0)) <= 0:
 				continue
-			if bool(has_meaningful_overlap.call(enemy_rect, Rect2(drone_slot.get("rect", Rect2())), 0.30)):
+			var drone_rect := Rect2(drone_slot.get("rect", Rect2()))
+			# Guards: a drone stacked on the operator joins the operator's fights.
+			if bool(has_meaningful_overlap.call(enemy_rect, drone_rect, 0.30)) \
+					or (use_operator and bool(has_meaningful_overlap.call(operator_rect, drone_rect, 0.30))):
 				bot_indices.append(int(drone_slot.get("index", -1)))
 		for dog_slot_variant in dogs:
 			var dog_slot: Dictionary = Dictionary(dog_slot_variant)
@@ -179,7 +187,9 @@ static func get_fight_states(
 				continue
 			if str(dog_card.get("status", "active")) == "dead":
 				continue
-			if bool(has_meaningful_overlap.call(enemy_rect, Rect2(dog_slot.get("rect", Rect2())), 0.30)):
+			var dog_rect := Rect2(dog_slot.get("rect", Rect2()))
+			if bool(has_meaningful_overlap.call(enemy_rect, dog_rect, 0.30)) \
+					or (use_operator and bool(has_meaningful_overlap.call(operator_rect, dog_rect, 0.30))):
 				dog_ids.append(str(dog_slot.get("dog_id", "")))
 		if not use_operator and bot_indices.is_empty() and dog_ids.is_empty():
 			next_cooldowns.erase(enemy_id)

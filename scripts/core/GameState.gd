@@ -2,10 +2,12 @@ extends Node
 
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
+const EngineRules = preload("res://scripts/data/EngineRules.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 const CampaignGoalsData = preload("res://scripts/data/CampaignGoals.gd")
+const ValleyRulesData = preload("res://scripts/data/ValleyRules.gd")
 const StoryLogData = preload("res://scripts/data/StoryLog.gd")
 const JournalRecipeStateData = preload("res://scripts/data/JournalRecipeState.gd")
 const JournalEntryBuilderData = preload("res://scripts/data/JournalEntryBuilder.gd")
@@ -32,6 +34,12 @@ const CHARGE_MACHINE_TRANSFER_UNITS := 50
 const UNIT_EQUIPMENT_SLOT_COUNT := 3
 const OPERATOR_MAX_ENERGY := 12
 const OPERATOR_MAX_HP := 6
+## The day timer: a day lasts DAY_LENGTH_SECONDS of unpaused play. When it
+## ends, the operator and every dog eat one meal from the table, first type
+## first; whoever goes without loses 1 HP.
+const DAY_LENGTH_SECONDS := 180.0
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}]
+const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
 const DOG_BASE_ATTACK := 2
@@ -201,6 +209,7 @@ const LOCATION_SCAVENGE_TABLES := {
 	],
 	"dump": [
 		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 3},
+		{"kind": "material", "type": "dry_rations", "weight": 25, "quantity_min": 1, "quantity_max": 1},
 		{"kind": "material", "type": "fiber", "weight": 18, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "bone", "weight": 15, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "power", "weight": 12},
@@ -210,7 +219,7 @@ const LOCATION_SCAVENGE_TABLES := {
 	],
 	"cache": [
 		{"kind": "material", "type": "medicine", "weight": 24, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "dry_rations", "weight": 20, "quantity_min": 1, "quantity_max": 2},
+		{"kind": "material", "type": "dry_rations", "weight": 45, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "paper", "weight": 12, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 16},
 		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 14},
@@ -301,6 +310,9 @@ var power_unit_slots: Array = []
 var selected_cartridge_id: String = ""
 var bot_loadouts: Array = []
 var outside_objects: Array = []
+## The generated valley: every place of this run, known or not, with its
+## stock and residents (ValleyRules). location_cards holds the known ones.
+var valley_sites: Array = []
 var location_cards: Array = []
 var enemy_cards: Array = []
 var dog_cards: Array = []
@@ -366,7 +378,7 @@ const DRONE_TYPE_DEFS := {
 		"scan_mode": "direct",
 	},
 }
-const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die"]
+const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die", "sns", "yld"]
 const STACKABLE_CRAFT_RESULT_SPECS := {
 	"DRY RATIONS": {"type": "dry_rations", "display_name": "Dry Rations", "quantity": 1},
 	"MEDICINE": {"type": "medicine", "display_name": "Medicine", "quantity": 1},
@@ -430,6 +442,17 @@ const EQUIPMENT_TYPE_SPECS := {
 		"display_name": "Riot Gear",
 		"stats": {"attack": 0, "armor": 4, "stealth": -2, "utility": 0},
 	},
+	# Drone engines and passive sensors (EngineRules): fitted into a drone's
+	# engine, never into equipment slots.
+	"clockwork_engine": {"type": "clockwork_engine", "display_name": "Clockwork Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"loop_engine": {"type": "loop_engine", "display_name": "Loop Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"vane_nose": {"type": "vane_nose", "display_name": "Vane Nose", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"light_cell": {"type": "light_cell", "display_name": "Light Cell", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"spring_scale": {"type": "spring_scale", "display_name": "Spring Scale", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"tension_gauge": {"type": "tension_gauge", "display_name": "Tension Gauge", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"lodestone": {"type": "lodestone", "display_name": "Lodestone", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 }
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
@@ -496,6 +519,7 @@ func start_new_run_with_operator(profile_id: String) -> bool:
 	_initialize_bot_loadouts()
 	_initialize_outside_objects()
 	location_cards = []
+	valley_sites = []
 	enemy_cards = []
 	dog_cards = []
 	material_cards = []
@@ -1189,17 +1213,30 @@ func load_cartridge_into_bot(bot_index: int, cartridge_id: String) -> bool:
 	if str(selected.get("location", "")) != "shelf":
 		return false
 
-	var existing_loaded := get_bot_loaded_cartridge(bot_index)
-	if not existing_loaded.is_empty():
-		var existing_index := _get_programmed_cartridge_index(str(existing_loaded.get("id", "")))
-		if existing_index != -1:
-			programmed_cartridges[existing_index]["location"] = "shelf"
+	var load_blocker := get_cartridge_load_blocker(bot_index, cartridge_id)
+	if not load_blocker.is_empty():
+		EventBus.log_message.emit(load_blocker)
+		return false
+	var engine := get_bot_engine(bot_index)
+
+	# The first free tape slot; when all are full the last slot's tape goes back to the shelf.
+	var tapes: Array = Array(engine.get("tapes", [])).duplicate()
+	var slot := tapes.find("")
+	if slot == -1:
+		slot = tapes.size() - 1
+		var replaced_index := _get_programmed_cartridge_index(str(tapes[slot]))
+		if replaced_index != -1:
+			programmed_cartridges[replaced_index]["location"] = "shelf"
+	tapes[slot] = cartridge_id
+	engine["tapes"] = tapes
+	bot_loadouts[bot_index]["engine"] = engine
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 
 	programmed_cartridges[selected_index]["location"] = "bot:%d" % bot_index
 	programmed_cartridges[selected_index]["use_count"] = int(programmed_cartridges[selected_index].get("use_count", 0)) + 1
-	bot_loadouts[bot_index]["loaded_cartridge_id"] = cartridge_id
 	bot_loadouts[bot_index]["combat_ptr"] = 0
-	_append_bot_log_entry(bot_loadouts[bot_index], "load", "Loaded tape %s" % str(selected.get("label", cartridge_id)))
+	var slot_note := "" if tapes.size() <= 1 else " in tape slot %d" % (slot + 1)
+	_append_bot_log_entry(bot_loadouts[bot_index], "load", "Loaded tape %s%s" % [str(selected.get("label", cartridge_id)), slot_note])
 	if selected_cartridge_id == cartridge_id:
 		selected_cartridge_id = ""
 	_refresh_bot_predictions()
@@ -1209,6 +1246,7 @@ func load_cartridge_into_bot(bot_index: int, cartridge_id: String) -> bool:
 	EventBus.bot_loadouts_changed.emit(bot_loadouts)
 	return true
 
+## Takes out the top tape (the last filled slot), the one shown on the card.
 func unload_bot_cartridge(bot_index: int) -> bool:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return false
@@ -1223,7 +1261,14 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 		return false
 
 	programmed_cartridges[loaded_index]["location"] = "shelf"
-	bot_loadouts[bot_index]["loaded_cartridge_id"] = ""
+	var engine := get_bot_engine(bot_index)
+	var tapes: Array = Array(engine.get("tapes", [])).duplicate()
+	var slot := tapes.rfind(str(loaded.get("id", "")))
+	if slot != -1:
+		tapes[slot] = ""
+	engine["tapes"] = tapes
+	bot_loadouts[bot_index]["engine"] = engine
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = 0
 	_append_bot_log_entry(bot_loadouts[bot_index], "unload", "Unloaded tape %s" % str(loaded.get("label", "")))
 	_refresh_bot_predictions()
@@ -1231,6 +1276,226 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 	EventBus.cartridges_changed.emit(programmed_cartridges)
 	EventBus.bot_loadouts_changed.emit(bot_loadouts)
 	return true
+
+# --- Engines (#18) -----------------------------------------------------------
+
+## Why a tape cannot go into this drone now ("" when it can). Said to the
+## player in a bubble on the drone card.
+func get_cartridge_load_blocker(bot_index: int, cartridge_id: String) -> String:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return "No drone there."
+	if not is_bot_available_in_workshop(bot_index):
+		return "It is outside. Tapes go in at home."
+	var index := _get_programmed_cartridge_index(cartridge_id)
+	if index == -1:
+		return "That tape is gone."
+	var tape: Dictionary = programmed_cartridges[index]
+	if str(tape.get("location", "")) != "shelf":
+		return "That tape is already in a drone or an engine."
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	if tier_id.is_empty():
+		return "No engine in it. Drop an engine card on the drone first."
+	var rows := Array(tape.get("rows", [])).size()
+	if rows > EngineRules.max_rows(tier_id):
+		var hint := "Shorten it, or fit a LOOP ENGINE (48 rows)." if tier_id == "clockwork" else "Shorten it."
+		return "%s is %d rows; the %s reads %d. %s" % [str(tape.get("label", "The tape")), rows, EngineRules.title(tier_id), EngineRules.max_rows(tier_id), hint]
+	return ""
+
+## The first command of a tape this drone's engine cannot read ("" when it
+## reads all of it): the tape still loads, and the drone will stop there.
+func get_tape_unreadable_note(bot_index: int, cartridge_id: String) -> String:
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	var index := _get_programmed_cartridge_index(cartridge_id)
+	if tier_id.is_empty() or index == -1:
+		return ""
+	var program := _decode_program_from_rows(Array(programmed_cartridges[index].get("rows", [])))
+	for step in range(program.size()):
+		var op := str(Dictionary(program[step]).get("type", ""))
+		if not EngineRules.reads(tier_id, op):
+			var needs := EngineRules.first_tier_reading(op)
+			return "The %s cannot read step %d (%s); it will stop there.%s" % [
+				EngineRules.title(tier_id), step, op.to_upper(),
+				"" if needs.is_empty() else " %s needs a %s." % [op.to_upper(), EngineRules.title(needs)]]
+	return ""
+
+## True once a LOOP or DRUM engine exists (fitted or as a card): the manual
+## then shows loops, sensors and coroutines.
+func has_advanced_engine() -> bool:
+	for bot_index in range(bot_loadouts.size()):
+		if str(get_bot_engine(bot_index).get("type", "")) in ["loop", "drum"]:
+			return true
+	for card in equipment_cards:
+		if str(Dictionary(card).get("type", "")) in ["loop_engine", "drum_engine"]:
+			return true
+	return false
+
+func get_bot_engine(bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return EngineRules.make_engine("")
+	return EngineRules.normalize_engine(bot_loadouts[bot_index].get("engine", {}))
+
+## The tape cards in each of the engine's tape slots ({} for an empty slot).
+func get_bot_tapes(bot_index: int) -> Array:
+	var result: Array = []
+	for tape_id in Array(get_bot_engine(bot_index).get("tapes", [])):
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		result.append(Dictionary(programmed_cartridges[index]).duplicate(true) if index != -1 else {})
+	return result
+
+## loaded_cartridge_id stays the first filled tape slot, for older readers.
+func _sync_engine_tape_alias(bot_state: Dictionary) -> void:
+	var tapes := EngineRules.loaded_tapes(EngineRules.normalize_engine(bot_state.get("engine", {})))
+	bot_state["loaded_cartridge_id"] = str(tapes[0]) if not tapes.is_empty() else ""
+
+## Tapes inside a fitted engine sit in the drone; tapes inside a loose engine
+## card sit in that card; a tape that points at neither goes back to the shelf.
+func _reconcile_engine_tape_locations() -> void:
+	var owner_of := {}
+	for bot_index in range(bot_loadouts.size()):
+		for tape_id in EngineRules.loaded_tapes(get_bot_engine(bot_index)):
+			owner_of[str(tape_id)] = "bot:%d" % bot_index
+	for card in equipment_cards:
+		if not EngineRules.is_engine_card_type(str(Dictionary(card).get("type", ""))):
+			continue
+		for tape_id in EngineRules.loaded_tapes(EngineRules.normalize_engine(Dictionary(card).get("engine", {}))):
+			owner_of[str(tape_id)] = "engine:%s" % str(Dictionary(card).get("id", ""))
+	for index in range(programmed_cartridges.size()):
+		var tape_id := str(programmed_cartridges[index].get("id", ""))
+		var location := str(programmed_cartridges[index].get("location", "shelf"))
+		if owner_of.has(tape_id):
+			programmed_cartridges[index]["location"] = str(owner_of[tape_id])
+		elif location.begins_with("bot:") or location.begins_with("engine:"):
+			programmed_cartridges[index]["location"] = "shelf"
+
+## Storage keeps the engine and its sensors; its tapes go back to the shelf.
+func _empty_engine_card_tapes(card: Dictionary) -> Dictionary:
+	if not EngineRules.is_engine_card_type(str(card.get("type", ""))):
+		return card
+	var engine := EngineRules.normalize_engine(card.get("engine", {}))
+	_set_tapes_location(EngineRules.loaded_tapes(engine), "shelf")
+	card["engine"] = EngineRules.make_engine(str(engine.get("type", "")), [], Array(engine.get("sensors", [])))
+	return card
+
+func _set_tapes_location(tape_ids: Array, location: String) -> void:
+	for tape_id in tape_ids:
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		if index != -1:
+			programmed_cartridges[index]["location"] = location
+
+## Drops an engine card onto a drone: it is fitted with the tapes and sensors
+## it holds; the drone's old engine comes out as a card with its own.
+func fit_engine_on_bot(card_id: String, bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to change its engine"}
+	var card_index := _find_equipment_card_index(card_id)
+	if card_index == -1:
+		return {"ok": false, "message": "Engine card not found"}
+	var card := Dictionary(equipment_cards[card_index]).duplicate(true)
+	var tier_id := EngineRules.tier_of_card_type(str(card.get("type", "")))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "Not an engine"}
+	var new_engine := EngineRules.normalize_engine(card.get("engine", {}))
+	if str(new_engine.get("type", "")) != tier_id:
+		new_engine = EngineRules.make_engine(tier_id)
+	equipment_cards.remove_at(card_index)
+	var old_card := {}
+	if not str(get_bot_engine(bot_index).get("type", "")).is_empty():
+		old_card = _take_engine_out_of_bot(bot_index)
+	bot_loadouts[bot_index]["engine"] = new_engine
+	_set_tapes_location(EngineRules.loaded_tapes(new_engine), "bot:%d" % bot_index)
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
+	bot_loadouts[bot_index]["combat_ptr"] = 0
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Fitted %s" % EngineRules.title(tier_id))
+	_refresh_bot_predictions()
+	save_programmed_cartridges()
+	EventBus.cartridges_changed.emit(programmed_cartridges)
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	var message := "%s fitted in %s" % [EngineRules.title(tier_id), _bot_display_name(bot_index)]
+	if not old_card.is_empty():
+		message += "; the %s comes out" % EngineRules.title(EngineRules.tier_of_card_type(str(old_card.get("type", ""))))
+	return {"ok": true, "message": message, "engine_card": old_card}
+
+## Takes the engine out of a drone at home, as a card holding its tapes and sensors.
+func extract_engine_from_bot(bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to change its engine"}
+	var tier_id := str(get_bot_engine(bot_index).get("type", ""))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "%s has no engine" % _bot_display_name(bot_index)}
+	var card := _take_engine_out_of_bot(bot_index)
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Took out %s" % EngineRules.title(tier_id))
+	_refresh_bot_predictions()
+	save_programmed_cartridges()
+	EventBus.cartridges_changed.emit(programmed_cartridges)
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s taken out of %s" % [EngineRules.title(tier_id), _bot_display_name(bot_index)], "engine_card": card}
+
+func _take_engine_out_of_bot(bot_index: int) -> Dictionary:
+	var engine := get_bot_engine(bot_index)
+	var card := _add_equipment_card({"type": EngineRules.card_type_of_tier(str(engine.get("type", "")))})
+	if card.is_empty():
+		return {}
+	var card_index := _find_equipment_card_index(str(card.get("id", "")))
+	equipment_cards[card_index]["engine"] = engine.duplicate(true)
+	card["engine"] = engine.duplicate(true)
+	_set_tapes_location(EngineRules.loaded_tapes(engine), "engine:%s" % str(card.get("id", "")))
+	bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("")
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
+	bot_loadouts[bot_index]["combat_ptr"] = 0
+	return card
+
+## Drops a sensor card onto a drone: it goes into the engine's first free sensor slot.
+func fit_sensor_on_bot(card_id: String, bot_index: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to fit a sensor"}
+	var card_index := _find_equipment_card_index(card_id)
+	if card_index == -1:
+		return {"ok": false, "message": "Sensor card not found"}
+	var sensor_id := EngineRules.sensor_of_card_type(str(Dictionary(equipment_cards[card_index]).get("type", "")))
+	if sensor_id.is_empty():
+		return {"ok": false, "message": "Not a sensor"}
+	var engine := get_bot_engine(bot_index)
+	var tier_id := str(engine.get("type", ""))
+	if tier_id.is_empty():
+		return {"ok": false, "message": "%s has no engine to hold a sensor" % _bot_display_name(bot_index)}
+	var sensors: Array = Array(engine.get("sensors", [])).duplicate()
+	var slot := sensors.find("")
+	if slot == -1:
+		if sensors.is_empty():
+			return {"ok": false, "message": "The %s has no sensor slot (a LOOP ENGINE has one)" % EngineRules.title(tier_id)}
+		return {"ok": false, "message": "The %s's sensor slots are full" % EngineRules.title(tier_id)}
+	sensors[slot] = sensor_id
+	engine["sensors"] = sensors
+	bot_loadouts[bot_index]["engine"] = engine
+	equipment_cards.remove_at(card_index)
+	_append_bot_log_entry(bot_loadouts[bot_index], "engine", "Fitted %s in sensor slot %d" % [EngineRules.sensor_title(sensor_id), slot])
+	save_programmed_cartridges()
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s fitted in sensor slot %d (read it with SNS %d)" % [EngineRules.sensor_title(sensor_id), slot, slot]}
+
+func extract_sensor_from_bot(bot_index: int, slot: int) -> Dictionary:
+	if bot_index < 0 or bot_index >= bot_loadouts.size():
+		return {"ok": false, "message": "Drone not found"}
+	if not is_bot_available_in_workshop(bot_index):
+		return {"ok": false, "message": "The drone must be home to take out a sensor"}
+	var engine := get_bot_engine(bot_index)
+	var sensors: Array = Array(engine.get("sensors", [])).duplicate()
+	if slot < 0 or slot >= sensors.size() or str(sensors[slot]).is_empty():
+		return {"ok": false, "message": "No sensor in that slot"}
+	var sensor_id := str(sensors[slot])
+	var card := _add_equipment_card({"type": EngineRules.card_type_of_sensor(sensor_id)})
+	sensors[slot] = ""
+	engine["sensors"] = sensors
+	bot_loadouts[bot_index]["engine"] = engine
+	save_programmed_cartridges()
+	EventBus.bot_loadouts_changed.emit(bot_loadouts)
+	return {"ok": true, "message": "%s taken out" % EngineRules.sensor_title(sensor_id), "equipment_card": card}
 
 func install_power_unit(bot_index: int) -> int:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
@@ -1287,10 +1552,13 @@ func remove_power_unit(bot_index: int) -> bool:
 		return false
 	return false
 
+## The top tape: the last filled tape slot of the drone's engine (the one
+## drawn on the card, and the one a drag takes out).
 func get_bot_loaded_cartridge(bot_index: int) -> Dictionary:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return {}
-	var cartridge_id := str(bot_loadouts[bot_index].get("loaded_cartridge_id", ""))
+	var tapes := EngineRules.loaded_tapes(get_bot_engine(bot_index))
+	var cartridge_id := str(tapes[-1]) if not tapes.is_empty() else ""
 	if cartridge_id.is_empty():
 		return {}
 	for cartridge in programmed_cartridges:
@@ -1303,11 +1571,19 @@ func get_bot_launch_blocker(bot_index: int) -> String:
 		return "Invalid bot"
 	var bot: Dictionary = bot_loadouts[bot_index]
 	if not is_bot_available_in_workshop(bot_index):
-		return "Bot is already outside"
+		return "It is already outside."
+	var engine := get_bot_engine(bot_index)
+	var tier_id := str(engine.get("type", ""))
+	if tier_id.is_empty():
+		return "No engine. Drop an engine card on it."
 	if get_bot_loaded_cartridge(bot_index).is_empty():
-		return "No cartridge loaded"
+		return "No tape. Drop a punched tape on it."
+	for tape in get_bot_tapes(bot_index):
+		var rows := Array(Dictionary(tape).get("rows", [])).size()
+		if rows > EngineRules.max_rows(tier_id):
+			return "Tape %s is too long for the %s (%d rows, it reads %d)" % [str(Dictionary(tape).get("label", "")), EngineRules.title(tier_id), rows, EngineRules.max_rows(tier_id)]
 	if int(bot.get("power_charge", 0)) <= 0:
-		return "No power unit installed"
+		return "No power. Drop a POWER UNIT on it, or wind it at the CHARGE machine."
 	return ""
 
 func get_location_card_by_id(location_id: String) -> Dictionary:
@@ -1329,6 +1605,7 @@ func launch_bot(bot_index: int) -> bool:
 	bot_loadouts[bot_index]["outside_facing"] = START_FACING
 	bot_loadouts[bot_index]["outside_acc"] = 0
 	bot_loadouts[bot_index]["outside_ptr"] = 0
+	_reset_tape_pointers(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = 0
 	bot_loadouts[bot_index]["outside_trail"] = [shelter]
 	bot_loadouts[bot_index]["pending_discovery_ids"] = []
@@ -1520,6 +1797,7 @@ func get_discovered_outside_objects() -> Array:
 			"type": str(location_card.get("type", "site")),
 			"position": _vector_from_variant(location_card.get("position", {}), Vector2.ZERO),
 			"discovered": true,
+			"depleted": bool(location_card.get("depleted", false)),
 		})
 	return discovered
 
@@ -1572,6 +1850,7 @@ func add_shelter_leak(channel: String, amount: float) -> Dictionary:
 	return add_shelter_leaks(updates)
 
 func add_shelter_leaks(updates: Dictionary) -> Dictionary:
+	_add_day_leaks(updates)
 	var leaks := ShelterLeakRulesData.apply_updates(shelter_leaks, updates)
 	var changed := leaks != _normalize_saved_shelter_leaks(shelter_leaks)
 	if changed:
@@ -1703,6 +1982,17 @@ func _build_research_subject_from_key(subject_key: String) -> Dictionary:
 		"type": normalized_key.substr(split_index + 1, normalized_key.length() - split_index - 1),
 	}
 
+## Which sign the JOURNAL card shows: "goal_done" (ochre "!"), "goal_new"
+## (steel "?"), "news" (red "!") or "" for nothing new.
+func get_journal_badge_style() -> String:
+	if campaign.is_empty():
+		return ""
+	if int(campaign.get("done_unseen", 0)) > 0:
+		return "goal_done"
+	if bool(campaign.get("unread", false)):
+		return "goal_new"
+	return "news" if has_unread_journal_entries() else ""
+
 func has_unread_journal_entries() -> bool:
 	if bool(campaign.get("unread", false)) or story_unread:
 		return true
@@ -1752,7 +2042,7 @@ func is_journal_recipe_unread(subject_key: String, recipe_id: String) -> bool:
 			var recipe: Dictionary = recipe_variant
 			if str(recipe.get("id", "")) == recipe_id:
 				return bool(recipe.get("unread", false))
-			return false
+		return false
 	return false
 
 func _get_discovered_journal_recipe_ids() -> Dictionary:
@@ -1777,6 +2067,7 @@ func mark_journal_entry_read(subject_key: String) -> bool:
 	if subject_key == CAMPAIGN_PAGE_KEY:
 		var was_unread := bool(campaign.get("unread", false))
 		campaign["unread"] = false
+		campaign["done_unseen"] = 0
 		return was_unread
 	if subject_key == STORY_PAGE_KEY:
 		var log_was_unread := story_unread
@@ -2019,6 +2310,11 @@ func equip_equipment_on_bot(card_id: String, bot_index: int) -> Dictionary:
 		return {"ok": false, "message": "Drone not found"}
 	if not is_bot_available_in_workshop(bot_index):
 		return {"ok": false, "message": "Drone is not in workshop"}
+	var dropped_type := _get_equipment_card_type(card_id)
+	if EngineRules.is_engine_card_type(dropped_type):
+		return fit_engine_on_bot(card_id, bot_index)
+	if EngineRules.is_sensor_card_type(dropped_type):
+		return fit_sensor_on_bot(card_id, bot_index)
 	var bot_entry := Dictionary(bot_loadouts[bot_index]).duplicate(true)
 	var result := _equip_equipment_into_slots(card_id, Array(bot_entry.get("equipment_slots", [])))
 	if not bool(result.get("ok", false)):
@@ -2209,6 +2505,7 @@ func _store_card_in_archive_shelf(container_index: int, container: Dictionary, s
 			var equipment_index := _find_equipment_card_index(card_id)
 			if equipment_index != -1:
 				var equipment_card := Dictionary(equipment_cards[equipment_index]).duplicate(true)
+				equipment_card = _empty_engine_card_tapes(equipment_card)
 				stored_entry = {
 					"entry_id": entry_id,
 					"kind": "equipment",
@@ -2375,6 +2672,10 @@ func forget_state_table_card(kind: String, card_id: String) -> bool:
 	match kind:
 		"location":
 			removed = _remove_table_card_by_id(location_cards, card_id)
+			# The place is still out there: losing its card means finding it again.
+			var site_index := _find_site_index(card_id)
+			if removed and site_index >= 0:
+				valley_sites[site_index]["discovered"] = false
 		"enemy":
 			removed = _remove_table_card_by_id(enemy_cards, card_id)
 		"dog":
@@ -2391,6 +2692,8 @@ func forget_state_table_card(kind: String, card_id: String) -> bool:
 			removed = _remove_table_card_by_id(equipment_cards, card_id)
 	if not removed:
 		return false
+	# Tapes inside a thrown-away engine go back to the shelf.
+	_reconcile_engine_tape_locations()
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
 	return true
@@ -2605,6 +2908,7 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 			dog_entry["hp"] = DOG_MAX_HP + 1
 			dog_entry["base_attack"] = DOG_BASE_ATTACK + 1
 		var dog_card := _add_dog_card(dog_entry)
+		bump_campaign_stat("tamed")
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
 		return {
@@ -3209,23 +3513,70 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 		"drop_card": drop_card.duplicate(true),
 	}
 
+## Going out on foot (the operator on the ROUTE TABLE): each trip costs
+## OPERATOR_TRIP_ENERGY and leaves tracks (a trace leak). It brings back a
+## place, or a creature that followed; sometimes a small find as well.
+const OPERATOR_TRIP_ENERGY := 1
+const OPERATOR_TRIP_TRACE := 6.0
+const OPERATOR_TRIP_ENEMY_CHANCE := 0.35
+const OPERATOR_TRIP_PLACE_CHANCE := 0.65
+## How far the operator walks: places beyond it need a drone.
+const OPERATOR_WALK_RADIUS := 3.0
+const OPERATOR_TRIP_FINDS := [
+	{"type": "biomass", "chance": 0.25},
+	{"type": "dry_rations", "chance": 0.05},
+]
+
 func can_operator_scan_route() -> bool:
-	return is_run_active()
+	return is_run_active() and int(operator_state.get("energy", 0)) >= OPERATOR_TRIP_ENERGY
 
 func resolve_operator_scan() -> Dictionary:
 	if not can_operator_scan_route():
 		return {}
-	if randf() < 0.35:
-		var enemy_card := _build_enemy_scan_card()
-		enemy_cards.append(enemy_card)
-		save_programmed_cartridges()
-		EventBus.outside_world_changed.emit()
-		return {"kind": "enemy", "card": enemy_card.duplicate(true)}
-	var location_card := _build_random_operator_location_card()
-	location_cards.append(location_card)
+	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
+	if int(operator_state.get("energy", 0)) <= 0:
+		operator_state["status"] = "exhausted"
+	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
+	bump_campaign_stat("operator_trips")
+	var found := {}
+	var roll := randf()
+	for find_variant in OPERATOR_TRIP_FINDS:
+		var find: Dictionary = find_variant
+		var chance := float(find.get("chance", 0.0))
+		if roll < chance:
+			found = _add_material_card({"type": str(find.get("type", "")), "quantity": 1})
+			found["kind"] = "material"
+			break
+		roll -= chance
+	var result := {"kind": "nothing"}
+	var shelter := get_shelter_position()
+	var follower := {}
+	if randf() < OPERATOR_TRIP_ENEMY_CHANCE:
+		var inhabited: Array = []
+		for site_variant in _sites_within(shelter, OPERATOR_WALK_RADIUS, true) + _sites_within(shelter, OPERATOR_WALK_RADIUS, false):
+			var site: Dictionary = site_variant
+			if int(site.get("residents", 0)) > 0:
+				inhabited.append(site)
+		if not inhabited.is_empty():
+			var home: Dictionary = inhabited[randi() % inhabited.size()]
+			follower = _take_site_resident(str(home.get("id", "")), "operator_trip:%s" % str(home.get("id", "")))
+	if not follower.is_empty():
+		enemy_cards.append(follower)
+		result = {"kind": "enemy", "card": follower.duplicate(true)}
+	else:
+		var unknown := _sites_within(shelter, OPERATOR_WALK_RADIUS, false)
+		if not unknown.is_empty() and randf() < OPERATOR_TRIP_PLACE_CHANCE:
+			var site: Dictionary = unknown[randi() % unknown.size()]
+			var location_card := _site_card(site, "operator_scan", 2)
+			location_cards.append(location_card)
+			_mark_site_discovered(str(site.get("id", "")))
+			result = {"kind": "location", "card": location_card.duplicate(true)}
+		elif unknown.is_empty():
+			result = {"kind": "nothing", "message": "Nothing new within walking distance"}
+	result["found"] = found.duplicate(true)
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
-	return {"kind": "location", "card": location_card.duplicate(true)}
+	return result
 
 func load_programmed_cartridges():
 	programmed_cartridges.clear()
@@ -3238,6 +3589,7 @@ func load_programmed_cartridges():
 	campaign = _default_campaign()
 	_initialize_outside_objects()
 	location_cards = []
+	valley_sites = []
 	enemy_cards = []
 	material_cards = []
 	blueprint_cards = []
@@ -3326,6 +3678,8 @@ func load_programmed_cartridges():
 	var saved_location_cards: Array = parsed.get("location_cards", [])
 	if typeof(saved_location_cards) == TYPE_ARRAY:
 		location_cards = _normalize_saved_location_cards(saved_location_cards)
+	var saved_valley: Variant = parsed.get("valley_sites", [])
+	valley_sites = Array(saved_valley).duplicate(true) if typeof(saved_valley) == TYPE_ARRAY else []
 
 	var saved_enemy_cards: Array = parsed.get("enemy_cards", [])
 	if typeof(saved_enemy_cards) == TYPE_ARRAY:
@@ -3384,14 +3738,7 @@ func load_programmed_cartridges():
 	if typeof(layout_data) == TYPE_DICTIONARY:
 		workshop_layout = layout_data.duplicate(true)
 
-	for bot_index in range(bot_loadouts.size()):
-		var loaded_id := str(bot_loadouts[bot_index].get("loaded_cartridge_id", ""))
-		if loaded_id.is_empty():
-			continue
-		var loaded_index := _get_programmed_cartridge_index(loaded_id)
-		if loaded_index != -1:
-			var status := str(bot_loadouts[bot_index].get("outside_status", "cabinet"))
-			programmed_cartridges[loaded_index]["location"] = "shelf" if status == "cabinet" else "bot:%d" % bot_index
+	_reconcile_engine_tape_locations()
 
 	if get_selected_cartridge().is_empty():
 		selected_cartridge_id = ""
@@ -3429,6 +3776,7 @@ func save_programmed_cartridges():
 		"bot_loadouts": _serialize_bot_loadouts(),
 		"outside_objects": _serialize_outside_objects(),
 		"location_cards": location_cards,
+		"valley_sites": _ensure_valley(),
 		"enemy_cards": enemy_cards,
 		"dog_cards": dog_cards,
 		"material_cards": material_cards,
@@ -3511,6 +3859,10 @@ func _default_bot_state(bot_index: int, drone_type: String = "") -> Dictionary:
 		"id": "cabinet_a%d" % [bot_index + 1],
 		"drone_type": resolved_type,
 		"loaded_cartridge_id": "",
+		"engine": EngineRules.make_engine("clockwork"),
+		"tape_ptrs": [],
+		"tape_accs": [],
+		"active_tape": 0,
 		"combat_ptr": 0,
 		"power_charge": 0,
 		"power_card_count": 0,
@@ -3581,46 +3933,12 @@ func _initialize_outside_objects():
 		{"id": "watch_arc", "type": "surveillance", "position": Vector2(3, 8), "discovered": false},
 	]
 
-func _build_random_operator_location_card() -> Dictionary:
-	var location_entries := [
-		{"type": "cache", "weight": 10},
-		{"type": "crater", "weight": 8},
-		{"type": "tower", "weight": 16},
-		{"type": "surveillance_zone", "weight": 12},
-		{"type": "facility", "weight": 10},
-		{"type": "pond", "weight": 8},
-		{"type": "bunker", "weight": 8},
-		{"type": "field", "weight": 9},
-		{"type": "dump", "weight": 8},
-		{"type": "nest", "weight": 7},
-		{"type": "ruin", "weight": 9},
-	]
-	var has_tower := false
-	for location_card in location_cards:
-		if str(location_card.get("type", "")).strip_edges().to_lower() == "tower":
-			has_tower = true
-			break
-	if not has_tower:
-		for entry in location_entries:
-			if str(entry.get("type", "")) == "tower":
-				entry["weight"] = int(entry.get("weight", 0)) + 10
-				break
-	var location_entry := _roll_weighted_material_drop_entry(location_entries)
-	var location_type := str(location_entry.get("type", "field"))
-	var position := _generate_random_location_position()
-	var location_id := "loc_%d_%d_%d" % [int(Time.get_unix_time_from_system()), int(position.x), int(position.y)]
-	return {
-		"id": location_id,
-		"type": location_type,
-		"display_name": _generate_markov_name(LOCATION_NAME_CORPUS, true),
-		"image_seed": randi(),
-		"position": _serialize_vector(position),
-		"survey_level": 2,
-		"source": "operator_scan",
-	}
-
 func _build_enemy_scan_card(source: String = "operator_scan") -> Dictionary:
-	var enemy_types: Array = ["surveillance_drone", "stalker", "infantry_drone", "grizzly", "wolf_pack", "warden"]
+	# The WARDEN is not a random visitor: it lives at the tower (ValleyRules).
+	var enemy_types: Array = ["surveillance_drone", "stalker", "infantry_drone", "grizzly", "wolf_pack"]
+	if get_day() < STRONG_VISITOR_MIN_DAY:
+		for strong_type in STRONG_RESIDENTS:
+			enemy_types.erase(strong_type)
 	var enemy_type: String = str(enemy_types[randi() % enemy_types.size()])
 	return _build_enemy_card_for_type(enemy_type, source)
 
@@ -3778,10 +4096,92 @@ func _decode_program_from_rows(rows: Array) -> Array:
 	var decoder = TapeDecoderData.new()
 	return decoder.decode_tape("\n".join(program_lines))
 
+## One decoded program per tape slot of the drone's engine ([] for an empty slot).
+func _programs_for_state(state: Dictionary) -> Array:
+	var programs: Array = []
+	for tape_id in Array(EngineRules.normalize_engine(state.get("engine", {})).get("tapes", [])):
+		var index := _get_programmed_cartridge_index(str(tape_id))
+		programs.append(_decode_program_from_rows(Array(programmed_cartridges[index].get("rows", []))) if index != -1 else [])
+	return programs
+
+## Each tape keeps its own pointer and ACC; the run starts on the first filled slot.
+func _reset_tape_pointers(state: Dictionary) -> void:
+	var tapes: Array = Array(EngineRules.normalize_engine(state.get("engine", {})).get("tapes", []))
+	var ptrs: Array = []
+	var accs: Array = []
+	var first := 0
+	var found := false
+	for index in range(tapes.size()):
+		ptrs.append(0)
+		accs.append(0)
+		if not found and not str(tapes[index]).is_empty():
+			first = index
+			found = true
+	state["tape_ptrs"] = ptrs
+	state["tape_accs"] = accs
+	state["active_tape"] = first
+	state["outside_ptr"] = 0
+	state["outside_acc"] = 0
+
+func _active_program(state: Dictionary, programs: Array) -> Array:
+	var active := int(state.get("active_tape", 0))
+	if active >= 0 and active < programs.size():
+		return Array(programs[active])
+	return []
+
+## Analog passive sensor reading, 0-9 (EngineRules.SENSORS).
+func _read_sensor(state: Dictionary, sensor_id: String) -> int:
+	var here := Vector2(state.get("outside_position", get_shelter_position()))
+	var facing := str(state.get("outside_facing", START_FACING))
+	match sensor_id:
+		"whisker":
+			var ahead := here + _get_direction_vector(facing)
+			if not _is_inside_grid(ahead):
+				return 9
+			for site in valley_sites:
+				if _site_position(Dictionary(site)) == ahead and int(Dictionary(site).get("residents", 0)) > 0:
+					return 9
+			return 0
+		"nose":
+			var scent := 0.0
+			for site in valley_sites:
+				var residents := int(Dictionary(site).get("residents", 0))
+				if residents <= 0:
+					continue
+				var distance := here.distance_to(_site_position(Dictionary(site)))
+				if distance <= 2.0:
+					scent += float(residents) * (3.0 - distance)
+			return clampi(roundi(scent), 0, 9)
+		"light":
+			return clampi(9 - floori(get_day_progress() * 10.0), 0, 9)
+		"scale":
+			var carried := 0
+			for drop in Array(state.get("pending_salvage_drops", [])):
+				carried += maxi(int(Dictionary(drop).get("quantity", 1)), 1) if str(Dictionary(drop).get("kind", "")) == "material" else 1
+			return clampi(carried, 0, 9)
+		"gauge":
+			var max_power := maxi(int(state.get("max_power_charge", BOT_POWER_CAPACITY)), 1)
+			return clampi(floori(float(int(state.get("power_charge", 0))) * 9.0 / float(max_power)), 0, 9)
+		"lodestone":
+			var shelter := get_shelter_position()
+			if here == shelter:
+				return 0
+			var probe := facing
+			var best := 0
+			var best_distance := INF
+			for turn in range(8):
+				var next_distance := (here + _get_direction_vector(probe)).distance_to(shelter)
+				if next_distance < best_distance - 0.001:
+					best_distance = next_distance
+					best = turn
+				probe = _rotate_facing(probe, 1)
+			return best
+	return 0
+
 func _get_bot_combat_instruction_type(bot_index: int) -> String:
 	if bot_index < 0 or bot_index >= bot_loadouts.size():
 		return ""
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
+	var program := _active_program(bot_loadouts[bot_index], _programs_for_state(bot_loadouts[bot_index]))
 	if program.is_empty():
 		bot_loadouts[bot_index]["combat_ptr"] = 0
 		return ""
@@ -3791,7 +4191,15 @@ func _get_bot_combat_instruction_type(bot_index: int) -> String:
 	return str(instruction.get("type", ""))
 
 func _step_active_bot(bot_index: int) -> bool:
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
+	var programs := _programs_for_state(bot_loadouts[bot_index])
+	if Array(bot_loadouts[bot_index].get("tape_ptrs", [])).size() != programs.size():
+		# Launched before engines, or the engine changed: start the tapes over.
+		var keep_ptr := int(bot_loadouts[bot_index].get("outside_ptr", 0))
+		var keep_acc := int(bot_loadouts[bot_index].get("outside_acc", 0))
+		_reset_tape_pointers(bot_loadouts[bot_index])
+		bot_loadouts[bot_index]["outside_ptr"] = keep_ptr
+		bot_loadouts[bot_index]["outside_acc"] = keep_acc
+	var program := _active_program(bot_loadouts[bot_index], programs)
 	if program.is_empty():
 		_set_terminal_status(bot_loadouts[bot_index], "halted")
 		return true
@@ -3801,11 +4209,11 @@ func _step_active_bot(bot_index: int) -> bool:
 		_set_terminal_status(bot_loadouts[bot_index], "halted")
 		return true
 
-	var execution_result := _execute_instruction_on_state(bot_state, program, true)
+	var execution_result := _execute_instruction_on_state(bot_state, program, true, true, programs)
 	bot_loadouts[bot_index] = execution_result["state"]
 	return bool(execution_result["changed"])
 
-func _execute_instruction_on_state(source_state: Dictionary, program: Array, discover_objects: bool, allow_world_side_effects: bool = true) -> Dictionary:
+func _execute_instruction_on_state(source_state: Dictionary, program: Array, discover_objects: bool, allow_world_side_effects: bool = true, programs: Array = []) -> Dictionary:
 	var state: Dictionary = source_state.duplicate(true)
 	var changed := false
 	var start_position := Vector2(state.get("outside_position", get_shelter_position()))
@@ -3832,6 +4240,16 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		var bot_index := _get_bot_index_from_state(state)
 		var bot_name := _bot_display_name(bot_index) if bot_index >= 0 else drone_type.capitalize()
 		state["last_mission_summary"] = "%s halted: %s unsupported" % [bot_name, instruction_type.to_upper()]
+		return {"state": state, "changed": true}
+	# The engine decides the language: it stops on a hole pattern it cannot read.
+	var engine_tier := str(EngineRules.normalize_engine(state.get("engine", {})).get("type", ""))
+	if engine_tier.is_empty() or not EngineRules.reads(engine_tier, instruction_type):
+		_set_terminal_status(state, "halted", allow_world_side_effects)
+		var stop_text := "no engine" if engine_tier.is_empty() else "the %s cannot read step %d (%s)" % [
+			EngineRules.title(engine_tier), pointer + 1, instruction_type.to_upper()]
+		state["last_mission_summary"] = "Halted: %s" % stop_text
+		if allow_world_side_effects:
+			_append_bot_log_entry(state, "status", "Halted: %s" % stop_text)
 		return {"state": state, "changed": true}
 	var remaining_energy := int(state.get("power_charge", 0)) - 1
 	state["power_charge"] = remaining_energy
@@ -3906,6 +4324,17 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		"rot":
 			state["outside_facing"] = _rotate_facing(str(state.get("outside_facing", START_FACING)), instruction_arg)
 			action_result = "ROT -> %s, power %d" % [str(state.get("outside_facing", START_FACING)).to_upper(), remaining_energy]
+		"sns":
+			var sensors: Array = Array(EngineRules.normalize_engine(state.get("engine", {})).get("sensors", []))
+			if instruction_arg < 0 or instruction_arg >= sensors.size() or str(sensors[instruction_arg]).is_empty():
+				_set_terminal_status(state, "halted", allow_world_side_effects)
+				action_result = "SNS %d: no sensor in that slot -> halt, power %d" % [instruction_arg, remaining_energy]
+			else:
+				var reading := _read_sensor(state, str(sensors[instruction_arg]))
+				state["outside_acc"] = reading
+				action_result = "SNS %d %s -> ACC %d, power %d" % [instruction_arg, EngineRules.sensor_title(str(sensors[instruction_arg])), reading, remaining_energy]
+		"yld":
+			action_result = "YLD -> tape %d, power %d" % [_yield_to_next_tape(state, programs) + 1, remaining_energy]
 		_:
 			_set_terminal_status(state, "halted", allow_world_side_effects)
 			action_result = "%s unsupported, power %d" % [instruction_type.to_upper(), remaining_energy]
@@ -3917,7 +4346,10 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 			_append_bot_log_entry(state, "tick", "[%d,%d] %s -> %s" % [int(start_position.x), int(start_position.y), instruction_type.to_upper(), action_result], true)
 		return {"state": state, "changed": true}
 
-	if str(state.get("outside_status", "active")) == "active" and int(state.get("outside_ptr", 0)) >= program.size():
+	var running_program := program
+	if not programs.is_empty():
+		running_program = _active_program(state, programs)
+	if str(state.get("outside_status", "active")) == "active" and int(state.get("outside_ptr", 0)) >= running_program.size():
 		_set_terminal_status(state, "halted", allow_world_side_effects)
 	elif str(state.get("outside_status", "active")) == "active" and int(state.get("power_charge", 0)) <= 0:
 		_set_terminal_status(state, "halted", allow_world_side_effects)
@@ -3929,6 +4361,33 @@ func _execute_instruction_on_state(source_state: Dictionary, program: Array, dis
 		_append_bot_log_entry(state, "tick", "[%d,%d] %s -> %s" % [int(start_position.x), int(start_position.y), instruction_type.to_upper(), action_result], true)
 
 	return {"state": state, "changed": changed}
+
+## YLD: the running tape keeps its row and ACC; the next filled tape slot
+## resumes where it left off. Round-robin is the whole scheduler.
+func _yield_to_next_tape(state: Dictionary, programs: Array) -> int:
+	var active := int(state.get("active_tape", 0))
+	if programs.size() <= 1:
+		return active
+	var ptrs: Array = Array(state.get("tape_ptrs", [])).duplicate()
+	var accs: Array = Array(state.get("tape_accs", [])).duplicate()
+	while ptrs.size() < programs.size():
+		ptrs.append(0)
+	while accs.size() < programs.size():
+		accs.append(0)
+	ptrs[active] = int(state.get("outside_ptr", 0))
+	accs[active] = int(state.get("outside_acc", 0))
+	var next := active
+	for step in range(1, programs.size() + 1):
+		var candidate := posmod(active + step, programs.size())
+		if not Array(programs[candidate]).is_empty():
+			next = candidate
+			break
+	state["tape_ptrs"] = ptrs
+	state["tape_accs"] = accs
+	state["active_tape"] = next
+	state["outside_ptr"] = int(ptrs[next])
+	state["outside_acc"] = int(accs[next])
+	return next
 
 func _should_complete_location_mission(state: Dictionary) -> bool:
 	if str(state.get("outside_status", "active")) != "active":
@@ -3975,8 +4434,12 @@ func _refresh_bot_predictions():
 		bot_loadouts[bot_index]["predicted_trail"] = _predict_bot_trail(bot_index)
 
 func _predict_bot_trail(bot_index: int) -> Array:
-	var program := _decode_program_from_rows(get_bot_loaded_cartridge(bot_index).get("rows", []))
-	if program.is_empty():
+	var programs := _programs_for_state(bot_loadouts[bot_index])
+	var has_tape := false
+	for candidate in programs:
+		if not Array(candidate).is_empty():
+			has_tape = true
+	if not has_tape:
 		return []
 
 	var status := str(bot_loadouts[bot_index].get("outside_status", "cabinet"))
@@ -3985,20 +4448,26 @@ func _predict_bot_trail(bot_index: int) -> Array:
 		simulation_state["outside_status"] = "active"
 		simulation_state["outside_position"] = get_shelter_position()
 		simulation_state["outside_facing"] = START_FACING
-		simulation_state["outside_acc"] = 0
-		simulation_state["outside_ptr"] = 0
 		simulation_state["outside_trail"] = [get_shelter_position()]
+		_reset_tape_pointers(simulation_state)
+	elif Array(simulation_state.get("tape_ptrs", [])).size() != programs.size():
+		var keep_ptr := int(simulation_state.get("outside_ptr", 0))
+		var keep_acc := int(simulation_state.get("outside_acc", 0))
+		_reset_tape_pointers(simulation_state)
+		simulation_state["outside_ptr"] = keep_ptr
+		simulation_state["outside_acc"] = keep_acc
 
 	if str(simulation_state.get("outside_status", "active")) != "active":
 		return []
 
 	var starting_trail: Array = simulation_state.get("outside_trail", []).duplicate()
 	for _step_index in range(MAX_PREDICTION_STEPS):
-		var result := _execute_instruction_on_state(simulation_state, program, false, false)
+		var program := _active_program(simulation_state, programs)
+		if int(simulation_state.get("outside_ptr", 0)) >= program.size():
+			break
+		var result := _execute_instruction_on_state(simulation_state, program, false, false, programs)
 		simulation_state = result["state"]
 		if str(simulation_state.get("outside_status", "active")) != "active":
-			break
-		if int(simulation_state.get("outside_ptr", 0)) >= program.size():
 			break
 
 	var predicted_trail: Array = simulation_state.get("outside_trail", []).duplicate()
@@ -4027,6 +4496,10 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 	if state.is_empty() and not bot_loadouts.is_empty():
 		state = Dictionary(bot_loadouts[0]).duplicate(true)
 	state["drone_type"] = "spider"
+	# The bench is not a drone: its dry run reads every opcode. The drone's
+	# engine decides at launch.
+	state["engine"] = EngineRules.make_engine("drum")
+	state["active_tape"] = 0
 	state["outside_status"] = "active"
 	state["outside_position"] = shelter
 	state["outside_facing"] = START_FACING
@@ -4060,17 +4533,36 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 const CAMPAIGN_PAGE_KEY := "__goals__"
 
 func _default_campaign() -> Dictionary:
-	return {"goal_index": 0, "stats": {}, "unread": true}
+	return {"goal_index": 0, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION, "side_done": []}
+
+## 2: the campaign in three acts. Runs saved with the first list keep the
+## goals they had done, mapped by id. 3: FIND THE FACILITY added as goal 3.
+## 4: MAKE MEDICINE added at the end of Act 1 (index 8).
+const CAMPAIGN_GOALS_VERSION := 4
 
 func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	if entry.is_empty():
 		# Runs saved before the campaign existed start it now, unread.
 		return _default_campaign()
+	var goal_index := int(entry.get("goal_index", 0))
+	var saved_version := int(entry.get("goals_version", 1))
+	if saved_version < 2:
+		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
+	elif saved_version == 2 and goal_index >= 2:
+		goal_index += 1  # past goal 2 in v2: FIND THE FACILITY counts as done
+	if saved_version >= 2 and saved_version < 4 and goal_index >= 8:
+		goal_index += 1  # already in Act 2: MAKE MEDICINE counts as done
 	return {
-		"goal_index": clampi(int(entry.get("goal_index", 0)), 0, CampaignGoalsData.GOALS.size()),
+		"goals_version": CAMPAIGN_GOALS_VERSION,
+		"side_done": Array(entry.get("side_done", [])).duplicate(),
+		"goal_index": clampi(goal_index, 0, CampaignGoalsData.GOALS.size()),
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
+		"done_unseen": int(entry.get("done_unseen", 0)),
+		"day_leaks": Dictionary(entry.get("day_leaks", {})).duplicate(),
+		"day": maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1),
+		"clock": maxf(float(entry.get("clock", -1.0)), 0.0) if entry.has("clock") else float(maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1) - 1) * DAY_LENGTH_SECONDS,
 	}
 
 func bump_campaign_stat(key: String, amount: int = 1) -> void:
@@ -4084,6 +4576,11 @@ func _is_campaign_goal_done(goal: Dictionary) -> bool:
 	var check: Dictionary = Dictionary(goal.get("check", {}))
 	if check.has("locations"):
 		return location_cards.size() >= int(check.get("locations", 1))
+	if check.has("place_type"):
+		for location_card in location_cards:
+			if str(Dictionary(location_card).get("type", "")) == str(check.get("place_type", "")):
+				return true
+		return false
 	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
 	return int(stats.get(str(check.get("stat", "")), 0)) >= int(check.get("at_least", 1))
 
@@ -4103,11 +4600,31 @@ func update_campaign() -> Array:
 			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
 		campaign["goal_index"] = int(campaign.get("goal_index", 0)) + 1
 		campaign["unread"] = true
+		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
 		completed.append(goal.duplicate(true))
 		_ensure_story_deploy_entry()
 		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(str(goal.get("id", "")), [])):
 			var line: Dictionary = line_variant
 			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+	# Optional goals: done whenever they hold, in any order.
+	var side_done: Array = Array(campaign.get("side_done", []))
+	for side_variant in CampaignGoalsData.SIDE_GOALS:
+		var side_goal: Dictionary = side_variant
+		var side_id := str(side_goal.get("id", ""))
+		if side_done.has(side_id) or not _is_campaign_goal_done(side_goal):
+			continue
+		for reward_variant in Array(side_goal.get("reward", [])):
+			var reward: Dictionary = reward_variant
+			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
+		side_done.append(side_id)
+		campaign["unread"] = true
+		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
+		completed.append(side_goal.duplicate(true))
+		_ensure_story_deploy_entry()
+		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(side_id, [])):
+			var line: Dictionary = line_variant
+			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+	campaign["side_done"] = side_done
 	if not completed.is_empty():
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
@@ -4130,7 +4647,10 @@ func get_campaign_view() -> Dictionary:
 	return {
 		"goal_index": int(campaign.get("goal_index", 0)),
 		"goals": CampaignGoalsData.GOALS.duplicate(true),
+		"side_goals": CampaignGoalsData.SIDE_GOALS.duplicate(true),
+		"side_done": Array(campaign.get("side_done", [])).duplicate(),
 		"unread": bool(campaign.get("unread", false)),
+		"done_unseen": int(campaign.get("done_unseen", 0)),
 	}
 
 # --- Logbook -----------------------------------------------------------------
@@ -4152,11 +4672,208 @@ func _get_story_year() -> int:
 		campaign["log_year"] = year
 	return year
 
-## Day of the deployment: one more each time a drone comes home.
+## Day of the deployment, from the day timer.
 func _get_story_day() -> int:
-	return 1 + int(Dictionary(campaign.get("stats", {})).get("sorties", 0))
+	return get_day()
 
-## author "" means this deployment's operator.
+func get_run_clock() -> float:
+	return float(campaign.get("clock", 0.0))
+
+func get_day() -> int:
+	return maxi(int(campaign.get("day", 1)), 1)
+
+## 0..1: how far the current day has run.
+func get_day_progress() -> float:
+	var day_start := float(get_day() - 1) * DAY_LENGTH_SECONDS
+	return clampf((get_run_clock() - day_start) / DAY_LENGTH_SECONDS, 0.0, 1.0)
+
+## Moves the run clock on by delta seconds of play. Every day that ends on the
+## way is resolved (meals); returns one report per night.
+func advance_run_clock(delta: float) -> Array:
+	var nights: Array = []
+	if delta <= 0.0 or not is_run_active():
+		return nights
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	campaign["clock"] = get_run_clock() + delta
+	while is_run_active() and get_run_clock() >= float(get_day()) * DAY_LENGTH_SECONDS:
+		nights.append(_resolve_night())
+		campaign["day"] = get_day() + 1
+	if not nights.is_empty():
+		save_programmed_cartridges()
+		EventBus.outside_world_changed.emit()
+	return nights
+
+# --- Night visitors -------------------------------------------------------------
+
+## What the shelter gave off today, channel by channel (every leak added,
+## before it fades). At night it decides whether something comes.
+func _add_day_leaks(updates: Dictionary) -> void:
+	if campaign.is_empty():
+		campaign = _default_campaign()
+	var totals: Dictionary = Dictionary(campaign.get("day_leaks", {}))
+	for channel_variant in updates.keys():
+		var amount := float(updates.get(channel_variant, 0.0))
+		if amount > 0.0:
+			var channel := str(channel_variant).strip_edges().to_lower()
+			totals[channel] = float(totals.get(channel, 0.0)) + amount
+	campaign["day_leaks"] = totals
+
+func get_day_leaks() -> Dictionary:
+	return Dictionary(campaign.get("day_leaks", {})).duplicate()
+
+## How much each channel counts toward a visit, and what it is called.
+const VISIT_CHANNEL_WEIGHTS := {"trace": 1.0, "heat": 1.0, "noise": 0.8, "waste": 0.6}
+const VISIT_CHANNEL_NAMES := {"trace": "your tracks", "heat": "the heat", "noise": "the noise", "waste": "the smell of waste"}
+## Weighted leak total for a sure visit is beyond reach: chance = total / this.
+const VISIT_LEAK_SCALE := 80.0
+const VISIT_MAX_CHANCE := 0.85
+
+func get_night_visit_chance() -> float:
+	var total := 0.0
+	var day_leaks := get_day_leaks()
+	for channel in VISIT_CHANNEL_WEIGHTS.keys():
+		total += float(day_leaks.get(channel, 0.0)) * float(VISIT_CHANNEL_WEIGHTS[channel])
+	return clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
+
+## At night: what the shelter gave off today may bring a creature or a machine
+## from the valley, the nearer and the more drawn to that leak the likelier.
+## Returns the enemy card (already on the table's list), or {}.
+func _roll_night_visitor() -> Dictionary:
+	var day_leaks := get_day_leaks()
+	campaign["day_leaks"] = {}
+	var chance := 0.0
+	var strongest := ""
+	var strongest_amount := 0.0
+	var total := 0.0
+	for channel in VISIT_CHANNEL_WEIGHTS.keys():
+		var weighted := float(day_leaks.get(channel, 0.0)) * float(VISIT_CHANNEL_WEIGHTS[channel])
+		total += weighted
+		if weighted > strongest_amount:
+			strongest_amount = weighted
+			strongest = str(channel)
+	chance = clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
+	if strongest.is_empty() or randf() >= chance:
+		return {}
+	var capped := {}
+	for channel in day_leaks.keys():
+		capped[channel] = minf(float(day_leaks[channel]), ShelterLeakRulesData.MAX_VALUE)
+	var shelter := get_shelter_position()
+	var candidates: Array = []
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if int(site.get("residents", 0)) <= 0:
+			continue
+		var distance := _site_position(site).distance_to(shelter)
+		var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(str(site.get("type", "")), {}))
+		for type_variant in Array(encounter_def.get("types", [])):
+			var type_entry: Dictionary = type_variant
+			var enemy_type := str(type_entry.get("type", ""))
+			if enemy_type == "warden":
+				continue
+			if enemy_type in STRONG_RESIDENTS and (distance < STRONG_RESIDENT_MIN_DISTANCE or get_day() < STRONG_VISITOR_MIN_DAY):
+				continue
+			var pull := 0.2 + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * 10.0
+			candidates.append({
+				"site_id": str(site.get("id", "")),
+				"type": enemy_type,
+				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * 10.0 / (1.0 + distance))), 1),
+			})
+	if candidates.is_empty():
+		return {}
+	var pick := _roll_weighted_material_drop_entry(candidates)
+	var visitor := _take_site_resident(str(pick.get("site_id", "")), "night_visit", str(pick.get("type", "")))
+	if visitor.is_empty():
+		return {}
+	enemy_cards.append(visitor)
+	bump_campaign_stat("night_visits")
+	var card := visitor.duplicate(true)
+	card["drawn_by"] = str(VISIT_CHANNEL_NAMES.get(strongest, strongest))
+	return card
+
+## Eats the first meal type in the list that is on the table; {} when none.
+func _eat_meal(meals: Array) -> Dictionary:
+	for meal_variant in meals:
+		var meal: Dictionary = meal_variant
+		if consume_material_type_quantity(str(meal.get("type", "")), 1) > 0:
+			return meal
+	return {}
+
+func _resolve_night() -> Dictionary:
+	var day := get_day()
+	var lines: Array[String] = []
+	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
+	var operator_meal := _eat_meal(OPERATOR_MEALS)
+	var operator_hungry := operator_meal.is_empty()
+	if operator_hungry:
+		operator_state["hp"] = maxi(int(operator_state.get("hp", 0)) - 1, 0)
+		lines.append("%s had nothing to eat: -1 HP" % operator_name)
+		if int(operator_state.get("hp", 0)) <= 0:
+			operator_state["status"] = "dead"
+			_record_operator_death("starved")
+			lines.append("%s starved." % operator_name)
+	else:
+		var max_energy_value := int(operator_state.get("max_energy", OPERATOR_MAX_ENERGY))
+		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + int(operator_meal.get("energy", 0)), max_energy_value)
+		if int(operator_state.get("hp", 0)) > 0:
+			operator_state["status"] = "active"
+		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
+	_regrow_valley(day)
+	var visitor := _roll_night_visitor()
+	if not visitor.is_empty():
+		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
+	var dogs_lost: Array[String] = []
+	for dog_index in range(dog_cards.size() - 1, -1, -1):
+		var dog_card: Dictionary = Dictionary(dog_cards[dog_index]).duplicate(true)
+		var dog_name := str(dog_card.get("display_name", "DOG"))
+		var dog_meal := _eat_meal(DOG_MEALS)
+		if dog_meal.is_empty():
+			dog_card["hp"] = maxi(int(dog_card.get("hp", 0)) - 1, 0)
+			if int(dog_card.get("hp", 0)) <= 0:
+				dog_cards.remove_at(dog_index)
+				dogs_lost.append(str(dog_card.get("id", "")))
+				lines.append("%s starved and ran off" % dog_name)
+				continue
+			lines.append("%s went hungry: -1 HP" % dog_name)
+		else:
+			dog_card["energy"] = mini(int(dog_card.get("energy", 0)) + int(dog_meal.get("energy", 0)), int(dog_card.get("max_energy", DOG_MAX_ENERGY)))
+		dog_cards[dog_index] = dog_card
+	return {
+		"day": day,
+		"lines": lines,
+		"operator_hungry": operator_hungry,
+		"dogs_lost": dogs_lost,
+		"food_left": count_food_for_days(),
+		"visitor": visitor,
+	}
+
+## How many nights the food on the table lasts for the operator and the dogs.
+## Bone is dog food only; dogs eat rations when the bone runs out.
+func count_food_for_days() -> int:
+	var operator_meals := 0
+	for meal_variant in OPERATOR_MEALS:
+		operator_meals += _get_total_material_quantity(str(Dictionary(meal_variant).get("type", "")))
+	var dogs := dog_cards.size()
+	if dogs == 0:
+		return operator_meals
+	var bones := _get_total_material_quantity("bone")
+	var days := 0
+	while true:
+		if operator_meals <= 0:
+			break
+		operator_meals -= 1
+		var fed := 0
+		while fed < dogs and bones > 0:
+			bones -= 1
+			fed += 1
+		while fed < dogs and operator_meals > 0:
+			operator_meals -= 1
+			fed += 1
+		days += 1
+		if fed < dogs:
+			break
+	return days
+
 func _add_story_entry(author: String, text: String) -> void:
 	if text.is_empty():
 		return
@@ -4264,33 +4981,190 @@ func _queue_discovery_for_state(state: Dictionary, position: Vector2):
 		state["pending_discovery_ids"] = pending_ids
 		return
 
+## A scan finds the valley's places within BUTTERFLY_SCAN_RADIUS, each with
+## BUTTERFLY_SCAN_CHANCE; they become known when the drone comes home.
+const BUTTERFLY_SCAN_RADIUS := 2.0
+const BUTTERFLY_SCAN_CHANCE := 0.35
+
 func _queue_butterfly_scan_findings(state: Dictionary):
 	var center := Vector2(state.get("outside_position", get_shelter_position()))
 	var pending_cards: Array = Array(state.get("pending_location_cards", [])).duplicate(true)
-	var known_positions := {}
-	known_positions[_serialize_vector(get_shelter_position())] = true
-	for location_card in location_cards:
-		known_positions[_serialize_vector(_vector_from_variant(location_card.get("position", {}), Vector2.ZERO))] = true
+	var pending_ids := {}
 	for pending_variant in pending_cards:
-		if typeof(pending_variant) != TYPE_DICTIONARY:
+		pending_ids[str(Dictionary(pending_variant).get("id", ""))] = true
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if bool(site.get("discovered", false)) or pending_ids.has(str(site.get("id", ""))):
 			continue
-		known_positions[_serialize_vector(_vector_from_variant(Dictionary(pending_variant).get("position", {}), Vector2.ZERO))] = true
-	for offset_x in range(-4, 5):
-		for offset_y in range(-4, 5):
-			var offset := Vector2(offset_x, offset_y)
-			if offset.length() > 4.0:
-				continue
-			var candidate := center + offset
-			if not _is_inside_grid(candidate):
-				continue
-			var serialized := _serialize_vector(candidate)
-			if known_positions.has(serialized):
-				continue
-			if randf() > 0.05:
-				continue
-			pending_cards.append(_build_scanned_location_card_at(candidate, "butterfly_scan"))
-			known_positions[serialized] = true
+		if _site_position(site).distance_to(center) > BUTTERFLY_SCAN_RADIUS:
+			continue
+		if randf() > BUTTERFLY_SCAN_CHANCE:
+			continue
+		pending_cards.append(_site_card(site, "butterfly_scan", 1))
 	state["pending_location_cards"] = pending_cards
+
+# --- The valley ---------------------------------------------------------------
+
+## Generates the valley the first time it is needed. A run saved before the
+## valley existed keeps its known places where they are.
+func _ensure_valley() -> Array:
+	if not valley_sites.is_empty():
+		return valley_sites
+	var keep: Array = []
+	for card_variant in location_cards:
+		var card: Dictionary = card_variant
+		keep.append({
+			"type": str(card.get("type", "field")),
+			"position": _vector_from_variant(card.get("position", {}), Vector2.ZERO),
+			"id": str(card.get("id", "")),
+			"display_name": str(card.get("display_name", "")),
+			"image_seed": int(card.get("image_seed", 0)),
+		})
+	var raw := ValleyRulesData.generate(randi(), grid_size, get_shelter_position(), keep)
+	for entry_variant in raw:
+		var entry: Dictionary = entry_variant
+		var site_type := str(entry.get("type", "field"))
+		var position: Vector2 = entry.get("position", Vector2.ZERO)
+		var site_id := str(entry.get("id", ""))
+		var site_name := str(entry.get("display_name", ""))
+		if site_name.is_empty():
+			site_name = _generate_markov_name(LOCATION_NAME_CORPUS, true)
+		var site_seed := int(entry.get("image_seed", 0))
+		if site_seed == 0:
+			site_seed = randi()
+		var residents := int(ValleyRulesData.RESIDENTS.get(site_type, 1))
+		valley_sites.append({
+			"id": site_id if not site_id.is_empty() else "site_%d_%d" % [int(position.x), int(position.y)],
+			"type": site_type,
+			"display_name": site_name,
+			"image_seed": site_seed,
+			"position": _serialize_vector(position),
+			"stock": ValleyRulesData.stock_for(Array(LOCATION_SCAVENGE_TABLES.get(site_type, [])), site_type),
+			"residents": residents,
+			"max_residents": residents,
+			"warden": site_type == "tower",
+			"discovered": not site_id.is_empty(),
+		})
+	for site_variant in valley_sites:
+		_sync_site_card(Dictionary(site_variant))
+	return valley_sites
+
+func _site_position(site: Dictionary) -> Vector2:
+	return _vector_from_variant(site.get("position", {}), Vector2.ZERO)
+
+func _find_site_index(site_id: String) -> int:
+	if site_id.is_empty():
+		return -1
+	var sites := _ensure_valley()
+	for site_index in range(sites.size()):
+		if str(Dictionary(sites[site_index]).get("id", "")) == site_id:
+			return site_index
+	return -1
+
+func get_valley_site(site_id: String) -> Dictionary:
+	var site_index := _find_site_index(site_id)
+	if site_index < 0:
+		return {}
+	return Dictionary(valley_sites[site_index]).duplicate(true)
+
+## The location card of a place, as the table shows it.
+func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictionary:
+	var stock: Dictionary = Dictionary(site.get("stock", {}))
+	return {
+		"id": str(site.get("id", "")),
+		"type": str(site.get("type", "field")),
+		"display_name": str(site.get("display_name", "")),
+		"image_seed": int(site.get("image_seed", 0)),
+		"position": site.get("position", {}),
+		"survey_level": survey_level,
+		"source": source,
+		"richness": ValleyRulesData.richness(stock),
+		"depleted": ValleyRulesData.is_depleted(stock),
+		"regrows": ValleyRulesData.has_renewable(stock),
+		"living_left": ValleyRulesData.has_living_left(stock),
+	}
+
+## Copies a place's stock state onto its known location card.
+func _sync_site_card(site: Dictionary) -> void:
+	var stock: Dictionary = Dictionary(site.get("stock", {}))
+	for card_index in range(location_cards.size()):
+		var card: Dictionary = location_cards[card_index]
+		if str(card.get("id", "")) != str(site.get("id", "")):
+			continue
+		card["richness"] = ValleyRulesData.richness(stock)
+		card["depleted"] = ValleyRulesData.is_depleted(stock)
+		card["regrows"] = ValleyRulesData.has_renewable(stock)
+		card["living_left"] = ValleyRulesData.has_living_left(stock)
+		location_cards[card_index] = card
+		return
+
+func _mark_site_discovered(site_id: String) -> void:
+	var site_index := _find_site_index(site_id)
+	if site_index >= 0:
+		valley_sites[site_index]["discovered"] = true
+
+## Known (discovered = true) or unknown places within radius of center.
+func _sites_within(center: Vector2, radius: float, discovered: bool) -> Array:
+	var found: Array = []
+	for site_variant in _ensure_valley():
+		var site: Dictionary = site_variant
+		if bool(site.get("discovered", false)) != discovered:
+			continue
+		if _site_position(site).distance_to(center) <= radius:
+			found.append(site)
+	return found
+
+## A creature leaves its place to follow someone home; {} when none lives
+## there. The WARDEN leaves the tower only once.
+func _take_site_resident(site_id: String, source: String, wanted_type: String = "") -> Dictionary:
+	var site_index := _find_site_index(site_id)
+	if site_index < 0:
+		return {}
+	var site: Dictionary = valley_sites[site_index]
+	var site_type := str(site.get("type", ""))
+	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(site_type, {}))
+	var types: Array = []
+	var site_distance := _site_position(site).distance_to(get_shelter_position())
+	if int(site.get("residents", 0)) > 0:
+		for type_variant in Array(encounter_def.get("types", [])):
+			var type_entry: Dictionary = type_variant
+			var resident_type := str(type_entry.get("type", ""))
+			if resident_type == "warden":
+				continue
+			# Big beasts keep away from the shelter at first.
+			if resident_type in STRONG_RESIDENTS and site_distance < STRONG_RESIDENT_MIN_DISTANCE:
+				continue
+			types.append(type_entry)
+	if bool(site.get("warden", false)):
+		types.append({"type": "warden", "weight": 15})
+	if types.is_empty():
+		return {}
+	var enemy_type := wanted_type
+	if enemy_type in STRONG_RESIDENTS and site_distance < STRONG_RESIDENT_MIN_DISTANCE:
+		return {}
+	if enemy_type.is_empty():
+		enemy_type = str(_roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(types)).get("type", ""))
+	if enemy_type.is_empty():
+		return {}
+	if enemy_type == "warden":
+		site["warden"] = false
+	else:
+		site["residents"] = int(site.get("residents", 0)) - 1
+	valley_sites[site_index] = site
+	return _build_enemy_card_for_type(enemy_type, source)
+
+## Strong creatures live only this far from the shelter, and visit at night
+## only from STRONG_VISITOR_MIN_DAY on, so the first days are survivable.
+const STRONG_RESIDENTS := ["grizzly"]
+const STRONG_RESIDENT_MIN_DISTANCE := 4.0
+const STRONG_VISITOR_MIN_DAY := 4
+
+## One night over the valley: living goods grow back, creatures come home.
+func _regrow_valley(night: int) -> void:
+	var sites := _ensure_valley()
+	for site_index in range(sites.size()):
+		valley_sites[site_index] = ValleyRulesData.regrow(Dictionary(sites[site_index]), night)
+		_sync_site_card(Dictionary(valley_sites[site_index]))
 
 func _get_location_card_at(position: Vector2) -> Dictionary:
 	for location_card in location_cards:
@@ -4324,7 +5198,7 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 	state["mission_pickup_attempts"] = pickup_attempts
 	var pending_drops: Array = Array(state.get("pending_salvage_drops", [])).duplicate(true)
 	var message_parts: Array = ["PCK attempt %d at %s" % [pickup_attempts, mission_location_type.to_upper()]]
-	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts)
+	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id)
 	if not drop_entry.is_empty():
 		_add_pending_salvage_drop(pending_drops, drop_entry)
 		state["pending_salvage_drops"] = pending_drops
@@ -4339,6 +5213,8 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 				maxi(int(drop_entry.get("quantity", 1)), 1),
 				str(drop_entry.get("type", "material")).to_upper(),
 			])
+	elif ValleyRulesData.is_depleted(Dictionary(get_valley_site(mission_location_id).get("stock", {}))):
+		message_parts.append("picked clean")
 	else:
 		message_parts.append("no salvage")
 	var enemy_card := _roll_location_encounter_card(mission_location_type, mission_location_id)
@@ -4365,11 +5241,20 @@ func _add_pending_salvage_drop(pending_drops: Array, drop_entry: Dictionary) -> 
 			return
 	pending_drops.append(drop_entry.duplicate(true))
 
-func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1) -> Dictionary:
+## A pickup at a place: only what its stock still holds, and finds thin out
+## as the place empties.
+func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 1, location_id: String = "") -> Dictionary:
 	var drop_table: Array = Array(LOCATION_SCAVENGE_TABLES.get(location_type, []))
+	var site_index := _find_site_index(location_id)
+	var stock: Dictionary = {}
+	if site_index >= 0:
+		stock = Dictionary(Dictionary(valley_sites[site_index]).get("stock", {}))
+		drop_table = ValleyRulesData.available_entries(drop_table, stock)
 	if drop_table.is_empty():
 		return {}
 	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, 0.28))
+	if site_index >= 0:
+		base_chance *= 0.4 + 0.6 * ValleyRulesData.richness(stock)
 	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * 0.08, 0.0)
 	var success_chance := clampf(base_chance - attempt_penalty, 0.05, 0.90)
 	if randf() > success_chance:
@@ -4377,6 +5262,9 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 	var drop_entry := _roll_weighted_material_drop_entry(drop_table)
 	if drop_entry.is_empty():
 		return {}
+	if site_index >= 0:
+		valley_sites[site_index]["stock"] = ValleyRulesData.take(stock, drop_entry)
+		_sync_site_card(Dictionary(valley_sites[site_index]))
 	var drop_kind := str(drop_entry.get("kind", "material"))
 	if drop_kind == "power":
 		return {
@@ -4421,6 +5309,8 @@ func _roll_location_encounter_card(location_type: String, location_id: String) -
 		return {}
 	if randf() > _get_location_encounter_chance(encounter_def):
 		return {}
+	if _find_site_index(location_id) >= 0:
+		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
 	var enemy_entry := _roll_weighted_material_drop_entry(_get_leak_adjusted_encounter_entries(Array(encounter_def.get("types", []))))
 	var enemy_type := str(enemy_entry.get("type", ""))
 	if enemy_type.is_empty():
@@ -4441,32 +5331,6 @@ func _get_enemy_leak_encounter_bonus(enemy_type: String) -> float:
 
 func _get_shelter_leak_ratio(channel: String) -> float:
 	return ShelterLeakRulesData.ratio(shelter_leaks, channel)
-
-func _build_scanned_location_card_at(position: Vector2, source: String = "drone_scan") -> Dictionary:
-	var location_types := [
-		"cache",
-		"crater",
-		"tower",
-		"surveillance_zone",
-		"facility",
-		"pond",
-		"bunker",
-		"field",
-		"dump",
-		"nest",
-		"ruin",
-	]
-	var location_type := str(location_types[randi() % location_types.size()])
-	var location_id := "loc_%d_%d_%d" % [int(Time.get_unix_time_from_system()), int(position.x), int(position.y)]
-	return {
-		"id": location_id,
-		"type": location_type,
-		"display_name": _generate_markov_name(LOCATION_NAME_CORPUS, true),
-		"image_seed": randi(),
-		"position": _serialize_vector(position),
-		"survey_level": 1,
-		"source": source,
-	}
 
 func _build_enemy_card_for_type(enemy_type: String, source: String = "operator_scan") -> Dictionary:
 	var enemy_def := _get_enemy_type_definition(enemy_type)
@@ -4508,7 +5372,9 @@ func _commit_pending_discoveries(state: Dictionary) -> int:
 		if already_known:
 			continue
 		location_cards.append(pending_card)
+		_mark_site_discovered(str(pending_card.get("id", "")))
 		discoveries += 1
+		bump_campaign_stat("drone_places")
 	state["pending_location_cards"] = []
 	return discoveries
 
@@ -4620,6 +5486,18 @@ func _get_bot_index_from_state(state: Dictionary) -> int:
 func _apply_saved_bot_entry(bot_index: int, bot_entry: Dictionary):
 	bot_loadouts[bot_index]["drone_type"] = _normalize_drone_type(str(bot_entry.get("drone_type", str(bot_loadouts[bot_index].get("drone_type", "")))))
 	bot_loadouts[bot_index]["loaded_cartridge_id"] = str(bot_entry.get("loaded_cartridge_id", ""))
+	if bot_entry.has("engine"):
+		bot_loadouts[bot_index]["engine"] = EngineRules.normalize_engine(bot_entry.get("engine", {}))
+	else:
+		# Saved before engines (#18): keep its loops working with a LOOP ENGINE.
+		var legacy_tapes: Array = []
+		if not str(bot_entry.get("loaded_cartridge_id", "")).is_empty():
+			legacy_tapes.append(str(bot_entry.get("loaded_cartridge_id", "")))
+		bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("loop", legacy_tapes)
+	bot_loadouts[bot_index]["tape_ptrs"] = Array(bot_entry.get("tape_ptrs", [])).duplicate()
+	bot_loadouts[bot_index]["tape_accs"] = Array(bot_entry.get("tape_accs", [])).duplicate()
+	bot_loadouts[bot_index]["active_tape"] = int(bot_entry.get("active_tape", 0))
+	_sync_engine_tape_alias(bot_loadouts[bot_index])
 	bot_loadouts[bot_index]["combat_ptr"] = int(bot_entry.get("combat_ptr", 0))
 	var saved_power_charge := int(bot_entry.get("power_charge", bot_entry.get("wound_energy", 0)))
 	var saved_max_power := int(bot_entry.get("max_power_charge", bot_entry.get("max_wound_energy", BOT_POWER_CAPACITY)))
@@ -4708,6 +5586,10 @@ func _serialize_bot_loadouts() -> Array:
 			"id": str(bot.get("id", "")),
 			"drone_type": str(bot.get("drone_type", "")),
 			"loaded_cartridge_id": str(bot.get("loaded_cartridge_id", "")),
+			"engine": EngineRules.normalize_engine(bot.get("engine", {})),
+			"tape_ptrs": Array(bot.get("tape_ptrs", [])).duplicate(),
+			"tape_accs": Array(bot.get("tape_accs", [])).duplicate(),
+			"active_tape": int(bot.get("active_tape", 0)),
 			"combat_ptr": int(bot.get("combat_ptr", 0)),
 			"power_charge": int(bot.get("power_charge", 0)),
 			"power_card_count": int(bot.get("power_card_count", 0)),
@@ -4798,6 +5680,10 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"position": _serialize_vector(_vector_from_variant(entry.get("position", {}), Vector2.ZERO)),
 			"survey_level": maxi(int(entry.get("survey_level", 1)), 1),
 			"source": str(entry.get("source", "operator_scan")),
+			"richness": float(entry.get("richness", 1.0)),
+			"depleted": bool(entry.get("depleted", false)),
+			"regrows": bool(entry.get("regrows", false)),
+			"living_left": bool(entry.get("living_left", false)),
 		})
 	return result
 
@@ -4867,15 +5753,23 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var equipment_type := str(entry.get("type", ""))
+		var renamed := EngineRules.LEGACY_CARD_TYPES.has(equipment_type)
+		equipment_type = str(EngineRules.LEGACY_CARD_TYPES.get(equipment_type, equipment_type))
 		var spec := _get_equipment_type_spec(equipment_type)
 		if spec.is_empty():
 			continue
-		result.append({
+		var normalized_card := {
 			"id": str(entry.get("id", "")),
 			"type": equipment_type,
-			"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
+			"display_name": str(spec.get("display_name", "")) if renamed else str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
 			"stats": Dictionary(spec.get("stats", {})).duplicate(true),
-		})
+		}
+		if EngineRules.is_engine_card_type(equipment_type):
+			var engine_record := EngineRules.normalize_engine(entry.get("engine", {}))
+			if str(engine_record.get("type", "")) != EngineRules.tier_of_card_type(equipment_type):
+				engine_record = EngineRules.make_engine(EngineRules.tier_of_card_type(equipment_type))
+			normalized_card["engine"] = engine_record
+		result.append(normalized_card)
 	return result
 
 func _normalize_saved_blueprint_cards(cards: Array) -> Array:
@@ -5189,6 +6083,7 @@ func _store_card_in_tool_chest(container_index: int, container: Dictionary, sour
 			if equipment_index == -1:
 				return {"ok": false, "message": "Equipment card not found"}
 			var equipment_card: Dictionary = Dictionary(equipment_cards[equipment_index]).duplicate(true)
+			equipment_card = _empty_engine_card_tapes(equipment_card)
 			stored_cards.append({
 				"entry_id": entry_id,
 				"kind": "equipment",
@@ -5813,10 +6708,22 @@ func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String
 	crafted_cards[tank_index] = tank_card
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
+	# Say what is still missing; the process blueprint is the part people
+	# do not know where to find.
+	var missing: Array[String] = []
+	if Dictionary(tank_slots.get("culture", {})).is_empty():
+		missing.append("a culture")
+	if Dictionary(tank_slots.get("feed", {})).is_empty():
+		missing.append("its feed")
+	var message := "Tank loaded"
+	if Dictionary(tank_slots.get("recipe", {})).is_empty():
+		message = "Tank loaded. It needs a process blueprint: study the TANK on the JOURNAL, then COPY one"
+	elif not missing.is_empty():
+		message = "Tank loaded. Still needs %s" % " and ".join(missing)
 	return {
 		"ok": true,
 		"tank_id": tank_id,
-		"message": "Tank loaded",
+		"message": message,
 	}
 
 func _get_tank_process_spec_for_card(tank_card: Dictionary) -> Dictionary:
@@ -5901,7 +6808,7 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	for crafted_card_variant in crafted_cards:
 		if typeof(crafted_card_variant) != TYPE_DICTIONARY:
 			continue
@@ -5924,7 +6831,7 @@ func get_active_tank_batches() -> Array:
 
 func start_available_tank_processes() -> Array:
 	var started: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	var changed := false
 	for tank_index in range(crafted_cards.size()):
 		var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
@@ -5957,7 +6864,7 @@ func start_available_tank_processes() -> Array:
 
 func tick_tank_processes() -> Array:
 	var completions: Array = []
-	var now := float(Time.get_unix_time_from_system())
+	var now := get_run_clock()
 	var changed := false
 	for tank_index in range(crafted_cards.size()):
 		var crafted_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
@@ -5966,7 +6873,16 @@ func tick_tank_processes() -> Array:
 		var tank_batch: Dictionary = Dictionary(crafted_card.get("tank_batch", {}))
 		if tank_batch.is_empty():
 			continue
-		if float(tank_batch.get("ends_at", now + 1.0)) > now:
+		var batch_ends_at := float(tank_batch.get("ends_at", now + 1.0))
+		var batch_duration := maxf(float(tank_batch.get("duration", TANK_PROCESS_DEFAULT_DURATION)), 0.1)
+		if batch_ends_at - now > batch_duration + 1.0:
+			# Saved with the old wall-clock time: restart the batch on the run clock.
+			tank_batch["ends_at"] = now + batch_duration
+			crafted_card["tank_batch"] = tank_batch
+			crafted_cards[tank_index] = crafted_card
+			changed = true
+			continue
+		if batch_ends_at > now:
 			continue
 		var result_type := str(tank_batch.get("result_type", ""))
 		if result_type.is_empty():
@@ -5997,6 +6913,7 @@ func tick_tank_processes() -> Array:
 		changed = true
 		if not created_material.is_empty():
 			bump_campaign_stat("tank_batches")
+			bump_campaign_stat("tank_%s" % result_type)
 			created_material["kind"] = "material"
 			completions.append({
 				"tank_id": str(crafted_card.get("id", "")),
@@ -6092,6 +7009,17 @@ func _is_drone_result_name(result_name: String) -> bool:
 	var normalized_type := _result_name_to_type(result_name).replace("_drone", "")
 	return DRONE_TYPE_DEFS.has(normalized_type)
 
+func _get_equipment_card_type(card_id: String) -> String:
+	var index := _find_equipment_card_index(card_id)
+	return str(Dictionary(equipment_cards[index]).get("type", "")) if index != -1 else ""
+
+## Ids stay unique when cards are taken out in the same second (the list size
+## alone repeats after a card is fitted and another comes out).
+var _equipment_serial := 0
+func _next_equipment_serial() -> int:
+	_equipment_serial += 1
+	return equipment_cards.size() * 1000 + _equipment_serial
+
 func _find_equipment_card_index(card_id: String) -> int:
 	if card_id.is_empty():
 		return -1
@@ -6102,16 +7030,19 @@ func _find_equipment_card_index(card_id: String) -> int:
 
 func _add_equipment_card(entry: Dictionary) -> Dictionary:
 	var equipment_type := str(entry.get("type", ""))
+	equipment_type = str(EngineRules.LEGACY_CARD_TYPES.get(equipment_type, equipment_type))
 	var spec := _get_equipment_type_spec(equipment_type)
 	if spec.is_empty():
 		return {}
 	var stats := Dictionary(spec.get("stats", {})).duplicate(true)
 	var card := {
-		"id": "equipment_%d_%d" % [int(Time.get_unix_time_from_system()), equipment_cards.size()],
+		"id": "equipment_%d_%d" % [int(Time.get_unix_time_from_system()), _next_equipment_serial()],
 		"type": equipment_type,
 		"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
 		"stats": stats,
 	}
+	if EngineRules.is_engine_card_type(equipment_type):
+		card["engine"] = EngineRules.make_engine(EngineRules.tier_of_card_type(equipment_type))
 	equipment_cards.append(card)
 	return card.duplicate(true)
 
@@ -6124,6 +7055,8 @@ func _equip_equipment_into_slots(card_id: String, slots: Array) -> Dictionary:
 	var spec := _get_equipment_type_spec(equipment_type)
 	if spec.is_empty():
 		return {"ok": false, "message": "Unsupported equipment"}
+	if EngineRules.is_engine_card_type(equipment_type) or EngineRules.is_sensor_card_type(equipment_type):
+		return {"ok": false, "message": "%s fits only into a drone" % str(spec.get("display_name", "It"))}
 	var next_slots := _normalize_equipment_slots(slots)
 	for slot_index in range(next_slots.size()):
 		var slot_entry := Dictionary(next_slots[slot_index]).duplicate(true)

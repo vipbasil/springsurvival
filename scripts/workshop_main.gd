@@ -117,6 +117,7 @@ var _enemy_wander_cooldowns := {}
 var _bot_recovery_process := {}
 var _enemy_cage_capture_process := {}
 var _dog_taming_process := {}
+var _recovery_warned_bot := -1
 var _selected_bot_index := 0
 var _drag_candidate := {}
 var _active_drag := {}
@@ -157,7 +158,16 @@ var _combat_card_fx := {}
 var _location_marker_fx := {}
 var _floating_numbers := []
 var _floating_announcements := []
+## Feedback bubbles (one per card): {key, anchor, title, text, kind, timer, box}.
+var _bubbles: Array = []
+const BUBBLE_DURATION := 4.0
 var _journal_open := false
+## Day timer: Space pauses, the speed button cycles x1/x2/x3. Time also stops
+## while the journal, the drone log or storage is open.
+var _time_paused := false
+var _time_speed := 1
+var _day_pause_rect := Rect2()
+var _day_speed_rect := Rect2()
 var _journal_page_index := 0
 var _journal_recipe_click_rects := []
 var _journal_index_click_rects := []
@@ -168,6 +178,10 @@ var _journal_prev_rect := Rect2()
 var _journal_next_rect := Rect2()
 var _journal_index_rect := Rect2()
 var _journal_close_rect := Rect2()
+# Pages visited since the journal opened, newest last: BACK returns along
+# this path (it used to go to page number - 1).
+var _journal_history: Array = []
+var _journal_back_rect := Rect2()
 var _journal_recipe_page_index := 0
 var _journal_viewed_subject_key := ""
 var _campaign_check_cooldown := 0.0
@@ -493,11 +507,28 @@ func _process(delta: float):
 	_tick_combat_feedback(delta)
 	if not GameState.is_run_active():
 		return
+	if _is_time_stopped():
+		return
+	delta *= float(_time_speed)
+	for night_variant in GameState.advance_run_clock(delta):
+		_announce_night(Dictionary(night_variant))
+	if not GameState.is_run_active():
+		queue_redraw()
+		return
+	if int(Engine.get_process_frames()) % 10 == 0:
+		queue_redraw()
 	_campaign_check_cooldown -= delta
 	if _campaign_check_cooldown <= 0.0:
 		_campaign_check_cooldown = 1.0
 		for goal in GameState.update_campaign():
 			EventBus.log_message.emit("GOAL DONE: %s. Reward: %s" % [str(goal.get("title", "")), CampaignGoals.reward_text(goal)])
+			_floating_announcements.append({
+				"position": Rect2(_table_journal_position, CARD_SIZE).get_center() + Vector2(0.0, -40.0),
+				"text": "GOAL DONE",
+				"subtext": str(goal.get("title", "")),
+				"timer": DISCOVERY_BANNER_DURATION,
+				"duration": DISCOVERY_BANNER_DURATION,
+			})
 			queue_redraw()
 	_shelter_leak_tick_cooldown -= delta
 	if _shelter_leak_tick_cooldown <= 0.0:
@@ -518,7 +549,97 @@ func _process(delta: float):
 	if _outside_step_cooldown > 0.0:
 		return
 	_outside_step_cooldown = OUTSIDE_STEP_INTERVAL
+	var statuses_before: Array = []
+	for bot in GameState.bot_loadouts:
+		statuses_before.append(str(Dictionary(bot).get("outside_status", "")))
 	GameState.tick_active_bots()
+	for bot_index in range(mini(statuses_before.size(), GameState.bot_loadouts.size())):
+		if str(statuses_before[bot_index]) != "active":
+			continue
+		var bot_now: Dictionary = GameState.bot_loadouts[bot_index]
+		var status_now := str(bot_now.get("outside_status", ""))
+		if status_now == "active":
+			continue
+		var summary := str(bot_now.get("last_mission_summary", ""))
+		if summary.begins_with("Halted:") or status_now != "returned":
+			var reason := summary.trim_prefix("Halted: ")
+			if not reason.is_empty():
+				reason = reason.substr(0, 1).to_upper() + reason.substr(1) + "."
+			_show_drone_bubble(bot_index, "Stopped", reason)
+
+func _is_time_stopped() -> bool:
+	return _time_paused or _journal_open or _bot_log_open or _storage_open
+
+func _toggle_time_pause() -> void:
+	_time_paused = not _time_paused
+	queue_redraw()
+
+func _cycle_time_speed() -> void:
+	_time_speed = _time_speed % 3 + 1
+	queue_redraw()
+
+## The night that ends a day: the meals are in the log, the day shows over the
+## operator, and hunger shows as a red line under it.
+func _announce_night(night: Dictionary) -> void:
+	for line_variant in Array(night.get("lines", [])):
+		EventBus.log_message.emit(str(line_variant))
+	var food_left := int(night.get("food_left", 0))
+	var subtext := "FOOD FOR %d DAY%s" % [food_left, "" if food_left == 1 else "S"]
+	if bool(night.get("operator_hungry", false)):
+		subtext = "NOTHING TO EAT  -1 HP"
+	_floating_announcements.append({
+		"position": Vector2(size.x * 0.5, size.y * 0.42),
+		"text": "DAY %d" % (int(night.get("day", 1)) + 1) if GameState.is_run_active() else "STARVED",
+		"subtext": subtext,
+		"timer": DISCOVERY_BANNER_DURATION,
+		"duration": DISCOVERY_BANNER_DURATION,
+	})
+	if bool(night.get("operator_hungry", false)):
+		_trigger_research_failure_card_feedback("operator", 0)
+	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
+	if not str(visitor.get("id", "")).is_empty():
+		var door_rect := Rect2(_table_route_position, CARD_SIZE)
+		_place_generated_enemy_card(str(visitor.get("id", "")), door_rect)
+		_floating_announcements.append({
+			"position": door_rect.get_center() + Vector2(0.0, CARD_SIZE.y * 0.5 + 24.0),
+			"text": "VISITOR",
+			"subtext": "%s  -  %s" % [str(visitor.get("display_name", "")).to_upper(), str(visitor.get("drawn_by", "")).to_upper()],
+			"timer": DISCOVERY_BANNER_DURATION,
+			"duration": DISCOVERY_BANNER_DURATION,
+		})
+	queue_redraw()
+
+## The day bar in the frame above the table: DAY N, the day's progress, food
+## left in days, pause and speed.
+func _draw_day_bar() -> void:
+	if not GameState.has_active_run():
+		return
+	var bar_width := 220.0
+	var origin := Vector2(size.x * 0.5 - bar_width * 0.5, 27.0)
+	var label_rect := Rect2(origin - Vector2(70.0, 0.0), Vector2(64.0, 13.0))
+	_draw_outlined_text(label_rect.position + Vector2(0.0, 11.0), "DAY %d" % GameState.get_day(), HORIZONTAL_ALIGNMENT_RIGHT, label_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
+	var bar_rect := Rect2(origin + Vector2(0.0, 2.0), Vector2(bar_width, 9.0))
+	draw_rect(bar_rect, STEEL_DARK)
+	var progress := GameState.get_day_progress()
+	var fill_color := ACCENT if progress < 0.8 else Color("#D56E0C")
+	draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * progress, bar_rect.size.y)).grow(-1.0), fill_color)
+	draw_rect(bar_rect, PANEL_BORDER, false, 1.0)
+	var food_days := GameState.count_food_for_days()
+	var food_color := TEXT if food_days >= 2 else Color(0.90, 0.24, 0.20)
+	_draw_outlined_text(bar_rect.position + Vector2(bar_width + 8.0, 9.0), "FOOD %dd" % food_days, HORIZONTAL_ALIGNMENT_LEFT, 70.0, FONT_SIZE_VALUE, food_color, STEEL_DARK)
+	_day_pause_rect = Rect2(bar_rect.position + Vector2(bar_width + 78.0, -2.0), Vector2(48.0, 14.0))
+	_day_speed_rect = Rect2(_day_pause_rect.position + Vector2(52.0, 0.0), Vector2(26.0, 14.0))
+	for button_rect in [_day_pause_rect, _day_speed_rect]:
+		draw_rect(button_rect, STEEL)
+		draw_rect(button_rect, PANEL_BORDER, false, 1.0)
+	var pause_glyph := "PLAY" if _time_paused else "PAUSE"
+	_draw_outlined_text(_day_pause_rect.position + Vector2(0.0, 11.0), pause_glyph, HORIZONTAL_ALIGNMENT_CENTER, _day_pause_rect.size.x, FONT_SIZE_VALUE, ACCENT if _time_paused else TEXT, STEEL_DARK)
+	_draw_outlined_text(_day_speed_rect.position + Vector2(0.0, 11.0), "x%d" % _time_speed, HORIZONTAL_ALIGNMENT_CENTER, _day_speed_rect.size.x, FONT_SIZE_VALUE, TEXT, STEEL_DARK)
+	if _time_paused:
+		# The table dims a little and the day bar reads PAUSED.
+		draw_rect(Rect2(Vector2(42.0, 42.0), size - Vector2(84.0, 84.0)), Color(0.0, 0.0, 0.0, 0.18))
+		draw_rect(bar_rect.grow(-1.0), STEEL_DARK)
+		_draw_outlined_text(bar_rect.position + Vector2(0.0, 9.0), "PAUSED", HORIZONTAL_ALIGNMENT_CENTER, bar_rect.size.x, FONT_SIZE_CARD_VALUE, ACCENT, STEEL_DARK)
 
 func _tick_charge_machine(delta: float):
 	if not is_instance_valid(map_region):
@@ -564,7 +685,13 @@ func _tick_route_scan(delta: float):
 	if result.is_empty():
 		return
 	var card: Dictionary = result.get("card", {})
+	var found: Dictionary = Dictionary(result.get("found", {}))
+	if not str(found.get("id", "")).is_empty():
+		_place_generated_material_card(str(found.get("id", "")), route_rect)
+		EventBus.log_message.emit("Found outside: %s" % str(found.get("display_name", found.get("type", ""))).to_upper())
 	match str(result.get("kind", "")):
+		"nothing":
+			EventBus.log_message.emit(str(result.get("message", "The operator came back with nothing new")))
 		"location":
 			var location_id := str(card.get("id", ""))
 			if not location_id.is_empty():
@@ -574,7 +701,7 @@ func _tick_route_scan(delta: float):
 			var enemy_id := str(card.get("id", ""))
 			if not enemy_id.is_empty():
 				_place_generated_enemy_card(enemy_id, route_rect)
-				EventBus.log_message.emit("Hostile contact inferred")
+				EventBus.log_message.emit("Something followed the operator home")
 	queue_redraw()
 
 ## Study at the JOURNAL: while the operator and a subject are stacked on it,
@@ -590,6 +717,9 @@ func _tick_journal_research(delta: float):
 		_journal_research_cooldown = STUDY_STEP_SECONDS
 		_study_hold_signature = ""
 		_study_status = {}
+		return
+	if _journal_open:
+		# Reading pauses the study: no energy spent, no accident unseen.
 		return
 	var subject := _get_journal_research_subject(rect)
 	if subject.is_empty():
@@ -878,6 +1008,16 @@ func _tick_bot_recovery(delta: float):
 		_bot_recovery_process.clear()
 		return
 	if int(_bot_recovery_process.get("bot_index", -999)) != bot_index:
+		# A walk the operator cannot survive does not start: it would cost the
+		# rest of their energy and then their life.
+		var walk_cost := int(candidate.get("energy_cost", 1))
+		var operator_now := GameState.get_operator_state()
+		if walk_cost >= int(operator_now.get("energy", 0)) + int(operator_now.get("hp", 0)):
+			if _recovery_warned_bot != bot_index:
+				_recovery_warned_bot = bot_index
+				EventBus.log_message.emit("Too far to fetch %s now: the walk costs %d energy. Eat first." % [_bot_display_name(bot_index), walk_cost])
+			return
+		_recovery_warned_bot = -1
 		var duration := float(candidate.get("duration", BOT_RECOVERY_BASE_INTERVAL))
 		_bot_recovery_process = {
 			"bot_index": bot_index,
@@ -1174,6 +1314,7 @@ func _trigger_enemy_landing_unit_feedback(enemy_rect: Rect2, rect: Rect2) -> voi
 			_trigger_jump_feedback("dog", str(dog_slot.get("dog_id", "")))
 
 func _tick_combat_feedback(delta: float):
+	_tick_bubbles(delta)
 	var active := false
 	for fx_key in _combat_card_fx.keys():
 		var tick_result := WorkshopCardRuntimeData.tick_feedback_entry(Dictionary(_combat_card_fx[fx_key]), delta)
@@ -1814,6 +1955,9 @@ func _input(event: InputEvent):
 			var modal_click: InputEventMouseButton = event
 			_handle_journal_modal_click(modal_click.position)
 			queue_redraw()
+		elif event is InputEventKey and event.pressed and not event.echo:
+			_handle_journal_key(event as InputEventKey)
+			queue_redraw()
 		return
 	if _bot_log_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -1828,6 +1972,24 @@ func _input(event: InputEvent):
 			queue_redraw()
 		return
 	if not GameState.is_run_active():
+		return
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_SPACE:
+		_toggle_time_pause()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _active_drag.is_empty():
+		var day_click := (event as InputEventMouseButton).position
+		if _day_pause_rect.has_point(day_click):
+			_toggle_time_pause()
+			get_viewport().set_input_as_handled()
+			return
+		if _day_speed_rect.has_point(day_click):
+			_cycle_time_speed()
+			get_viewport().set_input_as_handled()
+			return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and _active_drag.is_empty():
+		if _open_journal_for_card_at((event as InputEventMouseButton).position):
+			queue_redraw()
 		return
 	if event is InputEventMouseMotion:
 		var motion: InputEventMouseMotion = event
@@ -1848,6 +2010,9 @@ func _input(event: InputEvent):
 		if not _active_drag.is_empty():
 			var lead_kind := str(_active_drag.get("kind", ""))
 			var lead_id = WorkshopStackRuntimeData.get_drag_identifier(_active_drag)
+			var table_before := _snapshot_table_positions()
+			var drag_info := _active_drag.duplicate(true)
+			var drop_rect := _get_drop_rect(_drag_mouse_root)
 			_stack_slot_positions_frame = -1
 			_complete_drag(_drag_mouse_root)
 			_stack_slot_positions_frame = -1
@@ -1858,6 +2023,10 @@ func _input(event: InputEvent):
 			_active_drag.clear()
 			_drag_candidate.clear()
 			_drag_pickup_offset = Vector2.ZERO
+			# After the drop and its followers have landed (the table's card list
+			# skips the card still being dragged).
+			_stack_slot_positions_frame = -1
+			_try_journal_lookup_drop(drag_info, drop_rect, table_before)
 			_update_cursor_state(_drag_mouse_root)
 			queue_redraw()
 		elif not _drag_candidate.is_empty():
@@ -1873,6 +2042,8 @@ func _draw():
 	_draw_drag_overlay()
 	_draw_floating_numbers()
 	_draw_floating_announcements()
+	_draw_bubbles()
+	_draw_day_bar()
 	if _journal_open:
 		_draw_journal_overlay()
 	if _bot_log_open:
@@ -2026,6 +2197,8 @@ func _on_map_gui_input(event: InputEvent):
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var mouse_event: InputEventMouseButton = event
 		var root_point := map_region.global_position - global_position + mouse_event.position
+		if _dismiss_bubble_at(root_point):
+			return
 		_ensure_table_layout(_rect_in_root(map_region))
 		var tape_data := _get_tape_hand_data(_rect_in_root(map_region))
 		var drone_data := _get_table_drone_data(_rect_in_root(map_region))
@@ -2033,6 +2206,12 @@ func _on_map_gui_input(event: InputEvent):
 		if _has_occupied_equipment_slot_at_point(root_point, drone_data, dog_data):
 			if mouse_event.double_click:
 				_try_extract_equipment_at_point(root_point, drone_data, dog_data)
+			_drag_candidate.clear()
+			return
+		var engine_hit := _get_drone_engine_hit(root_point, drone_data)
+		if not engine_hit.is_empty():
+			if mouse_event.double_click:
+				_extract_engine_part(engine_hit)
 			_drag_candidate.clear()
 			return
 		var badge_hit := WorkshopTableControllerData.get_top_tape_badge_at_point(drone_data, root_point)
@@ -2117,10 +2296,7 @@ func _complete_click_candidate(candidate: Dictionary):
 		"journal_card":
 			_bot_log_open = false
 			_storage_open = false
-			_journal_open = true
-			_journal_page_index = clampi(_journal_page_index, 0, maxi(_get_journal_display_entries().size() - 1, 0))
-			_journal_recipe_page_index = 0
-			_journal_viewed_subject_key = _get_current_journal_subject_key()
+			_open_journal_at(_journal_page_index)
 		"structure":
 			var crafted_id := str(candidate.get("structure_id", ""))
 			if crafted_id.is_empty() or not GameState.is_archive_shelf_crafted_card(crafted_id):
@@ -2169,6 +2345,124 @@ func _complete_drag(drop_root: Vector2):
 			_complete_machine_card_drag("trash", drop_root, CARD_SIZE)
 		"satellite_card":
 			_complete_machine_card_drag("satellite", drop_root, CARD_SIZE)
+
+const TABLE_POSITION_STORES := [
+	"_table_drone_positions", "_table_cartridge_positions", "_table_blank_positions",
+	"_table_location_positions", "_table_enemy_positions", "_table_dog_positions",
+	"_table_material_positions", "_table_blueprint_positions", "_table_mechanism_positions",
+	"_table_structure_positions", "_table_equipment_positions",
+	"_table_machine_position", "_table_route_position", "_table_charge_position",
+	"_table_journal_position", "_table_operator_position", "_table_trash_position",
+	"_table_satellite_position",
+]
+
+func _snapshot_table_positions() -> Dictionary:
+	var snapshot := {}
+	for store in TABLE_POSITION_STORES:
+		var value: Variant = get(store)
+		if value is Dictionary:
+			snapshot[store] = Dictionary(value).duplicate(true)
+		else:
+			snapshot[store] = value
+	return snapshot
+
+func _restore_table_positions(snapshot: Dictionary) -> void:
+	for store in snapshot.keys():
+		set(str(store), snapshot[store])
+
+## A card dropped on the JOURNAL without the operator is a lookup: the journal
+## opens at that card's page and the card goes back where it was (so a later
+## operator drop cannot silently study it). A card with no page yet stays, as
+## the start of a study, and the log says how to study it. With the operator
+## on the JOURNAL nothing changes: that is a study.
+func _try_journal_lookup_drop(drag_info: Dictionary, drop_rect: Rect2, table_before: Dictionary) -> void:
+	var kind := str(drag_info.get("kind", ""))
+	if kind in ["", "operator", "journal_card", "trash_card", "satellite_card", "enemy", "dog"]:
+		return
+	if not is_instance_valid(map_region):
+		return
+	var rect := _rect_in_root(map_region)
+	_ensure_table_layout(rect)
+	var journal_rect := Rect2(_table_journal_position, CARD_SIZE)
+	if not _has_meaningful_overlap(journal_rect, drop_rect, 0.30):
+		return
+	if _has_meaningful_overlap(journal_rect, Rect2(_table_operator_position, CARD_SIZE), 0.30):
+		return
+	var card_info := _find_dropped_table_card(rect, drag_info)
+	if card_info.is_empty():
+		return
+	var page_index := _get_journal_page_for_card(card_info)
+	if page_index == -1:
+		return
+	var entry: Dictionary = Dictionary(_get_journal_display_entries()[page_index])
+	var study: Dictionary = Dictionary(entry.get("study", {}))
+	var nothing_to_learn := study.is_empty() or bool(study.get("done", false)) or int(study.get("unlearned", 0)) <= 0
+	if kind == "blueprint" or (not bool(entry.get("locked", false)) and nothing_to_learn):
+		if bool(entry.get("locked", false)):
+			return
+		_restore_table_positions(table_before)
+		_open_journal_at(page_index)
+		return
+	# Still something to learn: the card stays as the start of a study.
+	EventBus.log_message.emit("Add the operator to the JOURNAL to study %s" % str(entry.get("title", "it")))
+
+## The journal page of a table card, or -1. A blueprint gives the page of the
+## thing it makes.
+func _get_journal_page_for_card(card_info: Dictionary) -> int:
+	var subject_key := ""
+	if str(card_info.get("kind", "")) == "blueprint":
+		subject_key = GameState._get_named_subject_key(str(Dictionary(card_info.get("card_data", {})).get("result", "")))
+	else:
+		var subject := _build_research_subject_from_card(card_info)
+		if subject.is_empty():
+			return -1
+		subject_key = GameState._get_research_subject_key(subject)
+	return _find_journal_page_index_by_subject_key(subject_key)
+
+## Right-click a card on the table: read its journal page (if it has one).
+func _open_journal_for_card_at(root_point: Vector2) -> bool:
+	if not is_instance_valid(map_region):
+		return false
+	var top_card := _get_top_table_card_at_point(_rect_in_root(map_region), root_point)
+	if top_card.is_empty():
+		return false
+	var kind := str(top_card.get("kind", ""))
+	if kind == "journal_card":
+		_open_journal_at(_journal_page_index)
+		return true
+	var page_index := _get_journal_page_for_card(top_card)
+	if page_index == -1:
+		return false
+	var entry: Dictionary = Dictionary(_get_journal_display_entries()[page_index])
+	if bool(entry.get("locked", false)):
+		EventBus.log_message.emit("Nothing in the journal about this yet: study it first")
+		return true
+	_open_journal_at(page_index)
+	return true
+
+func _find_dropped_table_card(rect: Rect2, drag_info: Dictionary) -> Dictionary:
+	var kind := str(drag_info.get("kind", ""))
+	for card_variant in _get_table_visual_cards(rect):
+		var card_info: Dictionary = card_variant
+		if str(card_info.get("kind", "")) != kind:
+			continue
+		match kind:
+			"bot":
+				if int(card_info.get("bot_index", -1)) == int(drag_info.get("bot_index", -2)):
+					return card_info
+			"cartridge":
+				if str(card_info.get("cartridge_id", "")) == str(drag_info.get("cartridge_id", "-")):
+					return card_info
+			"blank":
+				if int(card_info.get("blank_index", -1)) == int(drag_info.get("blank_index", -2)):
+					return card_info
+			"bench_card", "route_card", "charge_card":
+				return card_info
+			_:
+				var id_key := "%s_id" % kind
+				if str(card_info.get(id_key, "")) == str(drag_info.get(id_key, "-")):
+					return card_info
+	return {}
 
 func _update_cursor_state(root_point: Vector2):
 	_set_cursor_shape(_cursor_shape_for_point(root_point))
@@ -2234,6 +2528,13 @@ func _is_valid_drop_target(root_point: Vector2) -> bool:
 func _complete_cartridge_drag(drop_root: Vector2):
 	var cartridge_id := str(_active_drag.get("cartridge_id", ""))
 	var drop_rect := _get_drop_rect(drop_root)
+	var tape_target := _get_drop_drone_index_for_rect(drop_rect)
+	if tape_target != -1:
+		var load_blocker := GameState.get_cartridge_load_blocker(tape_target, cartridge_id)
+		if not load_blocker.is_empty():
+			_show_drone_bubble(tape_target, "Tape not loaded", load_blocker)
+			EventBus.log_message.emit(load_blocker)
+			return
 	var cartridge_drop_result: Dictionary = WorkshopDragDropRuntimeData.handle_cartridge_drop(
 		cartridge_id,
 		_active_drag,
@@ -2253,6 +2554,14 @@ func _complete_cartridge_drag(drop_root: Vector2):
 			var target_bot := int(cartridge_drop_result.get("target_bot", -1))
 			_selected_bot_index = target_bot
 			EventBus.log_message.emit("%s loaded" % _bot_display_name(target_bot))
+			var unreadable := GameState.get_tape_unreadable_note(target_bot, cartridge_id)
+			if not unreadable.is_empty():
+				_show_drone_bubble(target_bot, "Loaded, but", unreadable)
+			else:
+				var engine := GameState.get_bot_engine(target_bot)
+				var tape_ids: Array = Array(engine.get("tapes", []))
+				_show_drone_bubble(target_bot, "Tape loaded", "%s is in tape slot %d of %d." % [
+					str(GameState.get_bot_loaded_cartridge(target_bot).get("label", "The tape")), tape_ids.rfind(cartridge_id) + 1, tape_ids.size()], "info")
 			return
 		"unloaded":
 			var source_bot := int(cartridge_drop_result.get("source_bot", -1))
@@ -2291,6 +2600,10 @@ func _complete_bot_drag(drop_root: Vector2):
 			return
 		"recover_prompt", "blocked":
 			EventBus.log_message.emit(str(bot_drop_result.get("message", "")))
+			if str(bot_drop_result.get("action", "")) == "blocked":
+				_show_drone_bubble(bot_index, "Cannot launch", str(bot_drop_result.get("message", "")))
+			else:
+				_show_drone_bubble(bot_index, "Recovery", str(bot_drop_result.get("message", "")), "info")
 			return
 		"launched":
 			EventBus.log_message.emit("%s launched" % _bot_display_name(bot_index))
@@ -2340,6 +2653,7 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 			Callable(GameState, "equip_equipment_on_dog")
 		)
 		if bool(equipment_drop_result.get("handled", false)):
+			_bubble_equipment_result(equipment_drop_result)
 			if bool(equipment_drop_result.get("ok", false)):
 				_remove_state_table_card_from_table("equipment", equipment_id)
 				var target_kind := str(equipment_drop_result.get("target_kind", ""))
@@ -2350,6 +2664,9 @@ func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vect
 						_emit_equipment_total_feedback("operator", 0, before_totals, GameState.get_operator_equipment_totals())
 					"bot":
 						_emit_equipment_total_feedback("bot", int(target_id), before_totals, GameState.get_bot_equipment_totals(int(target_id)))
+						var old_engine := Dictionary(equipment_drop_result.get("engine_card", {}))
+						if not str(old_engine.get("id", "")).is_empty():
+							_place_generated_equipment_card(str(old_engine.get("id", "")), Rect2(equipment_drop_result.get("card_rect", Rect2(_table_operator_position, CARD_SIZE))))
 					"dog":
 						_emit_equipment_total_feedback("dog", str(target_id), before_totals, GameState.get_dog_combat_totals(str(target_id)))
 			EventBus.log_message.emit(str(equipment_drop_result.get("message", "Equipment handled")))
@@ -2832,12 +3149,39 @@ func _place_generated_location_card(location_id: String, route_rect: Rect2):
 		Callable(self, "_set_generated_state_card_position")
 	)
 
+## A new creature lands on open table near where it came in, not on top of
+## the others: putting the operator on one should not start a fight with a
+## pile. From there it wanders like the rest.
 func _place_generated_enemy_card(enemy_id: String, route_rect: Rect2):
+	var rect := _rect_in_root(map_region)
+	var workspace := _get_table_workspace_rect(rect)
+	var taken: Array = []
+	for card_info in _get_table_visual_cards(rect):
+		var kind := str(card_info.get("kind", ""))
+		if kind == "enemy" or kind == "operator" or kind == "dog":
+			taken.append(Rect2(card_info.get("rect", Rect2())).grow(-6.0))
+	var start := Vector2(route_rect.end.x + 12.0, route_rect.end.y - 28.0)
+	var step := CARD_SIZE * 0.75
+	for ring in range(0, 6):
+		for dy in range(-ring, ring + 1):
+			for dx in range(-ring, ring + 1):
+				if maxi(absi(dx), absi(dy)) != ring:
+					continue
+				var candidate := Vector2(_clamp_table_position(start + Vector2(dx * step.x, dy * step.y), CARD_SIZE, workspace))
+				var candidate_rect := Rect2(candidate, CARD_SIZE)
+				var free := true
+				for other in taken:
+					if Rect2(other).intersects(candidate_rect):
+						free = false
+						break
+				if free:
+					_set_generated_state_card_position("enemy", enemy_id, candidate)
+					return
 	WorkshopStateTableRuntimeData.place_generated_state_card(
 		"enemy",
 		enemy_id,
 		route_rect,
-		_get_table_workspace_rect(_rect_in_root(map_region)),
+		workspace,
 		CARD_SIZE,
 		Callable(self, "_clamp_table_position"),
 		Callable(self, "_set_generated_state_card_position")
@@ -2964,6 +3308,62 @@ func _has_occupied_equipment_slot_at_point(root_point: Vector2, drone_data: Arra
 		dog_data
 	)
 
+## Bubbles for equipment, engines and sensors dropped on a unit: a refusal
+## always; a fitted engine or sensor as a short note.
+func _bubble_equipment_result(drop_result: Dictionary) -> void:
+	var ok := bool(drop_result.get("ok", false))
+	var message := str(drop_result.get("message", ""))
+	var target_kind := str(drop_result.get("target_kind", ""))
+	var is_engine_part := message.contains("ENGINE") or message.contains("sensor slot") or message.contains("engine")
+	if ok and not is_engine_part:
+		return
+	var title := ("Fitted" if ok else "Does not fit")
+	var kind := "info" if ok else "warn"
+	match target_kind:
+		"bot":
+			_show_drone_bubble(int(drop_result.get("target_id", -1)), title, message, kind)
+		"operator":
+			_show_bubble("operator", Rect2(_table_operator_position, CARD_SIZE), title, message, kind)
+		"dog":
+			for dog_variant in _get_table_dog_data(_rect_in_root(map_region)):
+				var dog: Dictionary = Dictionary(dog_variant)
+				if str(dog.get("dog_id", "")) == str(drop_result.get("target_id", "")):
+					_show_bubble("dog_%s" % str(dog.get("dog_id", "")), Rect2(dog.get("rect", Rect2())), title, message, kind)
+
+## The engine plate or a filled sensor chip on a drone card at home.
+func _get_drone_engine_hit(root_point: Vector2, drone_data: Array) -> Dictionary:
+	for slot_variant in drone_data:
+		var slot: Dictionary = Dictionary(slot_variant)
+		if not bool(slot.get("available_in_workshop", false)):
+			continue
+		var card_rect := Rect2(slot.get("rect", Rect2()))
+		var engine: Dictionary = Dictionary(slot.get("engine", {}))
+		if str(engine.get("type", "")).is_empty():
+			continue
+		var sensors: Array = Array(engine.get("sensors", []))
+		var chips: Array = WorkshopArt.sensor_chip_rects(card_rect, sensors.size())
+		for index in range(sensors.size()):
+			if Rect2(chips[index]).has_point(root_point) and not str(sensors[index]).is_empty():
+				return {"bot_index": int(slot.get("index", -1)), "part": "sensor", "slot": index, "card_rect": card_rect}
+		if WorkshopArt.engine_plate_rect(card_rect).has_point(root_point):
+			return {"bot_index": int(slot.get("index", -1)), "part": "engine", "card_rect": card_rect}
+	return {}
+
+func _extract_engine_part(hit: Dictionary) -> void:
+	var bot_index := int(hit.get("bot_index", -1))
+	var result: Dictionary
+	if str(hit.get("part", "")) == "sensor":
+		result = GameState.extract_sensor_from_bot(bot_index, int(hit.get("slot", -1)))
+	else:
+		result = GameState.extract_engine_from_bot(bot_index)
+	if bool(result.get("ok", false)):
+		var card: Dictionary = Dictionary(result.get("engine_card", result.get("equipment_card", {})))
+		if not str(card.get("id", "")).is_empty():
+			_place_generated_equipment_card(str(card.get("id", "")), Rect2(hit.get("card_rect", Rect2())))
+	else:
+		_show_drone_bubble(bot_index, "Not taken out", str(result.get("message", "")))
+	EventBus.log_message.emit(str(result.get("message", "")))
+
 func _try_extract_equipment_at_point(root_point: Vector2, drone_data: Array, dog_data: Array = []) -> bool:
 	var extraction_result: Dictionary = WorkshopUnitInteractionsRuntimeData.extract_equipment_at_point(
 		root_point,
@@ -3085,8 +3485,9 @@ func _draw_map_bay(rect: Rect2):
 		_draw_process_bar(Rect2(process_info["rect"]), float(process_info["progress"]))
 	if _ascent_elapsed > 0.0:
 		_draw_process_bar(Rect2(_table_satellite_position, CARD_SIZE), _ascent_elapsed / ASCENT_SECONDS)
-	if GameState.has_unread_journal_entries():
-		_draw_unread_badge(Rect2(Vector2(_table_journal_position.x + CARD_SIZE.x - 18.0, _table_journal_position.y - 6.0), Vector2(18.0, 18.0)))
+	var badge_style := GameState.get_journal_badge_style()
+	if not badge_style.is_empty():
+		_draw_unread_badge(Rect2(Vector2(_table_journal_position.x + CARD_SIZE.x - 18.0, _table_journal_position.y - 6.0), Vector2(18.0, 18.0)), badge_style)
 	_draw_study_label()
 
 func _draw_drag_overlay():
@@ -3159,7 +3560,7 @@ func _draw_drag_overlay():
 		var moved_slot: Dictionary = slot.duplicate(true)
 		moved_slot["rect"] = Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE)
 		moved_slot["body_hotspot"] = moved_slot["rect"]
-		moved_slot["tape_badge_rect"] = Rect2(Vector2(moved_slot["rect"].position.x + 14.0, moved_slot["rect"].end.y - 48.0), Vector2(48.0, 16.0))
+		moved_slot["tape_badge_rect"] = Rect2(Vector2(moved_slot["rect"].position.x + 14.0, moved_slot["rect"].position.y + 22.0), Vector2(48.0, 16.0))
 		_draw_table_drone_card(moved_slot)
 	elif drag_kind == "blank":
 		WorkshopArtData.draw_tape_card(self, Rect2(_drag_mouse_root - _drag_pickup_offset, CARD_SIZE), false, "", false)
@@ -3347,12 +3748,57 @@ func _draw_floating_numbers():
 		var font_size := maxi(int(round(lerpf(FONT_SIZE_FLOATING_BASE + 2.0, float(FONT_SIZE_FLOATING_BASE), progress))), FONT_SIZE_FLOATING_BASE)
 		_draw_outlined_text(position + Vector2(0.0, 1.0), str(entry.get("value", "")), HORIZONTAL_ALIGNMENT_CENTER, float(entry.get("width", 32.0)), font_size, color, outline)
 
+## Says why something did not happen (or what did) on the card it is about.
+## One bubble at a time: it answers the last action, so a new one replaces it
+## (bubbles on neighbouring cards would cover each other).
+func _show_bubble(key: String, anchor: Rect2, title: String, text: String, kind: String = "warn") -> void:
+	_bubbles.clear()
+	_bubbles.append({"key": key, "anchor": anchor, "title": title, "text": text, "kind": kind, "timer": BUBBLE_DURATION, "box": Rect2()})
+	queue_redraw()
+
+func _show_drone_bubble(bot_index: int, title: String, text: String, kind: String = "warn") -> void:
+	for slot_variant in _get_table_drone_data(_rect_in_root(map_region)):
+		var slot: Dictionary = Dictionary(slot_variant)
+		if int(slot.get("index", -1)) == bot_index:
+			_show_bubble("bot_%d" % bot_index, Rect2(slot.get("rect", Rect2())), title, text, kind)
+			return
+
+func _tick_bubbles(delta: float) -> void:
+	if _bubbles.is_empty():
+		return
+	for index in range(_bubbles.size() - 1, -1, -1):
+		var bubble: Dictionary = _bubbles[index]
+		bubble["timer"] = float(bubble.get("timer", 0.0)) - delta
+		if float(bubble["timer"]) <= 0.0:
+			_bubbles.remove_at(index)
+		else:
+			_bubbles[index] = bubble
+	queue_redraw()
+
+func _draw_bubbles() -> void:
+	var bounds := _rect_in_root(map_region)
+	for index in range(_bubbles.size()):
+		var bubble: Dictionary = _bubbles[index]
+		var alpha := clampf(float(bubble.get("timer", 0.0)) / 0.5, 0.0, 1.0)
+		bubble["box"] = WorkshopArtData.draw_feedback_bubble(self, Rect2(bubble.get("anchor", Rect2())), bounds, str(bubble.get("title", "")), str(bubble.get("text", "")), str(bubble.get("kind", "warn")), alpha)
+		_bubbles[index] = bubble
+
+## A click on a bubble closes it (and does nothing else).
+func _dismiss_bubble_at(root_point: Vector2) -> bool:
+	for index in range(_bubbles.size() - 1, -1, -1):
+		if Rect2(Dictionary(_bubbles[index]).get("box", Rect2())).has_point(root_point):
+			_bubbles.remove_at(index)
+			queue_redraw()
+			return true
+	return false
+
 func _draw_floating_announcements():
 	for entry in _floating_announcements:
 		var timer := float(entry.get("timer", DISCOVERY_BANNER_DURATION))
 		var duration := maxf(float(entry.get("duration", DISCOVERY_BANNER_DURATION)), 0.001)
 		var progress := 1.0 - timer / duration
-		var position := Vector2(entry.get("position", Vector2.ZERO)) + Vector2(0.0, -18.0 * progress)
+		# position is the centre: the text box is 220 wide.
+		var position := Vector2(entry.get("position", Vector2.ZERO)) + Vector2(-110.0, -18.0 * progress)
 		var color := Color(0.90, 0.24, 0.20, clampf(1.0 - progress * 0.9, 0.0, 1.0))
 		var outline := Color(0.12, 0.05, 0.05, color.a)
 		_draw_outlined_text(position, str(entry.get("text", "")), HORIZONTAL_ALIGNMENT_CENTER, 220.0, FONT_SIZE_BANNER + 2, color, outline)
@@ -3360,13 +3806,26 @@ func _draw_floating_announcements():
 		if not subtext.is_empty():
 			_draw_outlined_text(position + Vector2(0.0, 16.0), subtext, HORIZONTAL_ALIGNMENT_CENTER, 220.0, FONT_SIZE_CARD_VALUE + 1, Color(0.95, 0.90, 0.81, color.a), outline)
 
-func _draw_unread_badge(rect: Rect2) -> void:
+func _draw_unread_badge(rect: Rect2, style: String = "news") -> void:
+	## "news" = a red "!" (new journal notes); "goal_done" = an ochre "!" (a goal
+	## was reached); "goal_new" = a steel "?" (a new goal to read).
 	var wobble := sin(Time.get_ticks_msec() * 0.012) * 1.5
 	var badge_rect := Rect2(rect.position + Vector2(wobble, 0.0), rect.size)
-	draw_rect(badge_rect, Color(0.65, 0.14, 0.12))
-	draw_rect(badge_rect.grow(-1.0), Color(0.83, 0.22, 0.18))
+	var fill := Color(0.83, 0.22, 0.18)
+	var edge := Color(0.65, 0.14, 0.12)
+	var glyph := "!"
+	match style:
+		"goal_done":
+			fill = Color("#D56E0C")
+			edge = Color("#02273D")
+		"goal_new":
+			fill = Color("#678B9F")
+			edge = Color("#02273D")
+			glyph = "?"
+	draw_rect(badge_rect, edge)
+	draw_rect(badge_rect.grow(-1.0), fill)
 	draw_rect(badge_rect, Color(0.18, 0.08, 0.07), false, 1.0)
-	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), "!", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
+	_draw_outlined_text(badge_rect.position + Vector2(0.0, badge_rect.size.y - 4.0), glyph, HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, FONT_SIZE_BANNER + 1, TEXT, Color(0.18, 0.08, 0.07))
 
 func _commit_current_journal_page_read() -> void:
 	if _journal_viewed_subject_key.is_empty():
@@ -3387,20 +3846,7 @@ func _get_journal_display_entries() -> Array:
 	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 
 func _build_journal_goals_entry() -> Dictionary:
-	var view := GameState.get_campaign_view()
-	return {
-		"subject_key": GameState.CAMPAIGN_PAGE_KEY,
-		"subject_kind": "goals",
-		"subject_type": "goals",
-		"title": "GOALS",
-		"locked": false,
-		"unread": bool(view.get("unread", false)),
-		"attempts": 0,
-		"recipes": [],
-		"recipe_ids": [],
-		"goal_index": int(view.get("goal_index", 0)),
-		"goals": Array(view.get("goals", [])),
-	}
+	return JournalPagesData.build_goals_page()
 
 func _find_journal_page_index_by_subject_key(subject_key: String) -> int:
 	if subject_key.is_empty():
@@ -3441,6 +3887,9 @@ func _get_latest_bot_log_page_index(bot_index: int) -> int:
 	return maxi(int(ceili(float(entries.size()) / float(BOT_LOG_PAGE_SIZE))) - 1, 0)
 
 func _handle_journal_modal_click(root_point: Vector2):
+	if _journal_back_rect.has_point(root_point):
+		_journal_go_back()
+		return
 	var entries := _get_journal_display_entries()
 	var result: Dictionary = WorkshopOverlayRuntimeData.handle_journal_modal_click(
 		root_point,
@@ -3464,6 +3913,10 @@ func _handle_journal_modal_click(root_point: Vector2):
 	var next_page_index := int(result.get("page_index", _journal_page_index))
 	if not next_open or next_page_index != _journal_page_index:
 		_commit_current_journal_page_read()
+	if not next_open:
+		_journal_history.clear()
+	elif next_page_index != _journal_page_index:
+		_journal_history.append(_journal_page_index)
 	_journal_open = next_open
 	_journal_page_index = next_page_index
 	_journal_recipe_page_index = int(result.get("recipe_page_index", _journal_recipe_page_index))
@@ -3576,6 +4029,59 @@ func _draw_journal_overlay():
 	_journal_next_rect = Rect2(draw_result.get("next_rect", Rect2()))
 	_journal_index_rect = Rect2(draw_result.get("index_rect", Rect2()))
 	_journal_close_rect = Rect2(draw_result.get("close_rect", Rect2()))
+	_journal_back_rect = Rect2()
+	if not _journal_history.is_empty():
+		var page_rect := _get_journal_overlay_rect()
+		_journal_back_rect = Rect2(Vector2(page_rect.position.x + 106.0, page_rect.position.y + 12.0), Vector2(52.0, 18.0))
+		draw_rect(_journal_back_rect, Color(0.79, 0.72, 0.56))
+		draw_rect(_journal_back_rect, PANEL_BORDER, false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(_journal_back_rect.position.x, _journal_back_rect.position.y + 13.0), "BACK", HORIZONTAL_ALIGNMENT_CENTER, _journal_back_rect.size.x, FONT_SIZE_CARD_META + 2, STEEL_DARK)
+
+func _open_journal_at(page_index: int) -> void:
+	_bot_log_open = false
+	_storage_open = false
+	_journal_open = true
+	_journal_history.clear()
+	_journal_page_index = clampi(page_index, 0, maxi(_get_journal_display_entries().size() - 1, 0))
+	_journal_recipe_page_index = 0
+	_journal_viewed_subject_key = _get_current_journal_subject_key()
+	queue_redraw()
+
+func _journal_show_page(page_index: int, remember: bool) -> void:
+	if page_index == _journal_page_index:
+		return
+	_commit_current_journal_page_read()
+	if remember:
+		_journal_history.append(_journal_page_index)
+	_journal_page_index = page_index
+	_journal_recipe_page_index = 0
+	_journal_viewed_subject_key = _get_current_journal_subject_key()
+
+func _journal_go_back() -> void:
+	if _journal_history.is_empty():
+		return
+	_journal_show_page(int(_journal_history.pop_back()), false)
+
+func _close_journal() -> void:
+	_commit_current_journal_page_read()
+	_journal_open = false
+	_journal_history.clear()
+	_journal_recipe_page_index = 0
+	_journal_recipe_click_rects.clear()
+	_journal_index_click_rects.clear()
+	_journal_related_click_rects.clear()
+
+func _handle_journal_key(key_event: InputEventKey) -> void:
+	var entries := _get_journal_display_entries()
+	match key_event.keycode:
+		KEY_ESCAPE:
+			_close_journal()
+		KEY_LEFT:
+			_journal_show_page(WorkshopOverlayRuntimeData.find_neighbor_page(entries, _journal_page_index, -1), true)
+		KEY_RIGHT:
+			_journal_show_page(WorkshopOverlayRuntimeData.find_neighbor_page(entries, _journal_page_index, 1), true)
+		KEY_BACKSPACE:
+			_journal_go_back()
 
 func _draw_bot_log_overlay():
 	_bot_log_prev_rect = Rect2()
@@ -3768,7 +4274,7 @@ func _draw_journal_entry_preview(preview_rect: Rect2, entry: Dictionary):
 				"power_card_count": 0,
 				"available_in_workshop": true,
 				"outside_status": "cabinet",
-				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.end.y - 48.0), Vector2(48.0, 16.0)),
+				"tape_badge_rect": Rect2(Vector2(preview_rect.position.x + 14.0, preview_rect.position.y + 22.0), Vector2(48.0, 16.0)),
 			}, false, false)
 		"tape":
 			WorkshopArtData.draw_tape_card(self, preview_rect, subject_type == "programmed", subject_type.to_upper(), false)
