@@ -56,7 +56,7 @@ const SEE := {
 	"MANUAL: FIRST TAPES": ["drone_spider", "drone_butterfly", "drone_mantis"],
 	"MANUAL: MORE": ["equipment_loop_engine", "machine_bench"],
 	"MANUAL: LOOP": ["equipment_loop_engine", "equipment_drum_engine"],
-	"MANUAL: SENSORS": ["equipment_whisker", "equipment_vane_nose", "equipment_light_cell", "equipment_spring_scale", "equipment_tension_gauge", "equipment_lodestone"],
+	"MANUAL: SENSORS": ["equipment_whisker", "equipment_scent_tube", "equipment_light_cell", "equipment_spring_scale", "equipment_tension_gauge", "equipment_lodestone"],
 	"MANUAL: LOOPS": ["equipment_loop_engine", "equipment_drum_engine"],
 }
 

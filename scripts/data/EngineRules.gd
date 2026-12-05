@@ -42,7 +42,7 @@ const TIERS := {
 ## Analog, passive sensors: they only read (0-9) and never emit anything.
 const SENSORS := {
 	"whisker": {"title": "WHISKER", "text": "Contact wire. 9 when the way ahead is blocked (edge of the map or a place with creatures in it), else 0."},
-	"nose": {"title": "VANE NOSE", "text": "Scent vane. Creature smell here, 0-9: residents of the places within 2 steps, nearer counts more."},
+	"nose": {"title": "SCENT TUBE", "text": "A bellows draws air through a glass reagent tube; creature scent stains it along a scale. Creature smell here, 0-9: residents of the places within 2 steps, nearer counts more."},
 	"light": {"title": "LIGHT CELL", "text": "Selenium cell. Daylight, 9 at dawn down to 0 at dusk."},
 	"scale": {"title": "SPRING SCALE", "text": "Load spring. How much the drone carries, 0-9 (one per item picked up)."},
 	"gauge": {"title": "TENSION GAUGE", "text": "Spring tension. Power left, 9 full down to 0 empty."},
@@ -53,8 +53,8 @@ const SENSORS := {
 const ENGINE_CARD_TYPES := {"clockwork_engine": "clockwork", "loop_engine": "loop", "drum_engine": "drum"}
 ## Names from before the LOOP ENGINE was called that.
 const LEGACY_TIERS := {"cam": "loop"}
-const LEGACY_CARD_TYPES := {"cam_engine": "loop_engine"}
-const SENSOR_CARD_TYPES := {"whisker": "whisker", "vane_nose": "nose", "light_cell": "light", "spring_scale": "scale", "tension_gauge": "gauge", "lodestone": "lodestone"}
+const LEGACY_CARD_TYPES := {"cam_engine": "loop_engine", "vane_nose": "scent_tube"}
+const SENSOR_CARD_TYPES := {"whisker": "whisker", "scent_tube": "nose", "light_cell": "light", "spring_scale": "scale", "tension_gauge": "gauge", "lodestone": "lodestone"}
 
 static func is_engine_card_type(card_type: String) -> bool:
 	return ENGINE_CARD_TYPES.has(card_type)

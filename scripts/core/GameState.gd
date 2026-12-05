@@ -449,7 +449,7 @@ const EQUIPMENT_TYPE_SPECS := {
 	"loop_engine": {"type": "loop_engine", "display_name": "Loop Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"vane_nose": {"type": "vane_nose", "display_name": "Vane Nose", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"scent_tube": {"type": "scent_tube", "display_name": "Scent Tube", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"light_cell": {"type": "light_cell", "display_name": "Light Cell", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"spring_scale": {"type": "spring_scale", "display_name": "Spring Scale", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"tension_gauge": {"type": "tension_gauge", "display_name": "Tension Gauge", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
