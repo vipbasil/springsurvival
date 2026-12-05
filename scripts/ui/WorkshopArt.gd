@@ -215,6 +215,7 @@ static var _dog_unit_art: Texture2D = null
 static var _material_hide_art: Texture2D = null
 static var _material_biomass_art: Texture2D = null
 static var _material_bone_art: Texture2D = null
+static var _material_waste_art: Texture2D = null
 static var _material_dry_rations_art: Texture2D = null
 static var _material_medicine_art: Texture2D = null
 static var _material_growth_medium_art: Texture2D = null
@@ -739,6 +740,10 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_biomass_art == null:
 				_material_biomass_art = load_svg_texture("res://assets/cards/biomass-1.svg")
 			return _material_biomass_art
+		"waste":
+			if _material_waste_art == null:
+				_material_waste_art = load_svg_texture("res://assets/cards/waste.svg")
+			return _material_waste_art
 		"bone":
 			if _material_bone_art == null:
 				_material_bone_art = load_svg_texture("res://assets/cards/bone.svg")
