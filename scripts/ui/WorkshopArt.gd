@@ -181,6 +181,7 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"BUTTERFLY DRONE": {"kind": "drone", "value": "butterfly"},
 	"MANTIS DRONE": {"kind": "drone", "value": "mantis"},
 	"TANK": {"kind": "crafted", "value": "tank"},
+	"MUSHROOM BED": {"kind": "crafted", "value": "mushroom_bed"},
 	"TOOL CHEST": {"kind": "crafted", "value": "tool_chest"},
 	"BROOD CAGE": {"kind": "crafted", "value": "brood_cage"},
 	"ARCHIVE SHELF": {"kind": "crafted", "value": "archive_shelf"},
@@ -1210,7 +1211,7 @@ static func draw_material_card(canvas: Control, rect: Rect2, card_data: Dictiona
 	var hungry_nights := int(card_data.get("hungry_nights", 0))
 	if hungry_nights > 0:
 		var tag := Rect2(Vector2(art_rect.position.x + 4.0, art_rect.position.y + 4.0), Vector2(52.0, 13.0))
-		canvas.draw_rect(tag, Color(0.70, 0.16, 0.13))
+		canvas.draw_rect(tag, Color("#D56E0C"))
 		canvas.draw_rect(tag, STEEL_DARK, false, 1.0)
 		_draw_card_text(canvas, tag.grow(-1.0), "HUNGRY", "meta_center", Color(0.96, 0.92, 0.84))
 
@@ -1457,6 +1458,8 @@ static func _draw_structure_like_card(canvas: Control, rect: Rect2, card_data: D
 		meta_text = "STORAGE %d" % Array(card_data.get("stored_cards", [])).size()
 	elif crafted_type == "tank":
 		meta_text = _get_tank_meta_text(card_data)
+	elif crafted_type == "mushroom_bed":
+		meta_text = _get_bed_meta_text(card_data)
 	elif crafted_type.contains("cage"):
 		var captive_enemy: Dictionary = Dictionary(card_data.get("captive_enemy", {}))
 		meta_text = "OCCUPIED" if not captive_enemy.is_empty() else "EMPTY CAGE"
@@ -1477,7 +1480,7 @@ static func draw_mechanism_card(canvas: Control, rect: Rect2, card_data: Diction
 		var font := ThemeDB.fallback_font
 		var width := font.get_string_size(feed_warning, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE_CARD_META + 2).x + 10.0
 		var tag := Rect2(Vector2(rect.get_center().x - width * 0.5, rect.position.y + 22.0), Vector2(width, 13.0))
-		canvas.draw_rect(tag, Color(0.70, 0.16, 0.13))
+		canvas.draw_rect(tag, Color("#D56E0C"))
 		canvas.draw_rect(tag, STEEL_DARK, false, 1.0)
 		canvas.draw_string(font, Vector2(tag.position.x, tag.position.y + 10.0), feed_warning, HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, FONT_SIZE_CARD_META + 2, Color(0.96, 0.92, 0.84))
 
@@ -1581,6 +1584,20 @@ static func _get_tank_meta_text(card_data: Dictionary) -> String:
 	var recipe_token := _get_tank_slot_token("recipe", Dictionary(tank_slots.get("recipe", {})))
 	var status_token := "RUN" if not Dictionary(card_data.get("tank_batch", {})).is_empty() else "IDLE"
 	return "%s %s %s %s" % [culture_token, feed_token, recipe_token, status_token]
+
+## SPAWN · FEED · FERTILISER, e.g. "SPAWN WST3 BM2".
+static func _get_bed_meta_text(card_data: Dictionary) -> String:
+	var slots := Dictionary(card_data.get("tank_slots", {}))
+	var culture := Dictionary(slots.get("culture", {}))
+	var feed := Dictionary(slots.get("feed", {}))
+	var fertiliser := Dictionary(slots.get("fertiliser", {}))
+	var parts: PackedStringArray = []
+	parts.append("SPAWN" if not culture.is_empty() else "NO SPAWN")
+	if not feed.is_empty():
+		parts.append("%s%d" % ["WST" if str(feed.get("type", "")) == "waste" else "BIO", int(feed.get("quantity", 1))])
+	if not fertiliser.is_empty() or int(card_data.get("fertiliser_nights_left", 0)) > 0:
+		parts.append("BM%d" % int(fertiliser.get("quantity", 0)))
+	return " ".join(parts)
 
 static func draw_crafted_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:
 	draw_structure_card(canvas, rect, card_data)

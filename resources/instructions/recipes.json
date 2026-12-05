@@ -10,7 +10,8 @@
     {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]}
   ],
   "material_mushrooms": [
-    {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]}
+    {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
+    {"id": "mushrooms_mushroom_bed", "result": "MUSHROOM BED", "parts": ["BLUEPRINT", "OPERATOR", "METAL x1", "FIBER x2", "BIOMASS x2"]}
   ],
   "material_bone": [
     {"id": "bone_bone_meal", "result": "BONE MEAL", "parts": ["BLUEPRINT", "OPERATOR", "BONE x2"]}

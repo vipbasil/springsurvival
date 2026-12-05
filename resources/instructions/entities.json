@@ -467,6 +467,12 @@
       "role": "portable bioprocess mechanism"
     },
     {
+      "id": "mushroom_bed",
+      "label": "Mushroom Bed",
+      "card_kind": "mechanism",
+      "role": "quiet bed that turns scraps into mushrooms"
+    },
+    {
       "id": "leak_detector",
       "label": "Leak Detector",
       "card_kind": "mechanism",

@@ -148,7 +148,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MUSHROOMS",
-				"description": "Fungal food stock. Grows from wet substrate and can be dried or processed into rough rations.",
+				"description": "Fungal food. A small raw meal (+1 energy), and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"algae":
@@ -180,7 +180,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "BONE MEAL",
-				"description": "Ground mineral powder. Useful for feeding growth processes and bacterial work.",
+				"description": "Ground bone: a fertiliser. In a MUSHROOM BED one makes it fruit every night instead of every 2, for 3 nights.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"hide":
@@ -510,6 +510,15 @@ func _get_mechanism_research_definition(mechanism_type: String) -> Dictionary:
 				"notes_sections": _how_it_works_sections("tank", "Portable bioprocess mechanism. Holds a living culture, a consumable feed stock, and a recipe blueprint for continuous slow output."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"mushroom_bed":
+			return {
+				"subject_kind": "mechanism",
+				"subject_type": mechanism_type,
+				"title": "MUSHROOM BED",
+				"description": "A crate of damp, packed substrate threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind.",
+				"notes_sections": _how_it_works_sections("mushroom_bed", "A crate of damp, packed substrate threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind."),
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"leak_detector":
 			return {
 				"subject_kind": "mechanism",
@@ -718,7 +727,8 @@ const HOW_IT_WORKS := {
 	"route": "Drop a drone with a loaded tape on the ROUTE TABLE to send it out. The tape decides where it walks and what it does there.",
 	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
 	"trash": "Drop a card here to throw it away. It is gone for good.",
-	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. It runs by itself and each batch lands next to it. Double-click the tank to stop it and take everything back.",
+	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Two hungry nights kill it. Double-click the tank to take everything back.",
+	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. Every night it eats one WASTE or BIOMASS from its slot, or else one WASTE from the table, and every 2 fed nights it gives MUSHROOMS. BONE MEAL fertilises it: a flush every night, one lasts 3 nights. Two hungry nights kill the spawn. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
 	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",
@@ -732,12 +742,13 @@ func _how_it_works_sections(subject_type: String, description: String) -> Array:
 		var lines: PackedStringArray = []
 		for process_id in TankProcessRules.PROCESS_SPECS.keys():
 			var spec: Dictionary = TankProcessRules.PROCESS_SPECS[process_id]
-			lines.append("%s + %s > %s  %ds  %s" % [
+			var nights := TankProcessRules.nights_for_process(str(process_id))
+			lines.append("%s + %s > %s  every %d night%s" % [
 				str(spec.get("culture_type", "")).replace("_", " ").to_upper(),
 				str(spec.get("feed_type", "")).replace("_", " ").to_upper(),
 				str(spec.get("result_type", "")).replace("_", " ").to_upper(),
-				int(spec.get("duration", 0.0)),
-				"feed used" if bool(spec.get("feed_consumed", false)) else "feed kept",
+				nights,
+				"" if nights == 1 else "s",
 			])
 		sections.append({"title": "PROCESSES", "text": "\n".join(lines), "max_lines": 6})
 	return sections
