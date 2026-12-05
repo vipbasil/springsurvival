@@ -21,13 +21,13 @@ const TIERS := {
 		"reads": STRAIGHT_OPS,
 		"text": "A spring and an escapement. Reads one straight tape, row after row, no jumps. 32 rows.",
 	},
-	"cam": {
-		"title": "CAM ENGINE",
+	"loop": {
+		"title": "LOOP ENGINE",
 		"tape_slots": 2,
 		"sensor_slots": 1,
 		"rows": 48,
 		"reads": STRAIGHT_OPS + LOOP_OPS + MULTI_OPS,
-		"text": "A cam drum with a counter wheel. Reads loops and counters (SET INC DEC JMP JNZ), holds 2 tapes switched by YLD and 1 sensor read by SNS. 48 rows a tape.",
+		"text": "A cam wheel and a counter. Reads loops and counters (SET INC DEC JMP JNZ), holds 2 tapes switched by YLD and 1 sensor read by SNS. 48 rows a tape.",
 	},
 	"drum": {
 		"title": "DRUM ENGINE",
@@ -50,7 +50,10 @@ const SENSORS := {
 }
 
 ## Card types (they follow the recipe result names).
-const ENGINE_CARD_TYPES := {"clockwork_engine": "clockwork", "cam_engine": "cam", "drum_engine": "drum"}
+const ENGINE_CARD_TYPES := {"clockwork_engine": "clockwork", "loop_engine": "loop", "drum_engine": "drum"}
+## Names from before the LOOP ENGINE was called that.
+const LEGACY_TIERS := {"cam": "loop"}
+const LEGACY_CARD_TYPES := {"cam_engine": "loop_engine"}
 const SENSOR_CARD_TYPES := {"whisker": "whisker", "vane_nose": "nose", "light_cell": "light", "spring_scale": "scale", "tension_gauge": "gauge", "lodestone": "lodestone"}
 
 static func is_engine_card_type(card_type: String) -> bool:
@@ -100,13 +103,14 @@ static func reads(tier_id: String, op_type: String) -> bool:
 
 ## The lowest engine that reads an opcode ("" when none does).
 static func first_tier_reading(op_type: String) -> String:
-	for tier_id in ["clockwork", "cam", "drum"]:
+	for tier_id in ["clockwork", "loop", "drum"]:
 		if reads(tier_id, op_type):
 			return tier_id
 	return ""
 
 ## An engine record as kept on a drone or on a loose engine card.
-static func make_engine(tier_id: String, tapes: Array = [], sensors: Array = []) -> Dictionary:
+static func make_engine(given_tier_id: String, tapes: Array = [], sensors: Array = []) -> Dictionary:
+	var tier_id := str(LEGACY_TIERS.get(given_tier_id, given_tier_id))
 	if not TIERS.has(tier_id):
 		return {"type": "", "tapes": [], "sensors": []}
 	var tape_list: Array = []

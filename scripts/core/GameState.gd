@@ -445,7 +445,7 @@ const EQUIPMENT_TYPE_SPECS := {
 	# Drone engines and passive sensors (EngineRules): fitted into a drone's
 	# engine, never into equipment slots.
 	"clockwork_engine": {"type": "clockwork_engine", "display_name": "Clockwork Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"cam_engine": {"type": "cam_engine", "display_name": "Cam Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
+	"loop_engine": {"type": "loop_engine", "display_name": "Loop Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
 	"vane_nose": {"type": "vane_nose", "display_name": "Vane Nose", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
@@ -1284,14 +1284,14 @@ func unload_bot_cartridge(bot_index: int) -> bool:
 
 # --- Engines (#18) -----------------------------------------------------------
 
-## True once a CAM or DRUM engine exists (fitted or as a card): the manual
+## True once a LOOP or DRUM engine exists (fitted or as a card): the manual
 ## then shows loops, sensors and coroutines.
 func has_advanced_engine() -> bool:
 	for bot_index in range(bot_loadouts.size()):
-		if str(get_bot_engine(bot_index).get("type", "")) in ["cam", "drum"]:
+		if str(get_bot_engine(bot_index).get("type", "")) in ["loop", "drum"]:
 			return true
 	for card in equipment_cards:
-		if str(Dictionary(card).get("type", "")) in ["cam_engine", "drum_engine"]:
+		if str(Dictionary(card).get("type", "")) in ["loop_engine", "drum_engine"]:
 			return true
 	return false
 
@@ -1434,7 +1434,7 @@ func fit_sensor_on_bot(card_id: String, bot_index: int) -> Dictionary:
 	var slot := sensors.find("")
 	if slot == -1:
 		if sensors.is_empty():
-			return {"ok": false, "message": "The %s has no sensor slot (a CAM ENGINE has one)" % EngineRules.title(tier_id)}
+			return {"ok": false, "message": "The %s has no sensor slot (a LOOP ENGINE has one)" % EngineRules.title(tier_id)}
 		return {"ok": false, "message": "The %s's sensor slots are full" % EngineRules.title(tier_id)}
 	sensors[slot] = sensor_id
 	engine["sensors"] = sensors
@@ -5455,11 +5455,11 @@ func _apply_saved_bot_entry(bot_index: int, bot_entry: Dictionary):
 	if bot_entry.has("engine"):
 		bot_loadouts[bot_index]["engine"] = EngineRules.normalize_engine(bot_entry.get("engine", {}))
 	else:
-		# Saved before engines (#18): keep its loops working with a CAM.
+		# Saved before engines (#18): keep its loops working with a LOOP ENGINE.
 		var legacy_tapes: Array = []
 		if not str(bot_entry.get("loaded_cartridge_id", "")).is_empty():
 			legacy_tapes.append(str(bot_entry.get("loaded_cartridge_id", "")))
-		bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("cam", legacy_tapes)
+		bot_loadouts[bot_index]["engine"] = EngineRules.make_engine("loop", legacy_tapes)
 	bot_loadouts[bot_index]["tape_ptrs"] = Array(bot_entry.get("tape_ptrs", [])).duplicate()
 	bot_loadouts[bot_index]["tape_accs"] = Array(bot_entry.get("tape_accs", [])).duplicate()
 	bot_loadouts[bot_index]["active_tape"] = int(bot_entry.get("active_tape", 0))
@@ -5719,13 +5719,15 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var equipment_type := str(entry.get("type", ""))
+		var renamed := EngineRules.LEGACY_CARD_TYPES.has(equipment_type)
+		equipment_type = str(EngineRules.LEGACY_CARD_TYPES.get(equipment_type, equipment_type))
 		var spec := _get_equipment_type_spec(equipment_type)
 		if spec.is_empty():
 			continue
 		var normalized_card := {
 			"id": str(entry.get("id", "")),
 			"type": equipment_type,
-			"display_name": str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
+			"display_name": str(spec.get("display_name", "")) if renamed else str(entry.get("display_name", spec.get("display_name", _get_equipment_display_name(equipment_type)))),
 			"stats": Dictionary(spec.get("stats", {})).duplicate(true),
 		}
 		if EngineRules.is_engine_card_type(equipment_type):
@@ -6994,6 +6996,7 @@ func _find_equipment_card_index(card_id: String) -> int:
 
 func _add_equipment_card(entry: Dictionary) -> Dictionary:
 	var equipment_type := str(entry.get("type", ""))
+	equipment_type = str(EngineRules.LEGACY_CARD_TYPES.get(equipment_type, equipment_type))
 	var spec := _get_equipment_type_spec(equipment_type)
 	if spec.is_empty():
 		return {}

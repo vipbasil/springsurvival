@@ -4,8 +4,8 @@ class_name ProgrammingManual
 
 ## The journal's MANUAL (#16): how punch tapes run, every opcode with its
 ## holes, the engines, the sensors and worked tapes. CLOCKWORK pages are
-## there from the start; the CAM pages (loops, SNS, YLD, sensors, the longer
-## examples) appear once a CAM or DRUM engine is known.
+## there from the start; the LOOP pages (loops, SNS, YLD, sensors, the longer
+## examples) appear once a LOOP or DRUM engine is known.
 
 const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
@@ -70,7 +70,7 @@ static func build_pages(advanced: bool) -> Array:
 	], [
 		{"head": "ENGINES", "text": "The engine is the drone's brain: a card dropped on the drone at home. It decides which commands the drone reads, how many tapes and sensors it holds and how long a tape may be."},
 		{"head": EngineRulesData.title("clockwork"), "text": str(EngineRulesData.tier("clockwork").get("text", ""))},
-		{"head": EngineRulesData.title("cam"), "text": str(EngineRulesData.tier("cam").get("text", "")) if advanced else "Not yet built. The BENCH can make one."},
+		{"head": EngineRulesData.title("loop"), "text": str(EngineRulesData.tier("loop").get("text", "")) if advanced else "Not yet built. The BENCH can make one."},
 		{"head": EngineRulesData.title("drum"), "text": str(EngineRulesData.tier("drum").get("text", "")) if advanced else "Unknown."},
 		{"head": "STOPS", "text": "A drone stops and says so when its engine meets a command it cannot read."},
 	]))
@@ -86,11 +86,11 @@ static func build_pages(advanced: bool) -> Array:
 	]))
 	if not advanced:
 		pages.append(_page("MANUAL: MORE", [
-			{"head": "LOOPS AND SENSORS", "text": "Counters, jumps, several tapes and sensors need a better engine. Study the BENCH on the JOURNAL for the CAM ENGINE."},
+			{"head": "LOOPS AND SENSORS", "text": "Counters, jumps, several tapes and sensors need a better engine. Study the BENCH on the JOURNAL for the LOOP ENGINE."},
 		], []))
 		return pages
 	var loops := _op_items(LOOPS)
-	pages.append(_page("MANUAL: CAM", loops, _op_items(MULTI)))
+	pages.append(_page("MANUAL: LOOP", loops, _op_items(MULTI)))
 	var sensor_items: Array = []
 	for sensor_id in ["whisker", "nose", "light", "scale", "gauge", "lodestone"]:
 		sensor_items.append({"head": EngineRulesData.sensor_title(sensor_id), "text": str(Dictionary(EngineRulesData.SENSORS[sensor_id]).get("text", ""))})

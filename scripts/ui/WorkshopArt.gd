@@ -1943,7 +1943,7 @@ static func _draw_drone_engine_plate(canvas: Control, card_rect: Rect2, engine_v
 		return
 	canvas.draw_rect(plate, STEEL)
 	canvas.draw_rect(plate, PANEL_BORDER, false, 1.0)
-	var short_title := str({"clockwork": "CLOCK", "cam": "CAM", "drum": "DRUM"}.get(tier_id, "ENG"))
+	var short_title := str({"clockwork": "CLOCK", "loop": "LOOP", "drum": "DRUM"}.get(tier_id, "ENG"))
 	var label := "%s %d/%d" % [short_title, EngineRulesData.loaded_tapes(engine).size(), EngineRulesData.tape_slots(tier_id)]
 	_draw_card_text(canvas, plate.grow_individual(-3.0, -2.0, -3.0, -2.0), label, "meta_center", TAPE)
 	var sensors: Array = Array(engine.get("sensors", []))

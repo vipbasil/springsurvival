@@ -181,8 +181,8 @@
       "role": "drone engine: straight tapes"
     },
     {
-      "id": "cam_engine",
-      "label": "Cam Engine",
+      "id": "loop_engine",
+      "label": "Loop Engine",
       "card_kind": "equipment",
       "role": "drone engine: loops, 2 tapes, 1 sensor"
     },
