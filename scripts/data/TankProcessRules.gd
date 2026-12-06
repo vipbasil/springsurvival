@@ -18,7 +18,10 @@ const CULTURE_TYPES := ["algae", "bacteria", "mealworms", "mushrooms", "mould"]
 ## Tanks run by nights (#13). What each living culture eats every night, how
 ## many fed nights one output takes, how long one GROWTH MEDIUM lasts, and
 ## which cultures leave WASTE.
-const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "growth_medium", "mould": "growth_medium"}
+const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "waste", "mould": "growth_medium"}
+## Cultures that, with an empty feed slot, eat their feed off the table
+## (mushrooms eat the shelter's scraps, as in the MUSHROOM BED).
+const EATS_FROM_TABLE := ["waste"]
 static var PROCESS_NIGHTS: Dictionary = BalanceData.table("machines.tank_process_nights")
 static var MEDIUM_NIGHTS: int = BalanceData.count("machines.medium_nights")
 static var STARVE_NIGHTS: int = BalanceData.count("machines.starve_nights")
@@ -47,7 +50,7 @@ static func process_for_culture_and_recipe(tank_slots: Dictionary) -> Dictionary
 		return {}
 	spec["process_id"] = process_id
 	return spec
-const FEED_TYPES := ["growth_medium", "biomass"]
+const FEED_TYPES := ["growth_medium", "biomass", "waste"]
 const LEGACY_PROCESS_IDS := {
 	"algae_to_fiber": "fiber_cycle",
 	"bacteria_to_medicine": "medicine_cycle",

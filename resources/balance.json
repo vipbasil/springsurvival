@@ -417,18 +417,18 @@
       "biomass_cycle": {
         "recipe_result": "BIOMASS",
         "culture_type": "mushrooms",
-        "feed_type": "growth_medium",
+        "feed_type": "waste",
         "result_type": "biomass",
         "display_name": "Biomass",
         "quantity": 1,
         "duration": 36.0,
-        "feed_consumed": false
+        "feed_consumed": true
       }
     },
     "tank_process_nights": {
       "rations_cycle": 2,
       "medicine_cycle": 2,
-      "biomass_cycle": 1,
+      "biomass_cycle": 3,
       "fiber_cycle": 1,
       "mould_medicine_cycle": 3
     },

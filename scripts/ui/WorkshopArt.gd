@@ -153,6 +153,7 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"MOULD": "mould",
 	"VEGETABLES": "vegetables",
 	"PICKLES": "pickles",
+	"WASTE": "waste",
 	"SEEDS": "seeds",
 	"STEEPING JAR": "steeping_jar",
 	"BARK TEA": "bark_tea",

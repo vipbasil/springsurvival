@@ -5295,6 +5295,8 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 			feed["quantity"] = int(feed.get("quantity", 0)) - 1
 			slots["feed"] = {} if int(feed.get("quantity", 0)) <= 0 else feed
 			fed = true
+		elif diet in TankProcessRulesData.EATS_FROM_TABLE and consume_material_type_quantity(diet, 1) > 0:
+			fed = true  # mushrooms take a scrap of WASTE off the table
 		if not fed:
 			var hunger := int(culture.get("hungry_nights", 0)) + 1
 			var alert := ""
@@ -6434,7 +6436,8 @@ func _normalize_saved_equipment_cards(cards: Array) -> Array:
 ## Recipes taken out of the game (#13): produce from a place is collected by
 ## going there (on foot or by drone), never crafted at home. Saved blueprints
 ## of them turn back into PAPER; crafting refuses them.
-const RETIRED_RECIPE_IDS := ["pond_algae", "pond_mushrooms", "field_fiber"]
+## mushrooms_biomass: MUSHROOMS + GROWTH MEDIUM made 1 BIOMASS from 2 (#13).
+const RETIRED_RECIPE_IDS := ["pond_algae", "pond_mushrooms", "field_fiber", "mushrooms_biomass"]
 var _retired_blueprints_found := 0
 
 func _normalize_saved_blueprint_cards(cards: Array) -> Array:
@@ -7567,6 +7570,8 @@ func get_tank_feed_warning(tank_id: String) -> String:
 	if str(feed.get("type", "")) == diet and int(feed.get("quantity", 0)) > 0:
 		return ""
 	if diet == "growth_medium" and int(tank.get("feed_nights_left", 0)) > 0:
+		return ""
+	if diet in TankProcessRulesData.EATS_FROM_TABLE and _get_total_material_quantity(diet) > 0:
 		return ""
 	return "NEEDS %s" % _default_material_display_name(diet).to_upper()
 

@@ -244,7 +244,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "WASTE",
-				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. Something living could eat it.",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. MUSHROOMS eat it: in a MUSHROOM BED they fruit, in a TANK they slowly turn it into BIOMASS (1 a scrap a night, 1 BIOMASS every 3 nights).",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bone":
@@ -802,7 +802,7 @@ const HOW_IT_WORKS := {
 	"route": "Drop a drone with a loaded tape on the ROUTE TABLE to send it out. The tape decides where it walks and what it does there.",
 	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
 	"trash": "Drop a card here to throw it away. It is gone for good.",
-	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. Two hungry nights kill it. Double-click the tank to take everything back.",
+	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. MUSHROOMS eat WASTE, from the feed slot or else off the table, and slowly make BIOMASS. Two hungry nights kill it. Double-click the tank to take everything back.",
 	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. FERTILISER in its slot makes the flush 2 instead of 1, one a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
 	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PICKLES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",

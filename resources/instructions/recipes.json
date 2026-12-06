@@ -11,7 +11,6 @@
     {"id": "biomass_bacteria", "result": "BACTERIA", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x1", "GROWTH MEDIUM x1"]}
   ],
   "material_mushrooms": [
-    {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
     {"id": "mushrooms_mushroom_bed", "result": "MUSHROOM BED", "parts": ["BLUEPRINT", "OPERATOR", "METAL x1", "FIBER x2", "BIOMASS x2"]},
     {"id": "mushrooms_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x2", "FIBER x1"]},
     {"id": "mushrooms_shelter_panel", "result": "SHELTER PANEL", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "FIBER x2"]}
@@ -90,7 +89,7 @@
   ],
   "mechanism_tank": [
     {"id": "tank_rations_cycle", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "TANK", "MEALWORMS x1", "BIOMASS x1"]},
-    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
+    {"id": "tank_biomass_cycle", "result": "BIOMASS", "parts": ["BLUEPRINT", "TANK", "MUSHROOMS x1", "WASTE x1"]},
     {"id": "tank_fiber_cycle", "result": "FIBER", "parts": ["BLUEPRINT", "TANK", "ALGAE x1", "GROWTH MEDIUM x1"]},
     {"id": "tank_medicine_cycle", "result": "MEDICINE", "parts": ["BLUEPRINT", "TANK", "BACTERIA x1", "BIOMASS x1"]}
   ]
