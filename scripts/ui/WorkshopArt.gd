@@ -1586,7 +1586,7 @@ static func _get_tank_meta_text(card_data: Dictionary) -> String:
 	var status_token := "RUN" if not Dictionary(card_data.get("tank_batch", {})).is_empty() else "IDLE"
 	return "%s %s %s %s" % [culture_token, feed_token, recipe_token, status_token]
 
-## SPAWN · FEED · FERTILISER, e.g. "SPAWN WST3 BM2".
+## SPAWN · fed nights left · FEED · FERTILISER, e.g. "SPAWN FED2 WST3 BM2".
 static func _get_bed_meta_text(card_data: Dictionary) -> String:
 	var slots := Dictionary(card_data.get("tank_slots", {}))
 	var culture := Dictionary(slots.get("culture", {}))
@@ -1594,6 +1594,8 @@ static func _get_bed_meta_text(card_data: Dictionary) -> String:
 	var fertiliser := Dictionary(slots.get("fertiliser", {}))
 	var parts: PackedStringArray = []
 	parts.append("SPAWN" if not culture.is_empty() else "NO SPAWN")
+	if not culture.is_empty() and int(card_data.get("feed_nights_left", 0)) > 0:
+		parts.append("FED%d" % int(card_data.get("feed_nights_left", 0)))
 	if not feed.is_empty():
 		parts.append("%s%d" % ["WST" if str(feed.get("type", "")) == "waste" else "BIO", int(feed.get("quantity", 1))])
 	if not fertiliser.is_empty():

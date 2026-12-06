@@ -13,10 +13,10 @@ const MACHINES := {
 		"label": "TANK",
 		"slots": ["culture", "feed", "recipe"],
 	},
-	## A steel crate of compost. Mushroom spawn eats scraps (WASTE) or
-	## biomass every night and fruits every 2 fed nights; it also eats one
-	## BONE MEAL a night while it has some, and fruits that night. Quiet, leaves no waste.
-	## Without the slot fed, it takes its night's WASTE from the table.
+	## A steel crate of compost. Mushroom spawn lives on scraps: one WASTE
+	## (or BIOMASS) feeds it for 3 nights, from its slot or else from the
+	## table. It fruits every 2 fed nights; with BONE MEAL in its slot it eats
+	## one at the flush and gives 2 MUSHROOMS instead of 1. Quiet, leaves no waste.
 	"mushroom_bed": {
 		"label": "MUSHROOM BED",
 		"slots": ["culture", "feed", "fertiliser"],
@@ -27,7 +27,8 @@ const MACHINES := {
 		"output": "mushrooms",
 		"output_quantity": 1,
 		"nights": 2,
-		"fertilised_nights": 1,
+		"feed_lasts": 3,
+		"fertilised_quantity": 2,
 		"leaves_waste": 0,
 	},
 }
@@ -77,10 +78,9 @@ static func normalize_slots(card_type: String, entry: Dictionary) -> Dictionary:
 		slots[slot_name] = Dictionary(entry.get(slot_name, {})).duplicate(true)
 	return slots
 
-## Fed nights one output takes (fertilised or not).
-static func nights_needed(card_type: String, fertilised: bool) -> int:
-	var machine := spec(card_type)
-	return maxi(int(machine.get("fertilised_nights" if fertilised else "nights", 1)), 1)
+## Fed nights one output takes.
+static func nights_needed(card_type: String) -> int:
+	return maxi(int(spec(card_type).get("nights", 1)), 1)
 
 ## The feed this culture lives on, for a simple machine (first listed).
 static func diet_label(card_type: String) -> String:
