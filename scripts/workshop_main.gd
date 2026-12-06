@@ -603,7 +603,7 @@ func _announce_night(night: Dictionary) -> void:
 			source_rect = Rect2(Vector2(_table_mechanism_positions.get(near.substr(5), _table_operator_position)), CARD_SIZE)
 		if new_card.has("alert"):
 			# A tank's culture went hungry or starved: say it on the tank.
-			_show_bubble(near, source_rect, "Tank", str(new_card.get("alert", "")))
+			_show_bubble(near, source_rect, str(new_card.get("title", "Tank")), str(new_card.get("alert", "")))
 			continue
 		_place_generated_material_card(str(new_card.get("id", "")), source_rect)
 	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
@@ -2029,7 +2029,7 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"ALGAE": "algae",
 		"BACTERIA": "bacteria",
 		"MEALWORMS": "mealworms",
-		"BONE MEAL": "bone_meal",
+		"FERTILISER": "fertiliser",
 		"POWER UNIT": "power_unit",
 	}
 	if not material_map.has(material_name):
@@ -2328,7 +2328,7 @@ func _on_map_gui_input(event: InputEvent):
 					top_identifier = str(top_card.get("structure_id", ""))
 				"material":
 					top_identifier = str(top_card.get("material_id", ""))
-			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) == "tank"
+			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "mushroom_bed"]
 			if _is_card_locked_by_active_process(top_kind, top_identifier) and not allow_tank_abort:
 				_drag_candidate.clear()
 				return
@@ -2966,7 +2966,7 @@ func _get_tank_target(drop_rect: Rect2) -> Dictionary:
 			continue
 		var mechanism_id := str(card_info.get("mechanism_id", ""))
 		var mechanism_card: Dictionary = Dictionary(card_info.get("card_data", {}))
-		if mechanism_id.is_empty() or str(mechanism_card.get("type", "")) != "tank":
+		if mechanism_id.is_empty() or not (str(mechanism_card.get("type", "")) in ["tank", "mushroom_bed"]):
 			continue
 		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), drop_rect, 0.30):
 			return card_info
@@ -3551,7 +3551,7 @@ func _draw_table_visual_card(card_info: Dictionary) -> void:
 			var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
 			if str(mechanism_card_state.get("type", "")) == "leak_detector":
 				mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
-			if str(mechanism_card_state.get("type", "")) == "tank":
+			if str(mechanism_card_state.get("type", "")) in ["tank", "mushroom_bed"]:
 				mechanism_card_state["feed_warning"] = GameState.get_tank_feed_warning(str(mechanism_card_state.get("id", "")))
 			WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
 		"structure":

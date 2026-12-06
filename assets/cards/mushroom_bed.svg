@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="590" viewBox="150 250 760 590">
+<polygon points="760.0,520.0 850.0,450.0 850.0,750.0 760.0,820.0" fill="#678b9f" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<polygon points="200.0,520.0 760.0,520.0 850.0,450.0 290.0,450.0" fill="#02273d" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<rect x="200.0" y="520.0" width="560.0" height="300.0" rx="6" fill="#678b9f" stroke="#02273d" stroke-width="10"/>
+<line x1="224.0" y1="600.0" x2="736.0" y2="600.0" stroke="#02273d" stroke-width="6" stroke-linecap="round"/>
+<line x1="224.0" y1="794.0" x2="736.0" y2="794.0" stroke="#02273d" stroke-width="6" stroke-linecap="round"/>
+<path d="M 782 610 L 818 580 L 818 650 L 782 680" fill="none" stroke="#02273d" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 782 610 L 818 580 L 818 650 L 782 680" fill="none" stroke="#d56e0c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="357.9,478.0 402.1,478.0 391.6,400.0 354.4,400.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 314.0 396.0 Q 373.0 420.8 432.0 396.0 Q 373.0 392.2 314.0 396.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 308.0 398.0 C 310.6 319.4 435.4 319.4 438.0 398.0 Q 373.0 381.8 308.0 398.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="576.2,472.0 623.8,472.0 626.4,384.0 586.4,384.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 542.4 380.0 Q 606.4 406.4 670.4 380.0 Q 606.4 375.6 542.4 380.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 536.4 382.0 C 539.2 297.2 673.6 297.2 676.4 382.0 Q 606.4 364.4 536.4 382.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="264.5,516.0 315.5,516.0 299.6,434.0 256.7,434.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 209.2 430.0 Q 278.2 458.0 347.2 430.0 Q 278.2 425.0 209.2 430.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 203.2 432.0 C 206.2 341.0 350.2 341.0 353.2 432.0 Q 278.2 413.0 203.2 432.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="446.7,510.0 513.3,510.0 508.0,398.0 452.0,398.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 388.0 394.0 Q 480.0 429.4 572.0 394.0 Q 480.0 386.2 388.0 394.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 382.0 396.0 C 385.9 276.5 574.1 276.5 578.0 396.0 Q 480.0 370.6 382.0 396.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="653.5,518.0 706.5,518.0 712.1,440.0 667.5,440.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 617.8 436.0 Q 689.8 465.0 761.8 436.0 Q 689.8 430.6 617.8 436.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 611.8 438.0 C 614.9 343.3 764.7 343.3 767.8 438.0 Q 689.8 418.2 611.8 438.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="762.5,504.0 777.5,504.0 776.3,478.0 763.7,478.0" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linejoin="round"/>
+<path d="M 754.0 474.0 Q 770.0 485.0 786.0 474.0 Q 770.0 475.4 754.0 474.0 Z" fill="#d56e0c" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 748.0 476.0 C 748.9 450.7 791.1 450.7 792.0 476.0 Q 770.0 471.8 748.0 476.0 Z" fill="#f6e8c9" stroke="#02273d" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="192.0" y="510.0" width="576.0" height="26.0" rx="10" fill="#678b9f" stroke="#02273d" stroke-width="10"/>
+</svg>

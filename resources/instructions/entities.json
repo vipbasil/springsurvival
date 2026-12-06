@@ -304,10 +304,10 @@
       "role": "protein insect stock"
     },
     {
-      "id": "bone_meal",
-      "label": "Bone Meal",
+      "id": "fertiliser",
+      "label": "Fertiliser",
       "card_kind": "material",
-      "role": "powdered mineral bio stock"
+      "role": "ground bone or insect droppings that feed a crop"
     },
     {
       "id": "biomass",
@@ -467,6 +467,12 @@
       "role": "portable bioprocess mechanism"
     },
     {
+      "id": "mushroom_bed",
+      "label": "Mushroom Bed",
+      "card_kind": "mechanism",
+      "role": "quiet bed that turns scraps into mushrooms"
+    },
+    {
       "id": "leak_detector",
       "label": "Leak Detector",
       "card_kind": "mechanism",
@@ -491,6 +497,12 @@
       "label": "Archive Shelf",
       "card_kind": "structure",
       "role": "paper and archive storage"
+    },
+    {
+      "id": "shelter_panel",
+      "label": "Shelter Panel",
+      "card_kind": "structure",
+      "role": "mycelium board that damps the shelter's heat and noise"
     }
   ],
   "structure_results": [
@@ -504,6 +516,7 @@
     "TOOL CHEST",
     "BROOD CAGE",
     "ARCHIVE SHELF",
+    "SHELTER PANEL",
     "FRESH TAPE"
   ],
   "card_classes": [

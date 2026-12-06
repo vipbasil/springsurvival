@@ -7,6 +7,7 @@ const ProgrammingManualData = preload("res://scripts/data/ProgrammingManual.gd")
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 const EncounterWeightRulesData = preload("res://scripts/data/EncounterWeightRules.gd")
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
+const MachineRulesData = preload("res://scripts/data/MachineRules.gd")
 const CampaignGoalsData = preload("res://scripts/data/CampaignGoals.gd")
 const ValleyRulesData = preload("res://scripts/data/ValleyRules.gd")
 const StoryLogData = preload("res://scripts/data/StoryLog.gd")
@@ -39,7 +40,8 @@ const OPERATOR_MAX_HP := 6
 ## ends, the operator and every dog eat one meal from the table, first type
 ## first; whoever goes without loses 1 HP.
 const DAY_LENGTH_SECONDS := 180.0
-const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}]
+## Raw MUSHROOMS are a small meal, eaten last (#13).
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "mushrooms", "energy": 2}]
 const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
@@ -388,7 +390,7 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"ALGAE": {"type": "algae", "display_name": "Algae", "quantity": 1},
 	"BACTERIA": {"type": "bacteria", "display_name": "Bacteria", "quantity": 1},
 	"MEALWORMS": {"type": "mealworms", "display_name": "Mealworms", "quantity": 1},
-	"BONE MEAL": {"type": "bone_meal", "display_name": "Bone Meal", "quantity": 1},
+	"FERTILISER": {"type": "fertiliser", "display_name": "Fertiliser", "quantity": 1},
 	"FIBER": {"type": "fiber", "display_name": "Fiber", "quantity": 1},
 	"PAPER": {"type": "paper", "display_name": "Paper", "quantity": 1},
 }
@@ -2099,7 +2101,31 @@ func add_shelter_leak(channel: String, amount: float) -> Dictionary:
 	updates[str(channel).strip_edges().to_lower()] = amount
 	return add_shelter_leaks(updates)
 
+## SHELTER PANEL (#13): a mycelium board grown through fiber. Each one on
+## the table damps the shelter's heat and noise by a quarter, two at most.
+const SHELTER_PANEL_DAMPING := 0.25
+const SHELTER_PANEL_MAX := 2
+
+func get_shelter_panel_count() -> int:
+	var count := 0
+	for crafted_card_variant in crafted_cards:
+		if typeof(crafted_card_variant) == TYPE_DICTIONARY and str(Dictionary(crafted_card_variant).get("type", "")) == "shelter_panel":
+			count += 1
+	return mini(count, SHELTER_PANEL_MAX)
+
+func _damp_leaks_with_panels(updates: Dictionary) -> Dictionary:
+	var panels := get_shelter_panel_count()
+	if panels <= 0:
+		return updates
+	var damped := Dictionary(updates).duplicate(true)
+	var keep := 1.0 - SHELTER_PANEL_DAMPING * float(panels)
+	for channel in ["heat", "noise"]:
+		if damped.has(channel) and float(damped[channel]) > 0.0:
+			damped[channel] = float(damped[channel]) * keep
+	return damped
+
 func add_shelter_leaks(updates: Dictionary) -> Dictionary:
+	updates = _damp_leaks_with_panels(updates)
 	_add_day_leaks(updates)
 	var leaks := ShelterLeakRulesData.apply_updates(shelter_leaks, updates)
 	var changed := leaks != _normalize_saved_shelter_leaks(shelter_leaks)
@@ -2497,7 +2523,7 @@ func _get_operator_research_bonus(subject_kind: String, subject_type: String) ->
 
 func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
-		return subject_type in ["biomass", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "bone_meal", "hide", "bone"]
+		return subject_type in ["biomass", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "fertiliser", "hide", "bone"]
 	if subject_kind == "enemy":
 		return subject_type in ["wolf_pack", "grizzly"]
 	if subject_kind == "location":
@@ -2530,9 +2556,9 @@ func _is_military_research_subject(subject_kind: String, subject_type: String) -
 
 func _is_scientist_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
-		return subject_type in ["medicine", "growth_medium", "bacteria", "bone_meal", "biomass", "mushrooms", "algae", "mealworms"]
+		return subject_type in ["medicine", "growth_medium", "bacteria", "fertiliser", "biomass", "mushrooms", "algae", "mealworms"]
 	if subject_kind == "mechanism":
-		return subject_type in ["tank", "leak_detector"]
+		return subject_type in ["tank", "leak_detector", "mushroom_bed"]
 	return false
 
 func get_bot_equipment_totals(bot_index: int) -> Dictionary:
@@ -2807,7 +2833,7 @@ func _store_card_in_archive_shelf(container_index: int, container: Dictionary, s
 			if source_index == -1 or source_index == container_index:
 				return {"ok": false, "message": "Card not found"}
 			var crafted_card := Dictionary(crafted_cards[source_index]).duplicate(true)
-			var stored_kind := "mechanism" if source_kind == "mechanism" or str(crafted_card.get("type", "")) == "tank" else "structure"
+			var stored_kind := "mechanism" if source_kind == "mechanism" or _is_mechanism_card_type(str(crafted_card.get("type", ""))) else "structure"
 			stored_entry = {
 				"entry_id": entry_id,
 				"kind": stored_kind,
@@ -2896,7 +2922,7 @@ func withdraw_crafted_storage_item(container_id: String, entry_id: String) -> Di
 					"stored_cards": [],
 					"captive_enemy": _normalize_saved_captive_enemy(Dictionary(stored_entry.get("captive_enemy", {}))),
 					"tank_batch": {},
-					"tank_slots": _default_tank_slots(),
+					"tank_slots": MachineRulesData.default_slots(str(stored_entry.get("type", "tank"))),
 				}
 			crafted_cards.append(created_card)
 			created_card["kind"] = "mechanism"
@@ -3509,7 +3535,7 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 const STUDY_STEPS_BY_KIND := {"material": 3, "tape": 3, "resource": 3, "equipment": 4, "machine": 4, "location": 5, "drone": 5, "mechanism": 6, "structure": 6, "enemy": 7}
 const STUDY_ACCIDENT_CHANCE := {"safe": 0.0, "risky": 0.08, "dangerous": 0.15}
 const STUDY_RISKY_TYPES := {
-	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "bone_meal"],
+	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "fertiliser"],
 	"equipment": ["rifle", "shock_baton"],
 	"location": ["facility", "bunker", "dump", "nest"],
 }
@@ -4201,7 +4227,7 @@ func _normalize_saved_shelter_leaks(entry: Dictionary) -> Dictionary:
 	return ShelterLeakRulesData.normalize(entry)
 
 func _is_mechanism_card_type(card_type: String) -> bool:
-	return card_type in ["tank", "leak_detector"]
+	return card_type in ["tank", "leak_detector", "mushroom_bed"]
 
 func _default_dog_card(entry: Dictionary = {}) -> Dictionary:
 	var max_energy := maxi(int(entry.get("max_energy", DOG_MAX_ENERGY)), DOG_MAX_ENERGY)
@@ -5211,6 +5237,7 @@ func _resolve_night() -> Dictionary:
 		var waste_card := _add_material_to_stack("waste", waste)
 		if not had_waste and not waste_card.is_empty():
 			new_cards.append({"id": str(waste_card.get("id", "")), "near": "operator"})
+	_resolve_mushroom_beds_night(lines, new_cards)
 	_regrow_valley(day)
 	# WASTE on the table smells every night until something deals with it.
 	var waste_on_table := _get_total_material_quantity("waste")
@@ -5290,6 +5317,15 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 		slots["culture"] = culture
 		if culture_type in TankProcessRulesData.WASTE_CULTURES:
 			waste += 1
+		if TankProcessRulesData.FERTILISER_CULTURES.has(culture_type):
+			var fertiliser_nights := int(tank.get("fertiliser_nights", 0)) + 1
+			if fertiliser_nights >= int(TankProcessRulesData.FERTILISER_CULTURES[culture_type]):
+				fertiliser_nights = 0
+				var fertiliser := _add_material_card({"type": "fertiliser", "quantity": 1, "source_recipe_id": "tank_fertiliser"})
+				if not fertiliser.is_empty():
+					new_cards.append({"id": str(fertiliser.get("id", "")), "near": "tank:%s" % str(tank.get("id", ""))})
+					lines.append("Tank: +1 FERTILISER")
+			tank["fertiliser_nights"] = fertiliser_nights
 		var spec := TankProcessRulesData.process_for_culture_and_recipe(slots)
 		if spec.is_empty():
 			tank["tank_nights"] = 0
@@ -5314,6 +5350,69 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 		tank["tank_batch"] = {}
 		crafted_cards[tank_index] = tank
 	return waste
+
+## Mushroom beds at night (#13): one feed (WASTE or biomass from its slot,
+## or else one WASTE from the table) keeps the spawn fed for 3 nights. Fed,
+## it works toward a flush every 2 nights: 1 MUSHROOMS, or 2 if it has BONE
+## MEAL, which it eats one a flush. Unfed two nights in a row, the spawn dies.
+func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> void:
+	var rules := MachineRulesData.spec("mushroom_bed")
+	for bed_index in range(crafted_cards.size()):
+		var bed: Dictionary = Dictionary(crafted_cards[bed_index]).duplicate(true)
+		if str(bed.get("type", "")) != "mushroom_bed":
+			continue
+		var slots := MachineRulesData.normalize_slots("mushroom_bed", Dictionary(bed.get("tank_slots", {})))
+		var culture: Dictionary = Dictionary(slots.get("culture", {})).duplicate(true)
+		if culture.is_empty():
+			continue
+		var near := "tank:%s" % str(bed.get("id", ""))
+		var feed: Dictionary = Dictionary(slots.get("feed", {})).duplicate(true)
+		var feed_left := int(bed.get("feed_nights_left", 0))
+		if feed_left <= 0:
+			if int(feed.get("quantity", 0)) > 0:
+				feed["quantity"] = int(feed.get("quantity", 0)) - 1
+				slots["feed"] = {} if int(feed.get("quantity", 0)) <= 0 else feed
+				feed_left = int(rules.get("feed_lasts", 1))
+			elif consume_material_type_quantity(str(rules.get("eats_table", "waste")), 1) > 0:
+				feed_left = int(rules.get("feed_lasts", 1))
+		var fed := feed_left > 0
+		bed["feed_nights_left"] = maxi(feed_left - 1, 0)
+		if not fed:
+			var hunger := int(culture.get("hungry_nights", 0)) + 1
+			var alert := ""
+			if hunger >= MachineRulesData.STARVE_NIGHTS:
+				slots["culture"] = {}
+				bed["tank_nights"] = 0
+				alert = "The mushroom spawn died: %d nights without WASTE or BIOMASS." % hunger
+			else:
+				culture["hungry_nights"] = hunger
+				slots["culture"] = culture
+				alert = "The mushroom spawn went hungry. Give the bed WASTE or BIOMASS today or it dies tonight."
+			lines.append("Mushroom bed: " + alert)
+			new_cards.append({"alert": alert, "near": near, "title": "Mushroom bed"})
+			bed["tank_slots"] = slots
+			crafted_cards[bed_index] = bed
+			continue
+		culture["hungry_nights"] = 0
+		slots["culture"] = culture
+		var done := int(bed.get("tank_nights", 0)) + 1
+		if done >= MachineRulesData.nights_needed("mushroom_bed"):
+			done = 0
+			# FERTILISER: eaten one a flush, for a bigger flush.
+			var quantity := int(rules.get("output_quantity", 1))
+			var fertiliser: Dictionary = Dictionary(slots.get("fertiliser", {})).duplicate(true)
+			if int(fertiliser.get("quantity", 0)) > 0:
+				fertiliser["quantity"] = int(fertiliser.get("quantity", 0)) - 1
+				slots["fertiliser"] = {} if int(fertiliser.get("quantity", 0)) <= 0 else fertiliser
+				quantity = int(rules.get("fertilised_quantity", quantity))
+			var made := _add_material_card({"type": str(rules.get("output", "mushrooms")), "quantity": quantity, "source_recipe_id": "mushroom_bed"})
+			if not made.is_empty():
+				new_cards.append({"id": str(made.get("id", "")), "near": near})
+				bump_campaign_stat("bed_flushes")
+				lines.append("Mushroom bed: +%d MUSHROOMS" % int(made.get("quantity", 1)))
+		bed["tank_nights"] = done
+		bed["tank_slots"] = slots
+		crafted_cards[bed_index] = bed
 
 ## How many nights the food on the table lasts for the operator and the dogs.
 ## Bone is dog food only; dogs eat rations when the bone runs out.
@@ -6227,10 +6326,14 @@ func _normalize_saved_material_cards(cards: Array) -> Array:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var material_type := str(entry.get("type", "metal"))
+		var display_name := str(entry.get("display_name", _default_material_display_name(material_type)))
+		if MachineRulesData.LEGACY_MATERIAL_TYPES.has(material_type):
+			material_type = str(MachineRulesData.LEGACY_MATERIAL_TYPES[material_type])
+			display_name = _default_material_display_name(material_type)
 		var normalized_material := {
 			"id": str(entry.get("id", "")),
 			"type": material_type,
-			"display_name": str(entry.get("display_name", _default_material_display_name(material_type))),
+			"display_name": display_name,
 			"quantity": maxi(int(entry.get("quantity", 1)), 1),
 			"source_enemy_type": str(entry.get("source_enemy_type", "")),
 		}
@@ -6318,7 +6421,8 @@ func _normalize_saved_crafted_cards(cards: Array) -> Array:
 			"tank_batch": {},
 			"tank_nights": maxi(int(entry.get("tank_nights", 0)), 0),
 			"feed_nights_left": maxi(int(entry.get("feed_nights_left", 0)), 0),
-			"tank_slots": _normalize_saved_tank_slots(Dictionary(entry.get("tank_slots", {}))),
+			"fertiliser_nights": maxi(int(entry.get("fertiliser_nights", 0)), 0),
+			"tank_slots": MachineRulesData.normalize_slots(result_type, Dictionary(entry.get("tank_slots", {}))),
 			"captive_enemy": _normalize_saved_captive_enemy(Dictionary(entry.get("captive_enemy", {}))),
 	})
 	return result
@@ -7170,6 +7274,12 @@ func _get_craft_result_spec(result_name: String) -> Dictionary:
 			"type": "leak_detector",
 			"display_name": "Leak Detector",
 		}
+	if normalized == "MUSHROOM BED":
+		return {
+			"kind": "mechanism",
+			"type": "mushroom_bed",
+			"display_name": "Mushroom Bed",
+		}
 	return {
 		"kind": "structure",
 		"type": _result_name_to_type(normalized),
@@ -7179,16 +7289,20 @@ func _get_craft_result_spec(result_name: String) -> Dictionary:
 func get_tank_process_specs() -> Dictionary:
 	return TankProcessRulesData.process_specs()
 
+## Loads a card into a machine's slot (a TANK or a MUSHROOM BED). Feed and
+## fertiliser of the same kind top up the slot.
 func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String) -> Dictionary:
 	if tank_id.is_empty() or card_id.is_empty():
-		return {"ok": false, "message": "Tank load is incomplete"}
+		return {"ok": false, "message": "Load is incomplete"}
 	var tank_index := _find_crafted_card_index(tank_id)
 	if tank_index == -1:
-		return {"ok": false, "message": "Tank not found"}
+		return {"ok": false, "message": "Machine not found"}
 	var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
-	if str(tank_card.get("type", "")) != "tank":
-		return {"ok": false, "message": "Card is not a tank"}
-	var tank_slots := _normalize_saved_tank_slots(Dictionary(tank_card.get("tank_slots", {})))
+	var machine_type := str(tank_card.get("type", ""))
+	if not MachineRulesData.is_machine(machine_type):
+		return {"ok": false, "message": "Card is not a machine"}
+	var machine_label := MachineRulesData.label(machine_type)
+	var tank_slots := MachineRulesData.normalize_slots(machine_type, Dictionary(tank_card.get("tank_slots", {})))
 	match source_kind:
 		"material":
 			var material_index := _find_material_card_index(card_id)
@@ -7196,14 +7310,21 @@ func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String
 				return {"ok": false, "message": "Material not found"}
 			var material_card: Dictionary = Dictionary(material_cards[material_index]).duplicate(true)
 			var material_type := str(material_card.get("type", ""))
-			var slot_name := TankProcessRulesData.slot_name_for_material(material_type)
+			var slot_name := MachineRulesData.slot_for_material(machine_type, material_type)
 			if slot_name.is_empty():
-				return {"ok": false, "message": "Material cannot be loaded into tank"}
-			if not Dictionary(tank_slots.get(slot_name, {})).is_empty():
-				return {"ok": false, "message": "Tank %s slot is occupied" % slot_name}
-			tank_slots[slot_name] = material_card
+				return {"ok": false, "message": "%s does not take %s" % [machine_label, _default_material_display_name(material_type).to_upper()]}
+			var held: Dictionary = Dictionary(tank_slots.get(slot_name, {}))
+			if not held.is_empty():
+				if slot_name == "culture" or str(held.get("type", "")) != material_type:
+					return {"ok": false, "message": "%s %s slot is occupied" % [machine_label, slot_name]}
+				held["quantity"] = int(held.get("quantity", 1)) + maxi(int(material_card.get("quantity", 1)), 1)
+				tank_slots[slot_name] = held
+			else:
+				tank_slots[slot_name] = material_card
 			material_cards.remove_at(material_index)
 		"blueprint":
+			if not MachineRulesData.takes_blueprints(machine_type):
+				return {"ok": false, "message": "%s takes no blueprint" % machine_label}
 			var blueprint_index := _find_blueprint_card_index(card_id)
 			if blueprint_index == -1:
 				return {"ok": false, "message": "Blueprint not found"}
@@ -7216,23 +7337,26 @@ func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String
 			tank_slots["recipe"] = blueprint_card
 			blueprint_cards.remove_at(blueprint_index)
 		_:
-			return {"ok": false, "message": "Card cannot be loaded into tank"}
+			return {"ok": false, "message": "Card cannot be loaded into %s" % machine_label}
 	tank_card["tank_slots"] = tank_slots
 	crafted_cards[tank_index] = tank_card
 	save_programmed_cartridges()
 	EventBus.outside_world_changed.emit()
-	# Say what is still missing; the process blueprint is the part people
-	# do not know where to find.
-	var missing: Array[String] = []
-	if Dictionary(tank_slots.get("culture", {})).is_empty():
-		missing.append("a culture")
-	if Dictionary(tank_slots.get("feed", {})).is_empty():
-		missing.append("its feed")
-	var message := "Tank loaded"
-	if Dictionary(tank_slots.get("recipe", {})).is_empty():
-		message = "Tank loaded. It needs a process blueprint: study the TANK on the JOURNAL, then COPY one"
-	elif not missing.is_empty():
-		message = "Tank loaded. Still needs %s" % " and ".join(missing)
+	var message := "%s loaded" % machine_label
+	if machine_type == "tank":
+		# Say what is still missing; the process blueprint is the part people
+		# do not know where to find.
+		var missing: Array[String] = []
+		if Dictionary(tank_slots.get("culture", {})).is_empty():
+			missing.append("a culture")
+		if Dictionary(tank_slots.get("feed", {})).is_empty():
+			missing.append("its feed")
+		if Dictionary(tank_slots.get("recipe", {})).is_empty():
+			message = "Tank loaded. It needs a process blueprint: study the TANK on the JOURNAL, then COPY one"
+		elif not missing.is_empty():
+			message = "Tank loaded. Still needs %s" % " and ".join(missing)
+	elif Dictionary(tank_slots.get("culture", {})).is_empty():
+		message = "%s loaded. It needs MUSHROOMS as spawn" % machine_label
 	return {
 		"ok": true,
 		"tank_id": tank_id,
@@ -7250,10 +7374,12 @@ func withdraw_tank_slot(tank_id: String) -> Dictionary:
 	if tank_index == -1:
 		return {}
 	var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
-	if str(tank_card.get("type", "")) != "tank":
+	var machine_type := str(tank_card.get("type", ""))
+	if not MachineRulesData.is_machine(machine_type):
 		return {}
-	var tank_slots := _normalize_saved_tank_slots(Dictionary(tank_card.get("tank_slots", {})))
-	var order := ["recipe", "feed", "culture"]
+	var tank_slots := MachineRulesData.normalize_slots(machine_type, Dictionary(tank_card.get("tank_slots", {})))
+	var order := MachineRulesData.slot_names(machine_type).duplicate()
+	order.reverse()
 	for slot_name in order:
 		var slot_card: Dictionary = Dictionary(tank_slots.get(slot_name, {})).duplicate(true)
 		if slot_card.is_empty():
@@ -7285,12 +7411,15 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 	if tank_index == -1:
 		return {"ok": false, "message": "Tank not found", "cards": []}
 	var tank_card: Dictionary = Dictionary(crafted_cards[tank_index]).duplicate(true)
-	if str(tank_card.get("type", "")) != "tank":
-		return {"ok": false, "message": "Card is not a tank", "cards": []}
+	var machine_type := str(tank_card.get("type", ""))
+	if not MachineRulesData.is_machine(machine_type):
+		return {"ok": false, "message": "Card is not a machine", "cards": []}
 	var had_active_batch := not Dictionary(tank_card.get("tank_batch", {})).is_empty()
-	var tank_slots := _normalize_saved_tank_slots(Dictionary(tank_card.get("tank_slots", {})))
+	var tank_slots := MachineRulesData.normalize_slots(machine_type, Dictionary(tank_card.get("tank_slots", {})))
 	var unloaded_cards: Array = []
-	for slot_name in ["recipe", "feed", "culture"]:
+	var unload_order := MachineRulesData.slot_names(machine_type).duplicate()
+	unload_order.reverse()
+	for slot_name in unload_order:
 		var slot_card: Dictionary = Dictionary(tank_slots.get(slot_name, {})).duplicate(true)
 		if slot_card.is_empty():
 			continue
@@ -7310,6 +7439,8 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 	tank_card["tank_nights"] = 0
 	tank_card["tank_batch"] = {}
 	tank_card["tank_slots"] = tank_slots
+	if machine_type == "mushroom_bed":
+		tank_card["feed_nights_left"] = 0  # emptied: the old compost goes too
 	crafted_cards[tank_index] = tank_card
 	if had_active_batch or not unloaded_cards.is_empty():
 		save_programmed_cartridges()
@@ -7318,7 +7449,7 @@ func abort_tank_process_and_unload_all(tank_id: String) -> Dictionary:
 		"ok": had_active_batch or not unloaded_cards.is_empty(),
 		"stopped": had_active_batch,
 		"cards": unloaded_cards,
-		"message": "Tank stopped and unloaded" if had_active_batch else "Tank unloaded",
+		"message": "%s unloaded" % MachineRulesData.label(machine_type),
 	}
 
 ## "" when the culture in this tank has tonight's meal; else what it needs
@@ -7328,6 +7459,9 @@ func get_tank_feed_warning(tank_id: String) -> String:
 	if index == -1:
 		return ""
 	var tank: Dictionary = crafted_cards[index]
+	var machine_type := str(tank.get("type", ""))
+	if machine_type == "mushroom_bed":
+		return _get_bed_feed_warning(tank)
 	var slots := _normalize_saved_tank_slots(Dictionary(tank.get("tank_slots", {})))
 	var culture: Dictionary = Dictionary(slots.get("culture", {}))
 	if culture.is_empty():
@@ -7340,6 +7474,21 @@ func get_tank_feed_warning(tank_id: String) -> String:
 		return ""
 	return "NEEDS %s" % _default_material_display_name(diet).to_upper()
 
+func _get_bed_feed_warning(bed: Dictionary) -> String:
+	var slots := MachineRulesData.normalize_slots("mushroom_bed", Dictionary(bed.get("tank_slots", {})))
+	if Dictionary(slots.get("culture", {})).is_empty():
+		return ""
+	var feed: Dictionary = Dictionary(slots.get("feed", {}))
+	if int(feed.get("quantity", 0)) > 0 or int(bed.get("feed_nights_left", 0)) > 0:
+		return ""
+	if _get_total_material_quantity(str(MachineRulesData.spec("mushroom_bed").get("eats_table", ""))) > 0:
+		return ""
+	# Tonight's meal leaves scraps before the bed eats.
+	for meal_variant in OPERATOR_MEALS:
+		if _get_total_material_quantity(str(Dictionary(meal_variant).get("type", ""))) > 0:
+			return ""
+	return "NEEDS WASTE"
+
 func get_active_tank_batches() -> Array:
 	var batches: Array = []
 	var into_day := fmod(get_run_clock(), DAY_LENGTH_SECONDS)
@@ -7347,6 +7496,11 @@ func get_active_tank_batches() -> Array:
 		if typeof(crafted_card_variant) != TYPE_DICTIONARY:
 			continue
 		var tank: Dictionary = crafted_card_variant
+		if str(tank.get("type", "")) == "mushroom_bed":
+			var bed_batch := _get_bed_batch(tank, into_day)
+			if not bed_batch.is_empty():
+				batches.append(bed_batch)
+			continue
 		if str(tank.get("type", "")) != "tank":
 			continue
 		var spec := TankProcessRulesData.process_for_culture_and_recipe(Dictionary(tank.get("tank_slots", {})))
@@ -7365,6 +7519,20 @@ func get_active_tank_batches() -> Array:
 			"remaining": maxf(float(needed - done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0),
 		})
 	return batches
+
+func _get_bed_batch(bed: Dictionary, into_day: float) -> Dictionary:
+	var slots := MachineRulesData.normalize_slots("mushroom_bed", Dictionary(bed.get("tank_slots", {})))
+	if Dictionary(slots.get("culture", {})).is_empty() or not _get_bed_feed_warning(bed).is_empty():
+		return {}
+	var needed := MachineRulesData.nights_needed("mushroom_bed")
+	var done := mini(int(bed.get("tank_nights", 0)), needed - 1)
+	return {
+		"tank_id": str(bed.get("id", "")),
+		"process_id": "mushroom_bed",
+		"display_name": "Mushrooms",
+		"duration": float(needed) * DAY_LENGTH_SECONDS,
+		"remaining": maxf(float(needed - done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0),
+	}
 
 ## Tanks run by nights now (_resolve_tanks_night); nothing starts by the second.
 func start_available_tank_processes() -> Array:
