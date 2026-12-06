@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxv6a8l4yq3kp"
-path="res://.godot/imported/operator_vega_flat.png-b9dd5bc440df6a27ffd9ac802e4b47ac.ctex"
+uid="uid://ck1ec11c0k2ej"
+path="res://.godot/imported/operator_mira.png-4f5fc3115ab07fa0d4db8c3e2aa21f0a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_vega_flat.png"
-dest_files=["res://.godot/imported/operator_vega_flat.png-b9dd5bc440df6a27ffd9ac802e4b47ac.ctex"]
+source_file="res://assets/cards/operator_mira.png"
+dest_files=["res://.godot/imported/operator_mira.png-4f5fc3115ab07fa0d4db8c3e2aa21f0a.ctex"]
 
 [params]
 
