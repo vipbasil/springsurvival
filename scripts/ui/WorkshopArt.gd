@@ -147,6 +147,7 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"MUSHROOMS": "mushrooms",
 	"GROWTH MEDIUM": "growth_medium",
 	"DRY RATIONS": "dry_rations",
+	"ALGAE CAKE": "algae_cake",
 	"MEDICINE": "medicine",
 	"FERTILISER": "fertiliser",
 }

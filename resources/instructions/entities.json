@@ -261,6 +261,12 @@
       "role": "stored food supply"
     },
     {
+      "id": "algae_cake",
+      "label": "Algae Cake",
+      "card_kind": "material",
+      "role": "pressed, sun-dried algae: the shelter's bread"
+    },
+    {
       "id": "power_unit",
       "label": "Power Unit",
       "aliases": ["Spring Charge"],

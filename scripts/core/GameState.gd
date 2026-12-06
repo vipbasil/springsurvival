@@ -41,7 +41,7 @@ const OPERATOR_MAX_HP := 6
 ## first; whoever goes without loses 1 HP.
 const DAY_LENGTH_SECONDS := 180.0
 ## Raw MUSHROOMS are a small meal, eaten last (#13).
-const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "mushrooms", "energy": 2}]
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "algae_cake", "energy": 3}, {"type": "mushrooms", "energy": 2}]
 const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
@@ -384,6 +384,7 @@ const DRONE_TYPE_DEFS := {
 const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die", "sns", "yld"]
 const STACKABLE_CRAFT_RESULT_SPECS := {
 	"DRY RATIONS": {"type": "dry_rations", "display_name": "Dry Rations", "quantity": 1},
+	"ALGAE CAKE": {"type": "algae_cake", "display_name": "Algae Cake", "quantity": 1},
 	"MEDICINE": {"type": "medicine", "display_name": "Medicine", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
@@ -7204,13 +7205,14 @@ func _apply_operator_supply_effect(supply_key: String) -> Dictionary:
 	var energy_gain := 0
 	var hp_gain := 0
 	var success_message := ""
+	# Every food on OPERATOR_MEALS can also be handed over by hand.
+	for meal_variant in OPERATOR_MEALS:
+		if str(Dictionary(meal_variant).get("type", "")).to_upper().replace("_", " ") == normalized:
+			energy_gain = int(Dictionary(meal_variant).get("energy", 0))
+			success_message = "Operator fed"
 	match normalized:
-		"ENERGY BAR":
-			energy_gain = 4
-			success_message = "Operator fed"
-		"DRY RATIONS":
-			energy_gain = 3
-			success_message = "Operator fed"
+		_ when energy_gain > 0:
+			pass
 		"MEDICINE":
 			hp_gain = 2
 			success_message = "Operator treated"

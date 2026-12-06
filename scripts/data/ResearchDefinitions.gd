@@ -151,12 +151,20 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"description": "Fungal food. A raw meal (+2 energy), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"algae_cake":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "ALGAE CAKE",
+				"description": "Algae pressed flat and dried in the air until it sets into a dark green cake, as lake people once did with spirulina. No fire. A plain meal (+3 energy) that keeps.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"algae":
 			return {
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "ALGAE",
-				"description": "Wet filament stock. Useful as a fiber-rich biological source for pond-side growth processes.",
+				"description": "Green pond scum, the spirulina kind. Grown in a TANK it gives FIBER; pressed flat and dried, two make an ALGAE CAKE, the shelter's bread.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bacteria":
