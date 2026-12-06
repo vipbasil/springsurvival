@@ -251,6 +251,135 @@ func _get_default_state_table_card_position(kind: String, visible_index: int, wo
 		_:
 			return workspace.position
 
+# --- Rooms (#21) ---------------------------------------------------------------
+# The table shows the room the operator is in. The shelter's fixed machines
+# (BENCH, ROUTE TABLE, CHARGE, ARK), drones and tapes stay in the main room;
+# the JOURNAL and the TRASH are in every room.
+const ROOM_MOVABLE_KINDS := ["location", "material", "blueprint", "mechanism", "structure", "equipment", "dog"]
+const ROOM_EXIT_OFFSET := Vector2(32.0, 24.0)
+const ROOM_ENTRY_OFFSET := Vector2(220.0, 210.0)
+## Set while placing night outputs of a machine in another room.
+var _placement_room_override = null
+var _room_rename_edit: LineEdit = null
+
+func _current_room() -> String:
+	return GameState.get_operator_room()
+
+func _in_main_room() -> bool:
+	return _current_room().is_empty()
+
+func _card_room(kind: String, card_id: String) -> String:
+	return GameState.get_card_room(GameState.get_state_table_card_layout_key(kind, card_id))
+
+func _card_in_current_room(kind: String, card_id: String) -> bool:
+	return _card_room(kind, card_id) == _current_room()
+
+## A fixed machine's rect, or an empty rect far away when the table shows
+## another room (so nothing there can touch it).
+func _fixed_card_rect(machine: String) -> Rect2:
+	if machine == "trash":
+		return Rect2(_table_trash_position, CARD_SIZE)  # every room has its TRASH
+	if not _in_main_room():
+		return Rect2(Vector2(-100000.0, -100000.0), Vector2.ZERO)
+	match machine:
+		"bench":
+			return Rect2(_table_machine_position, CARD_SIZE)
+		"route":
+			return Rect2(_table_route_position, CARD_SIZE)
+		"charge":
+			return Rect2(_table_charge_position, CARD_SIZE)
+		"trash":
+			return Rect2(_table_trash_position, CARD_SIZE)
+		"satellite":
+			return Rect2(_table_satellite_position, CARD_SIZE)
+	return Rect2()
+
+func _room_exit_rect() -> Rect2:
+	if _in_main_room():
+		return Rect2(Vector2(-100000.0, -100000.0), Vector2.ZERO)
+	return Rect2(_get_table_workspace_rect(_rect_in_root(map_region)).position + ROOM_EXIT_OFFSET, CARD_SIZE)
+
+func _room_entry_position() -> Vector2:
+	return _get_table_workspace_rect(_rect_in_root(map_region)).position + ROOM_ENTRY_OFFSET
+
+## The door a drop lands on: {"room": target room id, "rect"} or {}.
+func _get_room_door_target(drop_rect: Rect2, moving_kind: String, moving_id: String) -> Dictionary:
+	if not _in_main_room() and _has_meaningful_overlap(_room_exit_rect(), drop_rect, 0.30):
+		return {"room": GameState.get_room_parent(_current_room()), "rect": _room_exit_rect(), "exit": true}
+	for card_info in _get_table_visual_cards(_rect_in_root(map_region)):
+		if str(card_info.get("kind", "")) != "structure":
+			continue
+		var room_id := str(Dictionary(card_info.get("card_data", {})).get("id", ""))
+		if not GameState.is_room_card(room_id) or (moving_kind == "structure" and room_id == moving_id):
+			continue
+		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), drop_rect, 0.30):
+			return {"room": room_id, "rect": Rect2(card_info.get("rect", Rect2()))}
+	return {}
+
+## Moves the dragged card (and the movable cards stacked on it) through a
+## door; the operator walking through takes the table with them.
+func _try_room_door_drop(kind: String, drop_rect: Rect2) -> bool:
+	if kind != "operator" and not kind in ROOM_MOVABLE_KINDS:
+		return false
+	var moving_id := "" if kind == "operator" else str(_active_drag.get("%s_id" % kind, ""))
+	var door := _get_room_door_target(drop_rect, kind, moving_id)
+	if door.is_empty():
+		return false
+	var target := str(door.get("room", ""))
+	if kind == "structure" and GameState.is_room_card(moving_id) and GameState.room_contains(moving_id, target):
+		_show_bubble("room", Rect2(door.get("rect", Rect2())), "Cannot", "A room cannot go inside itself.")
+		return true
+	var entry := _room_entry_position()
+	if kind == "operator":
+		GameState.set_operator_room(target)
+		entry += Vector2(CARD_SIZE.x + 40.0, 0.0)  # beside the spot where cards come in
+		_table_operator_position = entry
+		GameState.set_workshop_card_position("operator_card", entry)
+		_drag_followers = []
+		EventBus.log_message.emit("The operator walks into %s" % " > ".join(GameState.get_room_path(target)))
+		queue_redraw()
+		return true
+	var moved: Array = [{"kind": kind, "id": moving_id, "offset": Vector2.ZERO}]
+	for follower in _drag_followers:
+		if str(follower.get("kind", "")) in ROOM_MOVABLE_KINDS:
+			moved.append({"kind": str(follower.get("kind", "")), "id": str(follower.get("identifier", "")), "offset": Vector2(follower.get("offset", Vector2.ZERO))})
+	_drag_followers = []
+	for item in moved:
+		var key := GameState.get_state_table_card_layout_key(str(item.kind), str(item.id))
+		if str(item.kind) == "structure" and GameState.is_room_card(str(item.id)) and GameState.room_contains(str(item.id), target):
+			continue
+		GameState.set_card_room(key, target)
+		_placement_room_override = target
+		_set_state_table_card_position(str(item.kind), str(item.id), entry + Vector2(item.offset))
+		_placement_room_override = null
+	GameState.save_programmed_cartridges()
+	EventBus.log_message.emit("Moved %d card%s into %s" % [moved.size(), "" if moved.size() == 1 else "s", GameState.get_room_name(target)])
+	queue_redraw()
+	return true
+
+func _open_room_rename(room_id: String, card_rect: Rect2) -> void:
+	if _room_rename_edit != null and is_instance_valid(_room_rename_edit):
+		_room_rename_edit.queue_free()
+	var edit := LineEdit.new()
+	edit.text = GameState.get_room_name(room_id)
+	edit.max_length = 18
+	edit.select_all_on_focus = true
+	edit.position = card_rect.position + Vector2(4.0, 4.0)
+	edit.size = Vector2(card_rect.size.x - 8.0, 22.0)
+	edit.add_theme_font_size_override("font_size", 11)
+	add_child(edit)
+	edit.grab_focus()
+	edit.select_all()
+	var finish := func(text: String) -> void:
+		if GameState.rename_room(room_id, text):
+			EventBus.log_message.emit("Room renamed %s" % GameState.get_room_name(room_id))
+		if is_instance_valid(edit):
+			edit.queue_free()
+		queue_redraw()
+	edit.text_submitted.connect(finish)
+	edit.focus_exited.connect(func() -> void: finish.call(edit.text))
+	_room_rename_edit = edit
+
 func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 	var store := _get_state_table_position_store(kind)
 	var valid_ids := {}
@@ -278,6 +407,9 @@ func _sync_state_table_card_positions(kind: String, workspace: Rect2) -> void:
 		)
 		for column_index in range(unsaved_ids.size()):
 			store[unsaved_ids[column_index]] = _clamp_table_position(Vector2(column_positions[column_index]), CARD_SIZE, workspace)
+			var new_key := GameState.get_state_table_card_layout_key(kind, unsaved_ids[column_index])
+			if not GameState.has_card_room(new_key) and not _in_main_room():
+				GameState.set_card_room(new_key, _current_room())
 	for card_id in store.keys():
 		if not valid_ids.has(card_id):
 			store.erase(card_id)
@@ -288,6 +420,8 @@ func _append_state_table_visual_cards(cards: Array, kind: String, rect: Rect2) -
 	for card_data in GameState.get_state_table_cards(kind):
 		var card_id := str(card_data.get("id", ""))
 		if card_id.is_empty() or _is_dragging_table_card(kind, card_id):
+			continue
+		if not _card_in_current_room(kind, card_id):
 			continue
 		var card_pos := Vector2(store.get(card_id, rect.position))
 		card_pos += _get_card_feedback_offset(kind, card_id)
@@ -309,6 +443,12 @@ func _set_state_table_card_position(kind: String, card_id: String, position: Vec
 	var layout_key := GameState.get_state_table_card_layout_key(kind, card_id)
 	if not layout_key.is_empty():
 		GameState.set_workshop_card_position(layout_key, position)
+		# A card placed for the first time lies in the room the table shows
+		# (or the room a machine making it stands in).
+		if _placement_room_override != null:
+			GameState.set_card_room(layout_key, str(_placement_room_override))
+		elif not GameState.has_card_room(layout_key) and not _in_main_room():
+			GameState.set_card_room(layout_key, _current_room())
 
 func _remove_state_table_card_from_table(kind: String, card_id: String) -> void:
 	if card_id.is_empty():
@@ -601,17 +741,22 @@ func _announce_night(night: Dictionary) -> void:
 		var new_card: Dictionary = Dictionary(new_variant)
 		var near := str(new_card.get("near", "operator"))
 		var source_rect := Rect2(_table_operator_position, CARD_SIZE)
+		_placement_room_override = null
 		if near.begins_with("tank:"):
 			source_rect = Rect2(Vector2(_table_mechanism_positions.get(near.substr(5), _table_operator_position)), CARD_SIZE)
+			_placement_room_override = _card_room("mechanism", near.substr(5))
 		if new_card.has("alert"):
 			# A tank's culture went hungry or starved: say it on the tank.
 			_show_bubble(near, source_rect, str(new_card.get("title", "Tank")), str(new_card.get("alert", "")))
 			continue
 		_place_generated_material_card(str(new_card.get("id", "")), source_rect)
+		_placement_room_override = null
 	var visitor: Dictionary = Dictionary(night.get("visitor", {}))
 	if not str(visitor.get("id", "")).is_empty():
 		var door_rect := Rect2(_table_route_position, CARD_SIZE)
+		_placement_room_override = ""  # visitors come to the shelter's door, in the main room
 		_place_generated_enemy_card(str(visitor.get("id", "")), door_rect)
+		_placement_room_override = null
 		_floating_announcements.append({
 			"position": door_rect.get_center() + Vector2(0.0, CARD_SIZE.y * 0.5 + 24.0),
 			"text": "VISITOR",
@@ -662,7 +807,7 @@ func _tick_charge_machine(delta: float):
 	if target_bot == -1 or not _is_charge_machine_operating():
 		_charge_production_cooldown = CHARGE_PRODUCTION_INTERVAL
 		return
-	var charge_rect := Rect2(_table_charge_position, CARD_SIZE)
+	var charge_rect := _fixed_card_rect("charge")
 	_charge_production_cooldown -= delta
 	queue_redraw()
 	if _charge_production_cooldown > 0.0:
@@ -781,7 +926,7 @@ func _tick_route_scan(delta: float):
 	if not GameState.can_operator_scan_route() or not _is_route_scan_operating():
 		_route_scan_cooldown = ROUTE_SCAN_INTERVAL
 		return
-	var route_rect := Rect2(_table_route_position, CARD_SIZE)
+	var route_rect := _fixed_card_rect("route")
 	_route_scan_cooldown -= delta
 	queue_redraw()
 	if _route_scan_cooldown > 0.0:
@@ -931,6 +1076,12 @@ func _tick_blueprint_crafting(delta: float):
 		_blueprint_craft_key = ""
 		return
 	var craft_key := str(craft_state.get("blueprint_id", ""))
+	var craft_blocker := GameState.get_blueprint_craft_blocker(craft_key)
+	if not craft_blocker.is_empty():
+		if _blueprint_craft_key != "blocked:" + craft_key:
+			_blueprint_craft_key = "blocked:" + craft_key
+			_show_bubble("craft", Rect2(craft_state.get("machine_rect", Rect2(_table_operator_position, CARD_SIZE))), "Cannot start", craft_blocker)
+		return
 	if craft_key != _blueprint_craft_key:
 		_blueprint_craft_key = craft_key
 		_blueprint_craft_duration = GameState.get_blueprint_craft_seconds(craft_key)
@@ -1738,14 +1889,14 @@ func _is_charge_machine_operating() -> bool:
 	if int(GameState.get_operator_state().get("energy", 0)) <= 0:
 		return false
 	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
-	var charge_rect := Rect2(_table_charge_position, CARD_SIZE)
+	var charge_rect := _fixed_card_rect("charge")
 	return _has_meaningful_overlap(charge_rect, operator_rect, 0.30)
 
 func _get_charge_machine_target_bot_index(rect: Rect2) -> int:
 	_ensure_table_layout(rect)
 	return WorkshopUnitRuntimeData.get_charge_machine_target_bot_index(
 		_get_table_drone_data(rect),
-		_table_charge_position,
+		_fixed_card_rect("charge").position,
 		CARD_SIZE,
 		GameState.BOT_POWER_CAPACITY,
 		Callable(self, "_has_meaningful_overlap")
@@ -1753,7 +1904,7 @@ func _get_charge_machine_target_bot_index(rect: Rect2) -> int:
 
 func _is_route_scan_operating() -> bool:
 	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
-	var route_rect := Rect2(_table_route_position, CARD_SIZE)
+	var route_rect := _fixed_card_rect("route")
 	return _has_meaningful_overlap(route_rect, operator_rect, 0.30)
 
 func _is_journal_research_operating() -> bool:
@@ -1874,11 +2025,11 @@ func _build_research_subject_from_card(card_info: Dictionary) -> Dictionary:
 func _get_active_blueprint_craft_state(rect: Rect2) -> Dictionary:
 	_ensure_table_layout(rect)
 	var machine_specs := [
-		{"token": "BENCH", "rect": Rect2(_table_machine_position, CARD_SIZE)},
-		{"token": "ROUTE TABLE", "rect": Rect2(_table_route_position, CARD_SIZE)},
-		{"token": "CHARGE MACHINE", "rect": Rect2(_table_charge_position, CARD_SIZE)},
+		{"token": "BENCH", "rect": _fixed_card_rect("bench")},
+		{"token": "ROUTE TABLE", "rect": _fixed_card_rect("route")},
+		{"token": "CHARGE MACHINE", "rect": _fixed_card_rect("charge")},
 		{"token": "JOURNAL", "rect": Rect2(_table_journal_position, CARD_SIZE)},
-		{"token": "TRASH", "rect": Rect2(_table_trash_position, CARD_SIZE)},
+		{"token": "TRASH", "rect": _fixed_card_rect("trash")},
 	]
 	var visual_cards := _get_table_visual_cards(rect)
 	var candidate_states: Array = []
@@ -2230,7 +2381,7 @@ func _update_ascent(delta: float) -> bool:
 	var on_satellite := _ascent_armed and GameState.is_run_active() \
 		and not _is_dragging_table_card("operator", 0) \
 		and not _is_dragging_table_card("satellite_card", 0) \
-		and _has_meaningful_overlap(Rect2(_table_satellite_position, CARD_SIZE), Rect2(_table_operator_position, CARD_SIZE), 0.30)
+		and _has_meaningful_overlap(_fixed_card_rect("satellite"), Rect2(_table_operator_position, CARD_SIZE), 0.30)
 	if not on_satellite:
 		_ascent_armed = _ascent_armed and (_is_dragging_table_card("operator", 0) or _is_dragging_table_card("satellite_card", 0))
 		if _ascent_elapsed > 0.0:
@@ -2382,6 +2533,10 @@ func _on_map_gui_input(event: InputEvent):
 			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "fermenting_jar", "mushroom_bed"]
 			if _is_card_locked_by_active_process(top_kind, top_identifier) and not allow_tank_abort:
 				_drag_candidate.clear()
+				return
+			if mouse_event.double_click and top_kind == "structure" and GameState.is_room_card(top_identifier):
+				_drag_candidate.clear()
+				_open_room_rename(top_identifier, Rect2(top_card.get("rect", Rect2())))
 				return
 			if mouse_event.double_click and top_kind in ["structure", "mechanism"]:
 				var crafted_id := str(top_card.get("%s_id" % top_kind, ""))
@@ -2761,7 +2916,7 @@ func _complete_blank_drag(drop_root: Vector2):
 	# A blank tape dropped on the BENCH goes into the punch machine. It stays
 	# where it was on the table: punched and saved, it becomes a tape card;
 	# left empty, it is still a blank.
-	if _has_meaningful_overlap(Rect2(_table_machine_position, CARD_SIZE), _get_drop_rect(drop_root), 0.30):
+	if _has_meaningful_overlap(_fixed_card_rect("bench"), _get_drop_rect(drop_root), 0.30):
 		_open_programming_scene()
 		return
 	var blank_index := int(_active_drag.get("blank_index", -1))
@@ -2769,6 +2924,8 @@ func _complete_blank_drag(drop_root: Vector2):
 
 func _complete_table_card_drag(kind: String, drop_root: Vector2, card_size: Vector2):
 	var drop_rect := _get_drop_rect(drop_root)
+	if _try_room_door_drop(kind, drop_rect):
+		return
 	if kind in WorkshopCardRuntimeData.STATE_TABLE_CARD_RECYCLE_MESSAGES and _is_rect_in_recycle_zone(drop_rect):
 		var recycled_card_id := str(_active_drag.get("%s_id" % kind, ""))
 		if recycled_card_id.is_empty():
@@ -3624,9 +3781,21 @@ func _draw_map_bay(rect: Rect2):
 	# The day bar sits in the frame under the cards: a card moved to the top
 	# edge covers it, not the other way round.
 	_draw_day_bar()
+	_draw_room_frame(workspace)
 	for card_info in _get_table_visual_cards(rect):
 		_draw_table_visual_card(card_info)
 	_draw_card_overlays(rect, false)
+
+## In a room: the path at the top and the door back out (a fixed card under
+## the others: drop the operator or a card on it to go one room up).
+func _draw_room_frame(workspace: Rect2) -> void:
+	if _in_main_room():
+		return
+	var font := ThemeDB.fallback_font
+	var path := " > ".join(GameState.get_room_path(_current_room()))
+	draw_string(font, Vector2(workspace.position.x + 8.0, workspace.position.y - 7.0), path, HORIZONTAL_ALIGNMENT_LEFT, workspace.size.x * 0.32, 12, Color(0.96, 0.91, 0.79))
+	var parent := GameState.get_room_parent(_current_room())
+	WorkshopArtData.draw_structure_card(self, _room_exit_rect(), {"id": "", "type": "room", "result": "ROOM", "room_name": "BACK: %s" % GameState.get_room_name(parent)})
 
 ## Progress bars, the JOURNAL's sign and the study label. A card being
 ## dragged (and the stack on it) takes its overlays along: those are drawn
@@ -3637,7 +3806,7 @@ func _draw_card_overlays(rect: Rect2, moving: bool) -> void:
 		if (shift != Vector2.ZERO) == moving:
 			_draw_process_bar(Rect2(Rect2(process_info["rect"]).position + shift, Rect2(process_info["rect"]).size), float(process_info["progress"]))
 	if _ascent_elapsed > 0.0 and not moving:
-		_draw_process_bar(Rect2(_table_satellite_position, CARD_SIZE), _ascent_elapsed / ASCENT_SECONDS)
+		_draw_process_bar(_fixed_card_rect("satellite"), _ascent_elapsed / ASCENT_SECONDS)
 	var journal_shift := _drag_shift_for(Rect2(_table_journal_position, CARD_SIZE))
 	if (journal_shift != Vector2.ZERO) != moving:
 		return
@@ -3820,7 +3989,7 @@ func _get_active_process_states(rect: Rect2) -> Array:
 	var states: Array = []
 	if _is_charge_machine_operating() and _get_charge_machine_target_bot_index(rect) != -1:
 		states.append({
-			"rect": Rect2(_table_charge_position, CARD_SIZE),
+			"rect": _fixed_card_rect("charge"),
 			"cooldown": _charge_production_cooldown,
 			"duration": CHARGE_PRODUCTION_INTERVAL,
 		})
@@ -3834,7 +4003,7 @@ func _get_active_process_states(rect: Rect2) -> Array:
 			})
 	if _is_route_scan_operating() and GameState.can_operator_scan_route():
 		states.append({
-			"rect": Rect2(_table_route_position, CARD_SIZE),
+			"rect": _fixed_card_rect("route"),
 			"cooldown": _route_scan_cooldown,
 			"duration": ROUTE_SCAN_INTERVAL,
 		})
@@ -4442,9 +4611,9 @@ func _draw_outlined_text(position: Vector2, text: String, alignment: HorizontalA
 func _get_machine_card_data(rect: Rect2) -> Dictionary:
 	_ensure_table_layout(rect)
 	return {
-		"bench_rect": Rect2(_table_machine_position, CARD_SIZE),
-		"route_rect": Rect2(_table_route_position, CARD_SIZE),
-		"charge_rect": Rect2(_table_charge_position, CARD_SIZE),
+		"bench_rect": _fixed_card_rect("bench"),
+		"route_rect": _fixed_card_rect("route"),
+		"charge_rect": _fixed_card_rect("charge"),
 		"journal_rect": Rect2(_table_journal_position, CARD_SIZE),
 	}
 
@@ -4452,7 +4621,7 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)
 	var cards: Array = []
 	var machine_cards := _get_machine_card_data(rect)
-	if not _is_dragging_table_card("bench_card", 0):
+	if _in_main_room() and not _is_dragging_table_card("bench_card", 0):
 		var bench_rect := Rect2(machine_cards["bench_rect"])
 		bench_rect.position += _get_card_feedback_offset("bench_card", 0)
 		cards.append({
@@ -4460,7 +4629,7 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 			"rect": bench_rect,
 			"z": bench_rect.end.y,
 		})
-	if not _is_dragging_table_card("route_card", 0):
+	if _in_main_room() and not _is_dragging_table_card("route_card", 0):
 		var route_rect := Rect2(machine_cards["route_rect"])
 		route_rect.position += _get_card_feedback_offset("route_card", 0)
 		cards.append({
@@ -4468,7 +4637,7 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 			"rect": route_rect,
 			"z": route_rect.end.y,
 		})
-	if not _is_dragging_table_card("charge_card", 0):
+	if _in_main_room() and not _is_dragging_table_card("charge_card", 0):
 		var charge_rect := Rect2(machine_cards["charge_rect"])
 		charge_rect.position += _get_card_feedback_offset("charge_card", 0)
 		cards.append({
@@ -4493,15 +4662,15 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 			"z": operator_rect.end.y,
 		})
 	if not _is_dragging_table_card("trash_card", 0):
-		var trash_rect := Rect2(_table_trash_position, CARD_SIZE)
+		var trash_rect := _fixed_card_rect("trash")
 		trash_rect.position += _get_card_feedback_offset("trash_card", 0)
 		cards.append({
 			"kind": "trash_card",
 			"rect": trash_rect,
 			"z": trash_rect.end.y,
 		})
-	if not _is_dragging_table_card("satellite_card", 0):
-		var satellite_rect := Rect2(_table_satellite_position, CARD_SIZE)
+	if _in_main_room() and not _is_dragging_table_card("satellite_card", 0):
+		var satellite_rect := _fixed_card_rect("satellite")
 		cards.append({
 			"kind": "satellite_card",
 			"rect": satellite_rect,
@@ -4541,6 +4710,9 @@ func _get_tape_hand_data(rect: Rect2) -> Dictionary:
 	_ensure_table_layout(rect)
 	var hand_zone: Rect2 = _get_table_workspace_rect(rect)
 	var programmed_slots: Array = []
+	if not _in_main_room():
+		# Tapes stay in the main room.
+		return {"hand_zone": hand_zone, "programmed_slots": [], "blank_slots": [], "recycle_hotspot": _fixed_card_rect("trash")}
 	var blank_slots: Array = []
 	for cartridge_variant in GameState.get_shelf_programmed_cartridges():
 		var cartridge: Dictionary = cartridge_variant
@@ -4556,7 +4728,7 @@ func _get_tape_hand_data(rect: Rect2) -> Dictionary:
 			"rect": Rect2(Vector2(_table_blank_positions.get(blank_index, hand_zone.position)), CARD_SIZE),
 			"filled": true,
 		})
-	var recycle_rect := Rect2(_table_trash_position, CARD_SIZE)
+	var recycle_rect := _fixed_card_rect("trash")
 	return {
 		"hand_zone": hand_zone,
 		"programmed_slots": programmed_slots,
@@ -4566,6 +4738,8 @@ func _get_tape_hand_data(rect: Rect2) -> Dictionary:
 
 func _get_table_drone_data(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)
+	if not _in_main_room():
+		return []  # drones stay in the main room
 	return WorkshopTableCardDataRuntimeData.build_table_drone_data(
 		GameState.bot_loadouts,
 		_table_drone_positions,

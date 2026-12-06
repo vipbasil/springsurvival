@@ -368,6 +368,16 @@
           "stealth": 0,
           "utility": 0
         }
+      },
+      "shovel": {
+        "type": "shovel",
+        "display_name": "Shovel",
+        "stats": {
+          "attack": 1,
+          "armor": 0,
+          "stealth": 0,
+          "utility": 1
+        }
       }
     }
   },
@@ -1373,7 +1383,12 @@
   "crafting": {
     "blueprint_seconds": 6.5,
     "recipe_seconds": {
-      "biomass_dry_rations": 90.0
+      "biomass_dry_rations": 90.0,
+      "shovel_room": 90.0
+    },
+    "requires_equipment": {
+      "_note": "Recipe result -> the instrument the operator must wear for the craft to start.",
+      "ROOM": "shovel"
     }
   },
   "study": {
@@ -1568,5 +1583,9 @@
       }
     },
     "scent_radius": 2.0
+  },
+  "rooms": {
+    "_note": "Rooms of the shelter (#21): dug by the operator with a SHOVEL. Digging is loud.",
+    "dig_noise": 12.0
   }
 }
