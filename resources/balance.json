@@ -470,6 +470,40 @@
         "feed_lasts": 3,
         "fertilised_quantity": 2,
         "leaves_waste": 0
+      },
+      "fermenting_jar": {
+        "label": "FERMENTING JAR",
+        "slots": [
+          "culture",
+          "food"
+        ],
+        "cultures": [
+          "bacteria"
+        ],
+        "foods": [
+          "vegetables",
+          "mushrooms"
+        ],
+        "_note": "Not alive: no feed, no starving. A BACTERIA starter stays in the brine; each batch eats food_per_batch of one food and gives PICKLES.",
+        "recipes": [
+          {
+            "culture": "bacteria",
+            "food": "vegetables",
+            "food_per_batch": 2,
+            "nights": 1,
+            "output": "pickles",
+            "quantity": 2
+          },
+          {
+            "culture": "bacteria",
+            "food": "mushrooms",
+            "food_per_batch": 2,
+            "nights": 1,
+            "output": "pickles",
+            "quantity": 2
+          }
+        ],
+        "leaves_waste": 0
       }
     }
   },
@@ -485,6 +519,10 @@
       },
       {
         "type": "algae_cake",
+        "energy": 3
+      },
+      {
+        "type": "pickles",
         "energy": 3
       },
       {

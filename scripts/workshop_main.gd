@@ -2054,6 +2054,7 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"FERTILISER": "fertiliser",
 		"VEGETABLES": "vegetables",
 		"SEEDS": "seeds",
+		"PICKLES": "pickles",
 		"MOULD": "mould",
 		"POWER UNIT": "power_unit",
 	}
@@ -2353,7 +2354,7 @@ func _on_map_gui_input(event: InputEvent):
 					top_identifier = str(top_card.get("structure_id", ""))
 				"material":
 					top_identifier = str(top_card.get("material_id", ""))
-			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "mushroom_bed"]
+			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "fermenting_jar", "mushroom_bed"]
 			if _is_card_locked_by_active_process(top_kind, top_identifier) and not allow_tank_abort:
 				_drag_candidate.clear()
 				return
@@ -2991,7 +2992,7 @@ func _get_tank_target(drop_rect: Rect2) -> Dictionary:
 			continue
 		var mechanism_id := str(card_info.get("mechanism_id", ""))
 		var mechanism_card: Dictionary = Dictionary(card_info.get("card_data", {}))
-		if mechanism_id.is_empty() or not (str(mechanism_card.get("type", "")) in ["tank", "mushroom_bed"]):
+		if mechanism_id.is_empty() or not (str(mechanism_card.get("type", "")) in ["tank", "mushroom_bed", "fermenting_jar"]):
 			continue
 		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), drop_rect, 0.30):
 			return card_info
@@ -3576,7 +3577,7 @@ func _draw_table_visual_card(card_info: Dictionary) -> void:
 			var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
 			if str(mechanism_card_state.get("type", "")) == "leak_detector":
 				mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
-			if str(mechanism_card_state.get("type", "")) in ["tank", "mushroom_bed"]:
+			if str(mechanism_card_state.get("type", "")) in ["tank", "mushroom_bed", "fermenting_jar"]:
 				mechanism_card_state["feed_warning"] = GameState.get_tank_feed_warning(str(mechanism_card_state.get("id", "")))
 			WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
 		"structure":

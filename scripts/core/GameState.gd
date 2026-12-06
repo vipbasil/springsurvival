@@ -164,6 +164,7 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"BARK TEA": {"type": "bark_tea", "display_name": "Bark Tea", "quantity": 1},
 	"MOULD": {"type": "mould", "display_name": "Mould", "quantity": 1},
 	"VEGETABLES": {"type": "vegetables", "display_name": "Vegetables", "quantity": 1},
+	"PICKLES": {"type": "pickles", "display_name": "Pickles", "quantity": 1},
 	"SEEDS": {"type": "seeds", "display_name": "Seeds", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
@@ -2257,7 +2258,7 @@ func _is_scientist_research_subject(subject_kind: String, subject_type: String) 
 	if subject_kind == "material":
 		return subject_type in ["medicine", "growth_medium", "bacteria", "fertiliser", "biomass", "mushrooms", "algae", "mealworms"]
 	if subject_kind == "mechanism":
-		return subject_type in ["tank", "leak_detector", "mushroom_bed"]
+		return subject_type in ["tank", "leak_detector", "mushroom_bed", "fermenting_jar"]
 	return false
 
 func get_bot_equipment_totals(bot_index: int) -> Dictionary:
@@ -4114,7 +4115,7 @@ func _normalize_saved_shelter_leaks(entry: Dictionary) -> Dictionary:
 	return ShelterLeakRulesData.normalize(entry)
 
 func _is_mechanism_card_type(card_type: String) -> bool:
-	return card_type in ["tank", "leak_detector", "mushroom_bed"]
+	return card_type in ["tank", "leak_detector", "mushroom_bed", "fermenting_jar"]
 
 func _default_dog_card(entry: Dictionary = {}) -> Dictionary:
 	var max_energy := maxi(int(entry.get("max_energy", DOG_MAX_ENERGY)), DOG_MAX_ENERGY)
@@ -5229,6 +5230,7 @@ func _resolve_night() -> Dictionary:
 		if not had_waste and not waste_card.is_empty():
 			new_cards.append({"id": str(waste_card.get("id", "")), "near": "operator"})
 	_resolve_mushroom_beds_night(lines, new_cards)
+	_resolve_jars_night(lines, new_cards)
 	_resolve_mould_night(lines, new_cards, waste_left_out)
 	_resolve_steeping_night(lines, new_cards)
 	_regrow_valley(day)
@@ -5409,6 +5411,49 @@ func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> voi
 		bed["tank_nights"] = done
 		bed["tank_slots"] = slots
 		crafted_cards[bed_index] = bed
+
+## FERMENTING JAR (#13): the only cooking. A BACTERIA starter in brine turns
+## VEGETABLES or MUSHROOMS into PICKLES overnight: a stronger meal that keeps
+## and is safe to eat (no raw-food sickness). Not alive: nothing to feed.
+func _resolve_jars_night(lines: Array[String], new_cards: Array) -> void:
+	for jar_index in range(crafted_cards.size()):
+		var jar: Dictionary = Dictionary(crafted_cards[jar_index]).duplicate(true)
+		if str(jar.get("type", "")) != "fermenting_jar":
+			continue
+		var slots := MachineRulesData.normalize_slots("fermenting_jar", Dictionary(jar.get("tank_slots", {})))
+		var culture: Dictionary = Dictionary(slots.get("culture", {}))
+		var food: Dictionary = Dictionary(slots.get("food", {})).duplicate(true)
+		var recipe := MachineRulesData.jar_recipe("fermenting_jar", str(culture.get("type", "")), str(food.get("type", "")))
+		if recipe.is_empty() or int(food.get("quantity", 0)) < int(recipe.get("food_per_batch", 1)):
+			jar["tank_nights"] = 0
+			crafted_cards[jar_index] = jar
+			continue
+		var done := int(jar.get("tank_nights", 0)) + 1
+		if done >= int(recipe.get("nights", 1)):
+			done = 0
+			food["quantity"] = int(food.get("quantity", 0)) - int(recipe.get("food_per_batch", 1))
+			slots["food"] = {} if int(food.get("quantity", 0)) <= 0 else food
+			var made := _add_material_card({"type": str(recipe.get("output", "pickles")), "quantity": int(recipe.get("quantity", 1)), "source_recipe_id": "fermenting_jar"})
+			if not made.is_empty():
+				new_cards.append({"id": str(made.get("id", "")), "near": "tank:%s" % str(jar.get("id", ""))})
+				bump_campaign_stat("jar_batches")
+				lines.append("Fermenting jar: +%d %s" % [int(made.get("quantity", 1)), _default_material_display_name(str(recipe.get("output", ""))).to_upper()])
+		jar["tank_nights"] = done
+		jar["tank_slots"] = slots
+		crafted_cards[jar_index] = jar
+
+func _get_jar_warning(jar: Dictionary) -> String:
+	var slots := MachineRulesData.normalize_slots("fermenting_jar", Dictionary(jar.get("tank_slots", {})))
+	var culture: Dictionary = Dictionary(slots.get("culture", {}))
+	var food: Dictionary = Dictionary(slots.get("food", {}))
+	if culture.is_empty():
+		return "NEEDS BACTERIA"
+	if food.is_empty():
+		return "NEEDS FOOD"
+	var recipe := MachineRulesData.jar_recipe("fermenting_jar", str(culture.get("type", "")), str(food.get("type", "")))
+	if int(food.get("quantity", 0)) < int(recipe.get("food_per_batch", 1)):
+		return "NEEDS %d %s" % [int(recipe.get("food_per_batch", 1)), _default_material_display_name(str(food.get("type", ""))).to_upper()]
+	return ""
 
 ## How many nights the food on the table lasts for the operator and the dogs.
 ## Bone is dog food only; dogs eat rations when the bone runs out.
@@ -7319,6 +7364,12 @@ func _get_craft_result_spec(result_name: String) -> Dictionary:
 			"type": "mushroom_bed",
 			"display_name": "Mushroom Bed",
 		}
+	if normalized == "FERMENTING JAR":
+		return {
+			"kind": "mechanism",
+			"type": "fermenting_jar",
+			"display_name": "Fermenting Jar",
+		}
 	return {
 		"kind": "structure",
 		"type": _result_name_to_type(normalized),
@@ -7394,6 +7445,10 @@ func insert_card_into_tank(tank_id: String, source_kind: String, card_id: String
 			message = "Tank loaded. It needs a process blueprint: study the TANK on the JOURNAL, then COPY one"
 		elif not missing.is_empty():
 			message = "Tank loaded. Still needs %s" % " and ".join(missing)
+	elif machine_type == "fermenting_jar":
+		var jar_warning := _get_jar_warning(tank_card)
+		if not jar_warning.is_empty():
+			message = "%s loaded. %s" % [machine_label, jar_warning.capitalize()]
 	elif Dictionary(tank_slots.get("culture", {})).is_empty():
 		message = "%s loaded. It needs MUSHROOMS as spawn" % machine_label
 	return {
@@ -7501,6 +7556,8 @@ func get_tank_feed_warning(tank_id: String) -> String:
 	var machine_type := str(tank.get("type", ""))
 	if machine_type == "mushroom_bed":
 		return _get_bed_feed_warning(tank)
+	if machine_type == "fermenting_jar":
+		return _get_jar_warning(tank)
 	var slots := _normalize_saved_tank_slots(Dictionary(tank.get("tank_slots", {})))
 	var culture: Dictionary = Dictionary(slots.get("culture", {}))
 	if culture.is_empty():
@@ -7539,6 +7596,14 @@ func get_active_tank_batches() -> Array:
 			var bed_batch := _get_bed_batch(tank, into_day)
 			if not bed_batch.is_empty():
 				batches.append(bed_batch)
+			continue
+		if str(tank.get("type", "")) == "fermenting_jar":
+			if _get_jar_warning(tank).is_empty():
+				var jar_slots := MachineRulesData.normalize_slots("fermenting_jar", Dictionary(tank.get("tank_slots", {})))
+				var jar_recipe := MachineRulesData.jar_recipe("fermenting_jar", str(Dictionary(jar_slots.get("culture", {})).get("type", "")), str(Dictionary(jar_slots.get("food", {})).get("type", "")))
+				var jar_needed := maxi(int(jar_recipe.get("nights", 1)), 1)
+				var jar_done := mini(int(tank.get("tank_nights", 0)), jar_needed - 1)
+				batches.append({"tank_id": str(tank.get("id", "")), "process_id": "fermenting_jar", "display_name": "Pickles", "duration": float(jar_needed) * DAY_LENGTH_SECONDS, "remaining": maxf(float(jar_needed - jar_done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0)})
 			continue
 		if str(tank.get("type", "")) != "tank":
 			continue
