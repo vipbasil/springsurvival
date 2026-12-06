@@ -244,7 +244,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "WASTE",
-				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. MUSHROOMS eat it: in a MUSHROOM BED they fruit, in a TANK they slowly turn it into BIOMASS (1 a scrap a night, 1 BIOMASS every 3 nights).",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. MUSHROOMS eat it: in a MUSHROOM BED they fruit, in a TANK they turn it into BIOMASS (1 scrap a night, 9 BIOMASS every 3 nights).",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bone":

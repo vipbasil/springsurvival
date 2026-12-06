@@ -420,7 +420,7 @@
         "feed_type": "waste",
         "result_type": "biomass",
         "display_name": "Biomass",
-        "quantity": 1,
+        "quantity": 9,
         "duration": 36.0,
         "feed_consumed": true
       }
