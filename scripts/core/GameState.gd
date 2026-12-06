@@ -390,7 +390,7 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"ALGAE": {"type": "algae", "display_name": "Algae", "quantity": 1},
 	"BACTERIA": {"type": "bacteria", "display_name": "Bacteria", "quantity": 1},
 	"MEALWORMS": {"type": "mealworms", "display_name": "Mealworms", "quantity": 1},
-	"BONE MEAL": {"type": "bone_meal", "display_name": "Bone Meal", "quantity": 1},
+	"FERTILISER": {"type": "fertiliser", "display_name": "Fertiliser", "quantity": 1},
 	"FIBER": {"type": "fiber", "display_name": "Fiber", "quantity": 1},
 	"PAPER": {"type": "paper", "display_name": "Paper", "quantity": 1},
 }
@@ -2523,7 +2523,7 @@ func _get_operator_research_bonus(subject_kind: String, subject_type: String) ->
 
 func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
-		return subject_type in ["biomass", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "bone_meal", "hide", "bone"]
+		return subject_type in ["biomass", "growth_medium", "mushrooms", "algae", "bacteria", "mealworms", "fertiliser", "hide", "bone"]
 	if subject_kind == "enemy":
 		return subject_type in ["wolf_pack", "grizzly"]
 	if subject_kind == "location":
@@ -2556,7 +2556,7 @@ func _is_military_research_subject(subject_kind: String, subject_type: String) -
 
 func _is_scientist_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
-		return subject_type in ["medicine", "growth_medium", "bacteria", "bone_meal", "biomass", "mushrooms", "algae", "mealworms"]
+		return subject_type in ["medicine", "growth_medium", "bacteria", "fertiliser", "biomass", "mushrooms", "algae", "mealworms"]
 	if subject_kind == "mechanism":
 		return subject_type in ["tank", "leak_detector", "mushroom_bed"]
 	return false
@@ -3535,7 +3535,7 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 const STUDY_STEPS_BY_KIND := {"material": 3, "tape": 3, "resource": 3, "equipment": 4, "machine": 4, "location": 5, "drone": 5, "mechanism": 6, "structure": 6, "enemy": 7}
 const STUDY_ACCIDENT_CHANCE := {"safe": 0.0, "risky": 0.08, "dangerous": 0.15}
 const STUDY_RISKY_TYPES := {
-	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "bone_meal"],
+	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "fertiliser"],
 	"equipment": ["rifle", "shock_baton"],
 	"location": ["facility", "bunker", "dump", "nest"],
 }
@@ -5317,6 +5317,15 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 		slots["culture"] = culture
 		if culture_type in TankProcessRulesData.WASTE_CULTURES:
 			waste += 1
+		if TankProcessRulesData.FERTILISER_CULTURES.has(culture_type):
+			var fertiliser_nights := int(tank.get("fertiliser_nights", 0)) + 1
+			if fertiliser_nights >= int(TankProcessRulesData.FERTILISER_CULTURES[culture_type]):
+				fertiliser_nights = 0
+				var fertiliser := _add_material_card({"type": "fertiliser", "quantity": 1, "source_recipe_id": "tank_fertiliser"})
+				if not fertiliser.is_empty():
+					new_cards.append({"id": str(fertiliser.get("id", "")), "near": "tank:%s" % str(tank.get("id", ""))})
+					lines.append("Tank: +1 FERTILISER")
+			tank["fertiliser_nights"] = fertiliser_nights
 		var spec := TankProcessRulesData.process_for_culture_and_recipe(slots)
 		if spec.is_empty():
 			tank["tank_nights"] = 0
@@ -5389,7 +5398,7 @@ func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> voi
 		var done := int(bed.get("tank_nights", 0)) + 1
 		if done >= MachineRulesData.nights_needed("mushroom_bed"):
 			done = 0
-			# BONE MEAL: eaten one a flush, for a bigger flush.
+			# FERTILISER: eaten one a flush, for a bigger flush.
 			var quantity := int(rules.get("output_quantity", 1))
 			var fertiliser: Dictionary = Dictionary(slots.get("fertiliser", {})).duplicate(true)
 			if int(fertiliser.get("quantity", 0)) > 0:
@@ -6317,10 +6326,14 @@ func _normalize_saved_material_cards(cards: Array) -> Array:
 		if typeof(entry) != TYPE_DICTIONARY:
 			continue
 		var material_type := str(entry.get("type", "metal"))
+		var display_name := str(entry.get("display_name", _default_material_display_name(material_type)))
+		if MachineRulesData.LEGACY_MATERIAL_TYPES.has(material_type):
+			material_type = str(MachineRulesData.LEGACY_MATERIAL_TYPES[material_type])
+			display_name = _default_material_display_name(material_type)
 		var normalized_material := {
 			"id": str(entry.get("id", "")),
 			"type": material_type,
-			"display_name": str(entry.get("display_name", _default_material_display_name(material_type))),
+			"display_name": display_name,
 			"quantity": maxi(int(entry.get("quantity", 1)), 1),
 			"source_enemy_type": str(entry.get("source_enemy_type", "")),
 		}
@@ -6408,6 +6421,7 @@ func _normalize_saved_crafted_cards(cards: Array) -> Array:
 			"tank_batch": {},
 			"tank_nights": maxi(int(entry.get("tank_nights", 0)), 0),
 			"feed_nights_left": maxi(int(entry.get("feed_nights_left", 0)), 0),
+			"fertiliser_nights": maxi(int(entry.get("fertiliser_nights", 0)), 0),
 			"tank_slots": MachineRulesData.normalize_slots(result_type, Dictionary(entry.get("tank_slots", {}))),
 			"captive_enemy": _normalize_saved_captive_enemy(Dictionary(entry.get("captive_enemy", {}))),
 	})

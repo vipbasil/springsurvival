@@ -15,14 +15,14 @@ const MACHINES := {
 	},
 	## A steel crate of compost. Mushroom spawn lives on scraps: one WASTE
 	## (or BIOMASS) feeds it for 3 nights, from its slot or else from the
-	## table. It fruits every 2 fed nights; with BONE MEAL in its slot it eats
+	## table. It fruits every 2 fed nights; with FERTILISER in its slot it eats
 	## one at the flush and gives 2 MUSHROOMS instead of 1. Quiet, leaves no waste.
 	"mushroom_bed": {
 		"label": "MUSHROOM BED",
 		"slots": ["culture", "feed", "fertiliser"],
 		"cultures": ["mushrooms"],
 		"feeds": ["waste", "biomass"],
-		"fertilisers": ["bone_meal"],
+		"fertilisers": ["fertiliser"],
 		"eats_table": "waste",
 		"output": "mushrooms",
 		"output_quantity": 1,
@@ -34,6 +34,9 @@ const MACHINES := {
 }
 
 const STARVE_NIGHTS := 2
+
+## Materials renamed since older saves: BONE MEAL is now the common FERTILISER.
+const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser"}
 
 static func is_machine(card_type: String) -> bool:
 	return MACHINES.has(card_type)
@@ -75,7 +78,11 @@ static func normalize_slots(card_type: String, entry: Dictionary) -> Dictionary:
 		return TankProcessRulesData.normalize_slots(entry)
 	var slots := default_slots(card_type)
 	for slot_name in slots.keys():
-		slots[slot_name] = Dictionary(entry.get(slot_name, {})).duplicate(true)
+		var held := Dictionary(entry.get(slot_name, {})).duplicate(true)
+		if LEGACY_MATERIAL_TYPES.has(str(held.get("type", ""))):
+			held["type"] = str(LEGACY_MATERIAL_TYPES[str(held.get("type", ""))])
+			held["display_name"] = str(held.get("type", "")).capitalize()
+		slots[slot_name] = held
 	return slots
 
 ## Fed nights one output takes.

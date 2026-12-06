@@ -172,15 +172,15 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MEALWORMS",
-				"description": "Insect protein stock. Useful for dense biomass conversion and compact food-chain processes.",
+				"description": "Insect protein stock. In a TANK they eat BIOMASS and turn it into DRY RATIONS; fed, they also leave FERTILISER, their droppings, every 3 nights.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
-		"bone_meal":
+		"fertiliser":
 			return {
 				"subject_kind": "material",
 				"subject_type": material_type,
-				"title": "BONE MEAL",
-				"description": "Ground bone: a fertiliser. In a MUSHROOM BED it makes each flush bigger: 2 MUSHROOMS instead of 1, one bone meal a flush.",
+				"title": "FERTILISER",
+				"description": "What a crop needs beyond its feed: ground BONE (2 make one) or the droppings fed MEALWORMS leave in a TANK every 3 nights. In a MUSHROOM BED it makes each flush 2 MUSHROOMS instead of 1, one a flush.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"hide":
@@ -736,8 +736,8 @@ const HOW_IT_WORKS := {
 	"route": "Drop a drone with a loaded tape on the ROUTE TABLE to send it out. The tape decides where it walks and what it does there.",
 	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
 	"trash": "Drop a card here to throw it away. It is gone for good.",
-	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Two hungry nights kill it. Double-click the tank to take everything back.",
-	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. BONE MEAL in its slot makes the flush 2 instead of 1, one bone meal a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
+	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. Two hungry nights kill it. Double-click the tank to take everything back.",
+	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. FERTILISER in its slot makes the flush 2 instead of 1, one a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
 	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",

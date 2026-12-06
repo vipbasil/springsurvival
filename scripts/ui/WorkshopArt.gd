@@ -148,7 +148,7 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"GROWTH MEDIUM": "growth_medium",
 	"DRY RATIONS": "dry_rations",
 	"MEDICINE": "medicine",
-	"BONE MEAL": "bone_meal",
+	"FERTILISER": "fertiliser",
 }
 const BLUEPRINT_ENEMY_TOKENS := {
 	"SURVEILLANCE DRONE": "surveillance_drone",
@@ -232,7 +232,7 @@ static var _material_growth_medium_art: Texture2D = null
 static var _material_algae_art: Texture2D = null
 static var _material_bacteria_art: Texture2D = null
 static var _material_mealworms_art: Texture2D = null
-static var _material_bone_meal_art: Texture2D = null
+static var _material_fertiliser_art: Texture2D = null
 static var _material_fiber_art: Texture2D = null
 static var _material_paper_art: Texture2D = null
 static var _material_metal_art: Texture2D = null
@@ -787,10 +787,10 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_mealworms_art == null:
 				_material_mealworms_art = load_svg_texture("res://assets/cards/mealworms.svg")
 			return _material_mealworms_art
-		"bone_meal":
-			if _material_bone_meal_art == null:
-				_material_bone_meal_art = load_svg_texture("res://assets/cards/bone_meal.svg")
-			return _material_bone_meal_art
+		"fertiliser":
+			if _material_fertiliser_art == null:
+				_material_fertiliser_art = load_svg_texture("res://assets/cards/bone_meal.svg")
+			return _material_fertiliser_art
 		"paper":
 			if _material_paper_art == null:
 				_material_paper_art = load_svg_texture("res://assets/cards/paper.svg")
@@ -1586,7 +1586,7 @@ static func _get_tank_meta_text(card_data: Dictionary) -> String:
 	var status_token := "RUN" if not Dictionary(card_data.get("tank_batch", {})).is_empty() else "IDLE"
 	return "%s %s %s %s" % [culture_token, feed_token, recipe_token, status_token]
 
-## SPAWN · fed nights left · FEED · FERTILISER, e.g. "SPAWN FED2 WST3 BM2".
+## SPAWN · fed nights left · FEED · FERTILISER, e.g. "SPAWN FED2 WST3 FRT2".
 static func _get_bed_meta_text(card_data: Dictionary) -> String:
 	var slots := Dictionary(card_data.get("tank_slots", {}))
 	var culture := Dictionary(slots.get("culture", {}))
@@ -1599,7 +1599,7 @@ static func _get_bed_meta_text(card_data: Dictionary) -> String:
 	if not feed.is_empty():
 		parts.append("%s%d" % ["WST" if str(feed.get("type", "")) == "waste" else "BIO", int(feed.get("quantity", 1))])
 	if not fertiliser.is_empty():
-		parts.append("BM%d" % int(fertiliser.get("quantity", 0)))
+		parts.append("FRT%d" % int(fertiliser.get("quantity", 0)))
 	return " ".join(parts)
 
 static func draw_crafted_card(canvas: Control, rect: Rect2, card_data: Dictionary) -> void:

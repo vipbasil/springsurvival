@@ -2029,7 +2029,7 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"ALGAE": "algae",
 		"BACTERIA": "bacteria",
 		"MEALWORMS": "mealworms",
-		"BONE MEAL": "bone_meal",
+		"FERTILISER": "fertiliser",
 		"POWER UNIT": "power_unit",
 	}
 	if not material_map.has(material_name):

@@ -62,6 +62,9 @@ const PROCESS_NIGHTS := {"rations_cycle": 2, "medicine_cycle": 2, "biomass_cycle
 const MEDIUM_NIGHTS := 2
 const STARVE_NIGHTS := 2
 const WASTE_CULTURES := ["mealworms", "bacteria"]
+## Fed mealworms also leave FERTILISER (their droppings): one every this
+## many fed nights, whatever the tank is making.
+const FERTILISER_CULTURES := {"mealworms": 3}
 
 static func feed_for_culture(culture_type: String) -> String:
 	return str(CULTURE_FEED.get(culture_type, ""))

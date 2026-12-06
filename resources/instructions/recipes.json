@@ -16,7 +16,7 @@
     {"id": "mushrooms_shelter_panel", "result": "SHELTER PANEL", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "FIBER x2"]}
   ],
   "material_bone": [
-    {"id": "bone_bone_meal", "result": "BONE MEAL", "parts": ["BLUEPRINT", "OPERATOR", "BONE x2"]}
+    {"id": "bone_bone_meal", "result": "FERTILISER", "parts": ["BLUEPRINT", "OPERATOR", "BONE x2"]}
   ],
   "location_facility": [
     {"id": "facility_tool_chest", "result": "TOOL CHEST", "parts": ["BLUEPRINT", "OPERATOR", "FACILITY", "METAL x1", "HIDE x1"]},
