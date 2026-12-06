@@ -2,14 +2,11 @@ extends RefCounted
 
 class_name ShelterLeakRules
 
-const MAX_VALUE := 100.0
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
+static var MAX_VALUE: float = BalanceData.num("shelter.leak_max")
 const CHANNELS := ["trace", "noise", "waste", "heat"]
-const DECAY_PER_SECOND := {
-	"trace": 0.08,
-	"noise": 0.22,
-	"waste": 0.05,
-	"heat": 0.12,
-}
+static var DECAY_PER_SECOND: Dictionary = BalanceData.table("shelter.leak_decay_per_second")
 
 static func default_profile() -> Dictionary:
 	var defaults := {}

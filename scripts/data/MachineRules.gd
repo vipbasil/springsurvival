@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 ## Slow machines that live by nights (#13): the TANK and the MUSHROOM BED.
 ## Each has named slots that take cards; GameState runs them at night
 ## (_resolve_machines_night). The tank's cultures and processes stay in
@@ -8,32 +10,9 @@ extends RefCounted
 
 const TankProcessRulesData = preload("res://scripts/data/TankProcessRules.gd")
 
-const MACHINES := {
-	"tank": {
-		"label": "TANK",
-		"slots": ["culture", "feed", "recipe"],
-	},
-	## A steel crate of compost. Mushroom spawn lives on scraps: one WASTE
-	## (or BIOMASS) feeds it for 3 nights, from its slot or else from the
-	## table. It fruits every 2 fed nights; with FERTILISER in its slot it eats
-	## one at the flush and gives 2 MUSHROOMS instead of 1. Quiet, leaves no waste.
-	"mushroom_bed": {
-		"label": "MUSHROOM BED",
-		"slots": ["culture", "feed", "fertiliser"],
-		"cultures": ["mushrooms"],
-		"feeds": ["waste", "biomass"],
-		"fertilisers": ["fertiliser"],
-		"eats_table": "waste",
-		"output": "mushrooms",
-		"output_quantity": 1,
-		"nights": 2,
-		"feed_lasts": 3,
-		"fertilised_quantity": 2,
-		"leaves_waste": 0,
-	},
-}
+static var MACHINES: Dictionary = BalanceData.table("machines.simple")
 
-const STARVE_NIGHTS := 2
+static var STARVE_NIGHTS: int = BalanceData.count("machines.starve_nights")
 
 ## Materials renamed since older saves: BONE MEAL is now the common FERTILISER.
 const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser"}

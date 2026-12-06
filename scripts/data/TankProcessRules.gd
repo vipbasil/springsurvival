@@ -2,61 +2,9 @@ extends RefCounted
 
 class_name TankProcessRules
 
-const PROCESS_SPECS := {
-	"fiber_cycle": {
-		"recipe_result": "FIBER",
-		"culture_type": "algae",
-		"feed_type": "growth_medium",
-		"result_type": "fiber",
-		"display_name": "Fiber",
-		"quantity": 1,
-		"duration": 36.0,
-		"feed_consumed": false,
-	},
-	"medicine_cycle": {
-		"recipe_result": "MEDICINE",
-		"culture_type": "bacteria",
-		"feed_type": "biomass",
-		"result_type": "medicine",
-		"display_name": "Medicine",
-		"quantity": 1,
-		"duration": 54.0,
-		"feed_consumed": true,
-	},
-	"rations_cycle": {
-		"recipe_result": "DRY RATIONS",
-		"culture_type": "mealworms",
-		"feed_type": "biomass",
-		"result_type": "dry_rations",
-		"display_name": "Dry Rations",
-		"quantity": 1,
-		"duration": 18.0,
-		"feed_consumed": true,
-	},
-	## MOULD (#19): bread mould, the penicillin kind, grown on GROWTH MEDIUM;
-	## what it leaks into the medium is the drug. Slower than BACTERIA, but
-	## it lives on medium instead of eating BIOMASS.
-	"mould_medicine_cycle": {
-		"recipe_result": "MEDICINE",
-		"culture_type": "mould",
-		"feed_type": "growth_medium",
-		"result_type": "medicine",
-		"display_name": "Medicine",
-		"quantity": 1,
-		"duration": 54.0,
-		"feed_consumed": false,
-	},
-	"biomass_cycle": {
-		"recipe_result": "BIOMASS",
-		"culture_type": "mushrooms",
-		"feed_type": "growth_medium",
-		"result_type": "biomass",
-		"display_name": "Biomass",
-		"quantity": 1,
-		"duration": 36.0,
-		"feed_consumed": false,
-	},
-}
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
+static var PROCESS_SPECS: Dictionary = BalanceData.table("machines.tank_processes")
 
 const RECIPE_RESULT_TO_PROCESS := {
 	"FIBER": "fiber_cycle",
@@ -71,13 +19,13 @@ const CULTURE_TYPES := ["algae", "bacteria", "mealworms", "mushrooms", "mould"]
 ## many fed nights one output takes, how long one GROWTH MEDIUM lasts, and
 ## which cultures leave WASTE.
 const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "growth_medium", "mould": "growth_medium"}
-const PROCESS_NIGHTS := {"rations_cycle": 2, "medicine_cycle": 2, "biomass_cycle": 1, "fiber_cycle": 1, "mould_medicine_cycle": 3}
-const MEDIUM_NIGHTS := 2
-const STARVE_NIGHTS := 2
+static var PROCESS_NIGHTS: Dictionary = BalanceData.table("machines.tank_process_nights")
+static var MEDIUM_NIGHTS: int = BalanceData.count("machines.medium_nights")
+static var STARVE_NIGHTS: int = BalanceData.count("machines.starve_nights")
 const WASTE_CULTURES := ["mealworms", "bacteria"]
 ## Fed mealworms also leave FERTILISER (their droppings): one every this
 ## many fed nights, whatever the tank is making.
-const FERTILISER_CULTURES := {"mealworms": 3}
+static var FERTILISER_CULTURES: Dictionary = BalanceData.table("machines.fertiliser_culture_nights")
 
 static func feed_for_culture(culture_type: String) -> String:
 	return str(CULTURE_FEED.get(culture_type, ""))

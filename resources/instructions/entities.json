@@ -261,6 +261,18 @@
       "role": "stored food supply"
     },
     {
+      "id": "vegetables",
+      "label": "Vegetables",
+      "card_kind": "material",
+      "role": "garden crop: a raw meal"
+    },
+    {
+      "id": "seeds",
+      "label": "Seeds",
+      "card_kind": "material",
+      "role": "sows a garden; found at fields and caches, kept back at harvest"
+    },
+    {
       "id": "mould",
       "label": "Mould",
       "card_kind": "material",
@@ -406,6 +418,12 @@
       "label": "Field",
       "card_kind": "location",
       "generated_by_scan": true
+    },
+    {
+      "id": "garden",
+      "label": "Garden",
+      "card_kind": "location",
+      "role": "a field the operator cleared and sowed: vegetables by nights"
     },
     {
       "id": "dump",

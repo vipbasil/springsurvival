@@ -1,5 +1,7 @@
 extends Node
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
 const EngineRules = preload("res://scripts/data/EngineRules.gd")
@@ -29,27 +31,27 @@ const RUNS_DIR := "user://runs"
 const RUN_BACKUP_DIR := "user://runs/backup"
 const ARK_ARCHIVE_PATH := "user://ark_archive.json"
 const LEGACY_SAVE_PATH := "user://programmed_cartridges.json"
-const PROGRAMMED_CARTRIDGE_CAPACITY := 8
-const BLANK_CARTRIDGE_SLOT_COUNT := 4
-const BOT_POWER_CAPACITY := 200
-const CHARGE_MACHINE_TRANSFER_UNITS := 50
-const UNIT_EQUIPMENT_SLOT_COUNT := 3
-const OPERATOR_MAX_ENERGY := 12
-const OPERATOR_MAX_HP := 6
+static var PROGRAMMED_CARTRIDGE_CAPACITY: int = BalanceData.count("tapes.programmed_capacity")
+static var BLANK_CARTRIDGE_SLOT_COUNT: int = BalanceData.count("tapes.blank_slots")
+static var BOT_POWER_CAPACITY: int = BalanceData.count("drones.power_capacity")
+static var CHARGE_MACHINE_TRANSFER_UNITS: int = BalanceData.count("drones.charge_transfer_units")
+static var UNIT_EQUIPMENT_SLOT_COUNT: int = BalanceData.count("equipment.slots_per_unit")
+static var OPERATOR_MAX_ENERGY: int = BalanceData.count("operator.max_energy")
+static var OPERATOR_MAX_HP: int = BalanceData.count("operator.max_hp")
 ## The day timer: a day lasts DAY_LENGTH_SECONDS of unpaused play. When it
 ## ends, the operator and every dog eat one meal from the table, first type
 ## first; whoever goes without loses 1 HP.
-const DAY_LENGTH_SECONDS := 180.0
+static var DAY_LENGTH_SECONDS: float = BalanceData.num("time.day_length_seconds")
 ## Raw MUSHROOMS are a small meal, eaten last (#13).
-const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "algae_cake", "energy": 3}, {"type": "mushrooms", "energy": 2}]
-const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
-const DOG_MAX_ENERGY := 8
-const DOG_MAX_HP := 5
-const DOG_BASE_ATTACK := 2
-const DOG_BASE_ARMOR := 0
-const CHARGE_WORK_COST := 2
+static var OPERATOR_MEALS: Array = BalanceData.list("food.operator_meals")
+static var DOG_MEALS: Array = BalanceData.list("food.dog_meals")
+static var DOG_MAX_ENERGY: int = BalanceData.count("dogs.max_energy")
+static var DOG_MAX_HP: int = BalanceData.count("dogs.max_hp")
+static var DOG_BASE_ATTACK: int = BalanceData.count("dogs.base_attack")
+static var DOG_BASE_ARMOR: int = BalanceData.count("dogs.base_armor")
+static var CHARGE_WORK_COST: int = BalanceData.count("drones.charge_work_cost")
 const MAX_PREDICTION_STEPS := 64
-const TANK_PROCESS_DEFAULT_DURATION := 18.0
+static var TANK_PROCESS_DEFAULT_DURATION: float = BalanceData.num("machines.tank_default_duration")
 const LOCATION_NAME_CORPUS := [
 	"watchtower",
 	"waystation",
@@ -73,204 +75,13 @@ const LOCATION_NAME_CORPUS := [
 	"vaultgate",
 ]
 const START_BOT_TYPES := ["spider", "butterfly"]
-const START_OPERATOR_PROFILES := [
-	{
-		"id": "lera",
-		"name": "OP. LERA",
-		"focus": "MECHANIC / SALVAGE",
-		"summary": "Machine-biased operator with stronger technical research and lower leak pressure from machine work.",
-		"specialization": "mechanic",
-		"signature": "better machine research, lower machine heat/trace",
-		"starting_equipment": "tool_kit",
-		"extra_materials": [{"type": "paper", "quantity": 1}],
-		"known_subjects": ["material_paper"],
-	},
-	{
-		"id": "mira",
-		"name": "OP. MIRA",
-		"focus": "RANGER / ANIMALS",
-		"summary": "Field-biased ranger with better biology research, stronger tamed dogs, and lower trace outside.",
-		"specialization": "ranger",
-		"signature": "better taming, stronger dogs, lower trace/noise",
-		"starting_equipment": "hide_cloak",
-		"extra_materials": [{"type": "biomass", "quantity": 1}, {"type": "fiber", "quantity": 1}],
-		"known_subjects": ["material_mushrooms"],
-	},
-	{
-		"id": "dren",
-		"name": "OP. DREN",
-		"focus": "MILITARY / SECURITY",
-		"summary": "Combat-biased operator with stronger baseline attack and armor plus better hostile capture handling.",
-		"specialization": "military",
-		"signature": "better base combat and hostile capture odds",
-		"starting_equipment": "knife",
-		"extra_materials": [{"type": "metal", "quantity": 1}],
-		"known_subjects": ["material_metal", "structure_tool_chest", "structure_brood_cage"],
-	},
-	{
-		"id": "vega",
-		"name": "OP. VEGA",
-		"focus": "SCIENTIST / MEDTECH",
-		"summary": "Research-biased scientist with safer failed experiments and stronger medtech discovery.",
-		"specialization": "scientist",
-		"signature": "research failures cause no accident penalties",
-		"starting_equipment": "",
-		"extra_materials": [{"type": "growth_medium", "quantity": 1}, {"type": "paper", "quantity": 1}],
-		"known_subjects": ["material_medicine", "material_growth_medium"],
-	},
-]
+static var START_OPERATOR_PROFILES: Array = BalanceData.list("operator.profiles")
 const STARTER_DISCOVERED_SUBJECT_KEYS := ["location_field", "location_pond", "material_fiber", "material_biomass"]
 
-const ENEMY_TYPE_DEFS := {
-	"grizzly": {
-		"label": "Grizzly",
-		"attack": 4,
-		"hp": 7,
-		"threat_level": 4,
-	},
-	"infantry_drone": {
-		"label": "Infantry Drone",
-		"attack": 3,
-		"hp": 5,
-		"armor": 1,
-		"threat_level": 3,
-	},
-	"stalker": {
-		"label": "Stalker",
-		"attack": 2,
-		"hp": 4,
-		"threat_level": 2,
-	},
-	"surveillance_drone": {
-		"label": "Surveillance Drone",
-		"attack": 1,
-		"hp": 3,
-		"threat_level": 1,
-	},
-	"warden": {
-		"label": "Warden",
-		"attack": 6,
-		"hp": 12,
-		"armor": 4,
-		"threat_level": 6,
-	},
-	"wolf_pack": {
-		"label": "Wolf Pack",
-		"attack": 2,
-		"hp": 4,
-		"threat_level": 2,
-	},
-}
-const LOCATION_SCAVENGE_TABLES := {
-	"pond": [
-		{"kind": "material", "type": "biomass", "weight": 45, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "algae", "weight": 35, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "mushrooms", "weight": 20, "quantity_min": 1, "quantity_max": 1},
-	],
-	"crater": [
-		{"kind": "material", "type": "metal", "weight": 45, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "bone", "weight": 30, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "biomass", "weight": 25, "quantity_min": 1, "quantity_max": 1},
-	],
-	"tower": [
-		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "power", "weight": 20},
-		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 15},
-		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 15},
-		{"kind": "equipment", "type": "plate_mail", "result": "PLATE MAIL", "display_name": "Plate Mail", "weight": 15},
-	],
-	"surveillance_zone": [
-		{"kind": "material", "type": "metal", "weight": 55, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "power", "weight": 35},
-		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 10},
-	],
-	"facility": [
-		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 3},
-		{"kind": "power", "weight": 20},
-		{"kind": "material", "type": "dry_rations", "weight": 20, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "mushrooms", "weight": 15, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "algae", "weight": 10, "quantity_min": 1, "quantity_max": 1},
-	],
-	"bunker": [
-		{"kind": "material", "type": "paper", "weight": 18, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "metal", "weight": 18, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "power", "weight": 14},
-		{"kind": "material", "type": "medicine", "weight": 10, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "dry_rations", "weight": 10, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "mushrooms", "weight": 8, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "algae", "weight": 6, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 6},
-		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 4},
-		{"kind": "equipment", "type": "plate_mail", "result": "PLATE MAIL", "display_name": "Plate Mail", "weight": 4},
-		{"kind": "equipment", "type": "tool_kit", "result": "TOOL KIT", "display_name": "Tool Kit", "weight": 2},
-	],
-	"field": [
-		{"kind": "material", "type": "biomass", "weight": 55, "quantity_min": 1, "quantity_max": 3},
-		{"kind": "material", "type": "fiber", "weight": 25, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "hide", "weight": 15, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "mushrooms", "weight": 5, "quantity_min": 1, "quantity_max": 1},
-	],
-	"dump": [
-		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 3},
-		{"kind": "material", "type": "dry_rations", "weight": 25, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "fiber", "weight": 18, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "bone", "weight": 15, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "power", "weight": 12},
-		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 8},
-		{"kind": "equipment", "type": "plate_mail", "result": "PLATE MAIL", "display_name": "Plate Mail", "weight": 6},
-		{"kind": "equipment", "type": "tool_kit", "result": "TOOL KIT", "display_name": "Tool Kit", "weight": 6},
-	],
-	"cache": [
-		{"kind": "material", "type": "medicine", "weight": 24, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "dry_rations", "weight": 45, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "paper", "weight": 12, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 16},
-		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 14},
-		{"kind": "equipment", "type": "plate_mail", "result": "PLATE MAIL", "display_name": "Plate Mail", "weight": 14},
-	],
-	"nest": [
-		{"kind": "material", "type": "biomass", "weight": 34, "quantity_min": 1, "quantity_max": 3},
-		{"kind": "material", "type": "bone", "weight": 22, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "hide", "weight": 18, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "bacteria", "weight": 14, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "mealworms", "weight": 7, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "material", "type": "mushrooms", "weight": 5, "quantity_min": 1, "quantity_max": 1},
-	],
-	"ruin": [
-		{"kind": "material", "type": "metal", "weight": 28, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "paper", "weight": 22, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "bone", "weight": 15, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "fiber", "weight": 12, "quantity_min": 1, "quantity_max": 2},
-		{"kind": "material", "type": "mushrooms", "weight": 15, "quantity_min": 1, "quantity_max": 1},
-		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 8},
-	],
-}
-const LOCATION_SCAVENGE_CHANCES := {
-	"pond": 0.75,
-	"crater": 0.75,
-	"tower": 0.75,
-	"surveillance_zone": 0.75,
-	"facility": 0.78,
-	"bunker": 0.75,
-	"field": 0.80,
-	"dump": 0.78,
-	"cache": 0.82,
-	"nest": 0.78,
-	"ruin": 0.75,
-}
-const LOCATION_ENCOUNTER_TABLES := {
-	"pond": {"chance": 0.18, "types": [{"type": "wolf_pack", "weight": 45}, {"type": "stalker", "weight": 35}, {"type": "grizzly", "weight": 20}]},
-	"crater": {"chance": 0.22, "types": [{"type": "stalker", "weight": 45}, {"type": "wolf_pack", "weight": 35}, {"type": "grizzly", "weight": 20}]},
-	"tower": {"chance": 0.32, "types": [{"type": "surveillance_drone", "weight": 45}, {"type": "infantry_drone", "weight": 25}, {"type": "warden", "weight": 15}, {"type": "stalker", "weight": 15}]},
-	"surveillance_zone": {"chance": 0.40, "types": [{"type": "surveillance_drone", "weight": 45}, {"type": "infantry_drone", "weight": 25}, {"type": "warden", "weight": 25}, {"type": "stalker", "weight": 5}]},
-	"facility": {"chance": 0.30, "types": [{"type": "infantry_drone", "weight": 35}, {"type": "surveillance_drone", "weight": 25}, {"type": "warden", "weight": 20}, {"type": "stalker", "weight": 20}]},
-	"bunker": {"chance": 0.34, "types": [{"type": "stalker", "weight": 45}, {"type": "infantry_drone", "weight": 30}, {"type": "surveillance_drone", "weight": 20}, {"type": "wolf_pack", "weight": 5}]},
-	"field": {"chance": 0.20, "types": [{"type": "wolf_pack", "weight": 50}, {"type": "grizzly", "weight": 30}, {"type": "stalker", "weight": 20}]},
-	"dump": {"chance": 0.28, "types": [{"type": "stalker", "weight": 40}, {"type": "wolf_pack", "weight": 25}, {"type": "grizzly", "weight": 20}, {"type": "infantry_drone", "weight": 15}]},
-	"cache": {"chance": 0.22, "types": [{"type": "stalker", "weight": 50}, {"type": "wolf_pack", "weight": 30}, {"type": "infantry_drone", "weight": 20}]},
-	"nest": {"chance": 0.38, "types": [{"type": "wolf_pack", "weight": 40}, {"type": "grizzly", "weight": 35}, {"type": "stalker", "weight": 25}]},
-	"ruin": {"chance": 0.27, "types": [{"type": "stalker", "weight": 45}, {"type": "wolf_pack", "weight": 25}, {"type": "grizzly", "weight": 15}, {"type": "infantry_drone", "weight": 10}, {"type": "warden", "weight": 5}]},
-}
+static var ENEMY_TYPE_DEFS: Dictionary = BalanceData.table("creatures.types")
+static var LOCATION_SCAVENGE_TABLES: Dictionary = BalanceData.table("valley.scavenge_tables")
+static var LOCATION_SCAVENGE_CHANCES: Dictionary = BalanceData.table("valley.scavenge_chances")
+static var LOCATION_ENCOUNTER_TABLES: Dictionary = BalanceData.table("valley.encounter_tables")
 const ENEMY_NAME_CORPUS := [
 	"stalker",
 	"skitter",
@@ -343,44 +154,7 @@ var _ark_archive_loaded := false
 # Card positions on the Ark table, keyed "profile:<id>", "run:<id>", "earth", "trash".
 var ark_layout: Dictionary = {}
 
-const DRONE_TYPE_DEFS := {
-	"spider": {
-		"display_name": "Spider drone",
-		"title": "SPIDER DRONE",
-		"short_label": "spider",
-		"attack": 3,
-		"action_commands": ["mov", "rot", "scn", "pck", "drp", "atk"],
-		"description": "Stable low-profile field frame.",
-		"role_text": "Salvage, carrying, drop placement, close terrain work, direct attack approach.",
-		"limits_text": "Shared interpreter. Pickup, drop, or attack only work when the frame and mission state support them.",
-		"programming_text": "Write explicit outward and return paths. Pickup only matters at valid target sites. ATK only resolves during combat.",
-		"scan_mode": "direct",
-	},
-	"butterfly": {
-		"display_name": "Butterfly drone",
-		"title": "BUTTERFLY DRONE",
-		"short_label": "butterfly",
-		"attack": 2,
-		"action_commands": ["mov", "rot", "scn"],
-		"description": "Light winged scouting platform.",
-		"role_text": "Scouting, movement, turning, visual survey, and light route discovery.",
-		"limits_text": "No pickup, drop, or direct attack. Scan favors wide safe observation over close interaction.",
-		"programming_text": "Use movement and scan loops, then write a clean return path. This frame is for discovery, not hauling or fighting.",
-		"scan_mode": "wide_scan",
-	},
-	"mantis": {
-		"display_name": "Mantis drone",
-		"title": "MANTIS DRONE",
-		"short_label": "mantis",
-		"attack": 5,
-		"action_commands": ["mov", "rot", "scn", "atk"],
-		"description": "Assault chassis with dedicated strike limbs.",
-		"role_text": "Interception, direct combat, pressure on hostile cards, and heavy short-range engagement.",
-		"limits_text": "No pickup or drop. Built for attack pressure, not logistics. Needs careful power use because it contributes little utility outside combat.",
-		"programming_text": "Write simple approach and return paths. This frame is strongest when pointed at threats rather than long salvage loops.",
-		"scan_mode": "direct",
-	},
-}
+static var DRONE_TYPE_DEFS: Dictionary = BalanceData.table("drones.types")
 const DRONE_SHARED_COMMANDS := ["nop", "jmp", "jnz", "dec", "inc", "set", "die", "sns", "yld"]
 const STACKABLE_CRAFT_RESULT_SPECS := {
 	"DRY RATIONS": {"type": "dry_rations", "display_name": "Dry Rations", "quantity": 1},
@@ -389,6 +163,8 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"STEEPING JAR": {"type": "steeping_jar", "display_name": "Steeping Jar", "quantity": 1},
 	"BARK TEA": {"type": "bark_tea", "display_name": "Bark Tea", "quantity": 1},
 	"MOULD": {"type": "mould", "display_name": "Mould", "quantity": 1},
+	"VEGETABLES": {"type": "vegetables", "display_name": "Vegetables", "quantity": 1},
+	"SEEDS": {"type": "seeds", "display_name": "Seeds", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
 	"ALGAE": {"type": "algae", "display_name": "Algae", "quantity": 1},
@@ -398,69 +174,7 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"FIBER": {"type": "fiber", "display_name": "Fiber", "quantity": 1},
 	"PAPER": {"type": "paper", "display_name": "Paper", "quantity": 1},
 }
-const EQUIPMENT_TYPE_SPECS := {
-	"knife": {
-		"type": "knife",
-		"display_name": "Knife",
-		"stats": {"attack": 1, "armor": 0, "stealth": 0, "utility": 0},
-	},
-	"bow": {
-		"type": "bow",
-		"display_name": "Bow",
-		"stats": {"attack": 3, "armor": -1, "stealth": 0, "utility": 0},
-	},
-	"plate_mail": {
-		"type": "plate_mail",
-		"display_name": "Plate Mail",
-		"stats": {"attack": 0, "armor": 3, "stealth": -1, "utility": 0},
-	},
-	"hide_cloak": {
-		"type": "hide_cloak",
-		"display_name": "Hide Cloak",
-		"stats": {"attack": 0, "armor": 0, "stealth": 3, "utility": 0},
-	},
-	"tool_kit": {
-		"type": "tool_kit",
-		"display_name": "Tool Kit",
-		"stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 3},
-	},
-	"machete": {
-		"type": "machete",
-		"display_name": "Machete",
-		"stats": {"attack": 2, "armor": 0, "stealth": 0, "utility": 0},
-	},
-	"scrap_vest": {
-		"type": "scrap_vest",
-		"display_name": "Scrap Vest",
-		"stats": {"attack": 0, "armor": 2, "stealth": -1, "utility": 0},
-	},
-	"shock_baton": {
-		"type": "shock_baton",
-		"display_name": "Shock Baton",
-		"stats": {"attack": 3, "armor": 0, "stealth": 0, "utility": 0},
-	},
-	"rifle": {
-		"type": "rifle",
-		"display_name": "Rifle",
-		"stats": {"attack": 5, "armor": -1, "stealth": 0, "utility": 0},
-	},
-	"riot_gear": {
-		"type": "riot_gear",
-		"display_name": "Riot Gear",
-		"stats": {"attack": 0, "armor": 4, "stealth": -2, "utility": 0},
-	},
-	# Drone engines and passive sensors (EngineRules): fitted into a drone's
-	# engine, never into equipment slots.
-	"clockwork_engine": {"type": "clockwork_engine", "display_name": "Clockwork Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"loop_engine": {"type": "loop_engine", "display_name": "Loop Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"drum_engine": {"type": "drum_engine", "display_name": "Drum Engine", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"whisker": {"type": "whisker", "display_name": "Whisker", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"scent_tube": {"type": "scent_tube", "display_name": "Scent Tube", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"light_cell": {"type": "light_cell", "display_name": "Light Cell", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"spring_scale": {"type": "spring_scale", "display_name": "Spring Scale", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"tension_gauge": {"type": "tension_gauge", "display_name": "Tension Gauge", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-	"lodestone": {"type": "lodestone", "display_name": "Lodestone", "stats": {"attack": 0, "armor": 0, "stealth": 0, "utility": 0}},
-}
+static var EQUIPMENT_TYPE_SPECS: Dictionary = BalanceData.table("equipment.types")
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
 func _ready():
@@ -871,14 +585,7 @@ func _apply_start_operator_profile(profile: Dictionary) -> void:
 func _seed_starter_shelter() -> void:
 	# One card per material type: the operator's extra materials join the base
 	# stock of the same type instead of becoming a second card.
-	var starting_materials := {
-		"power_unit": CHARGE_MACHINE_TRANSFER_UNITS * 2,
-		"metal": 2,
-		"biomass": 2,
-		"fiber": 2,
-		"paper": 1,
-		"dry_rations": 3,
-	}
+	var starting_materials := BalanceData.table("operator.start_materials")
 	var profile := _get_start_operator_profile(str(operator_state.get("profile_id", "")))
 	for extra_variant in Array(profile.get("extra_materials", [])):
 		if typeof(extra_variant) != TYPE_DICTIONARY:
@@ -1976,7 +1683,8 @@ func get_bot_recovery_distance(bot_index: int) -> int:
 
 func get_bot_recovery_energy_cost(bot_index: int) -> int:
 	var distance := maxi(get_bot_recovery_distance(bot_index), 1)
-	return maxi(1, int(ceil(float(distance) / 2.0)) + 1)
+	var recovery := BalanceData.table("drones.recovery_energy")
+	return maxi(1, int(ceil(float(distance) / float(recovery.get("steps_per_energy", 1)))) + int(recovery.get("base", 0)))
 
 func resolve_bot_recovery(bot_index: int) -> Dictionary:
 	if not can_operator_retrieve_bot(bot_index):
@@ -2107,8 +1815,8 @@ func add_shelter_leak(channel: String, amount: float) -> Dictionary:
 
 ## SHELTER PANEL (#13): a mycelium board grown through fiber. Each one on
 ## the table damps the shelter's heat and noise by a quarter, two at most.
-const SHELTER_PANEL_DAMPING := 0.25
-const SHELTER_PANEL_MAX := 2
+static var SHELTER_PANEL_DAMPING: float = BalanceData.num("shelter.panel_damping")
+static var SHELTER_PANEL_MAX: int = BalanceData.count("shelter.panel_max")
 
 func get_shelter_panel_count() -> int:
 	var count := 0
@@ -2486,44 +2194,31 @@ func get_operator_combat_totals() -> Dictionary:
 	var totals := get_operator_equipment_totals()
 	var specialization := get_operator_specialization()
 	if specialization == "military":
-		totals["attack"] = int(totals.get("attack", 0)) + 1
-		totals["armor"] = int(totals.get("armor", 0)) + 1
+		totals["attack"] = int(totals.get("attack", 0)) + BalanceData.count("specializations.military_attack")
+		totals["armor"] = int(totals.get("armor", 0)) + BalanceData.count("specializations.military_armor")
 	return totals
 
 func adjust_shelter_leak_updates_for_operator(updates: Dictionary) -> Dictionary:
 	var adjusted := Dictionary(updates).duplicate(true)
-	match get_operator_specialization():
-		"ranger":
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.80
-			if adjusted.has("noise"):
-				adjusted["noise"] = float(adjusted.get("noise", 0.0)) * 0.90
-		"mechanic":
-			if adjusted.has("heat"):
-				adjusted["heat"] = float(adjusted.get("heat", 0.0)) * 0.85
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.90
-		"military":
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.92
+	var multipliers: Dictionary = Dictionary(BalanceData.table("specializations.leak_multipliers").get(get_operator_specialization(), {}))
+	for channel in multipliers.keys():
+		if adjusted.has(channel):
+			adjusted[channel] = float(adjusted.get(channel, 0.0)) * float(multipliers[channel])
 	return adjusted
 
 func _get_operator_research_bonus(subject_kind: String, subject_type: String) -> float:
 	var specialization := get_operator_specialization()
+	var matches := false
 	match specialization:
 		"ranger":
-			if _is_ranger_research_subject(subject_kind, subject_type):
-				return 0.16
+			matches = _is_ranger_research_subject(subject_kind, subject_type)
 		"mechanic":
-			if _is_mechanic_research_subject(subject_kind, subject_type):
-				return 0.16
+			matches = _is_mechanic_research_subject(subject_kind, subject_type)
 		"military":
-			if _is_military_research_subject(subject_kind, subject_type):
-				return 0.14
+			matches = _is_military_research_subject(subject_kind, subject_type)
 		"scientist":
-			if _is_scientist_research_subject(subject_kind, subject_type):
-				return 0.16
-	return 0.0
+			matches = _is_scientist_research_subject(subject_kind, subject_type)
+	return float(BalanceData.table("specializations.research_bonus").get(specialization, 0.0)) if matches else 0.0
 
 func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
@@ -2531,7 +2226,7 @@ func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> 
 	if subject_kind == "enemy":
 		return subject_type in ["wolf_pack", "grizzly"]
 	if subject_kind == "location":
-		return subject_type in ["field", "pond", "nest"]
+		return subject_type in ["field", "garden", "pond", "nest"]
 	if subject_kind == "structure":
 		return subject_type == "brood_cage"
 	return false
@@ -3162,9 +2857,10 @@ func resolve_enemy_cage_capture(cage_id: String, enemy_id: String) -> Dictionary
 	var operator_energy := maxi(int(operator_state.get("energy", 0)), 0)
 	var enemy_hp := maxi(int(enemy_card.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(enemy_card.get("attack", 1)), 1)
-	var success_chance := clampf(0.52 + float(operator_energy) * 0.04 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.05, 0.12, 0.92)
+	var capture := BalanceData.table("combat.capture")
+	var success_chance := clampf(float(capture.base) + float(operator_energy) * float(capture.per_energy) - float(enemy_hp) * float(capture.per_enemy_hp) - float(enemy_attack) * float(capture.per_enemy_attack), float(capture.min), float(capture.max))
 	if get_operator_specialization() == "military":
-		success_chance = clampf(success_chance + 0.15, 0.12, 0.96)
+		success_chance = clampf(success_chance + float(capture.military_bonus), float(capture.min), float(capture.military_max))
 	if randf() <= success_chance:
 		var capture_result := capture_enemy_in_cage(cage_id, enemy_id)
 		capture_result["success"] = true
@@ -3206,9 +2902,10 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 	var operator_energy := maxi(int(operator_state.get("energy", 0)), 0)
 	var enemy_hp := maxi(int(captive_enemy.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(captive_enemy.get("attack", 1)), 1)
-	var success_chance := clampf(0.36 + float(operator_energy) * 0.03 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.04, 0.18, 0.84)
+	var tame := BalanceData.table("combat.tame")
+	var success_chance := clampf(float(tame.base) + float(operator_energy) * float(tame.per_energy) - float(enemy_hp) * float(tame.per_enemy_hp) - float(enemy_attack) * float(tame.per_enemy_attack), float(tame.min), float(tame.max))
 	if get_operator_specialization() == "ranger":
-		success_chance = clampf(success_chance + 0.20, 0.18, 0.94)
+		success_chance = clampf(success_chance + float(tame.ranger_bonus), float(tame.min), float(tame.ranger_max))
 	var quantity := maxi(int(material_card.get("quantity", 0)), 0) - 1
 	var removed_material := false
 	if quantity <= 0:
@@ -3421,8 +3118,8 @@ func create_blueprint_card(recipe: Dictionary) -> Dictionary:
 
 ## Seconds a blueprint takes at the table with the operator on it. Food made
 ## at home is slow (#13): the operator is busy with it the whole time.
-const BLUEPRINT_CRAFT_SECONDS := 6.5
-const RECIPE_CRAFT_SECONDS := {"biomass_dry_rations": 90.0}
+static var BLUEPRINT_CRAFT_SECONDS: float = BalanceData.num("crafting.blueprint_seconds")
+static var RECIPE_CRAFT_SECONDS: Dictionary = BalanceData.table("crafting.recipe_seconds")
 
 func get_blueprint_craft_seconds(blueprint_id: String) -> float:
 	for card in blueprint_cards:
@@ -3536,8 +3233,8 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 # that subject is always learned. Out of energy, the study pauses; progress is
 # kept on the journal entry. Risky subjects can cause an accident on a step.
 
-const STUDY_STEPS_BY_KIND := {"material": 3, "tape": 3, "resource": 3, "equipment": 4, "machine": 4, "location": 5, "drone": 5, "mechanism": 6, "structure": 6, "enemy": 7}
-const STUDY_ACCIDENT_CHANCE := {"safe": 0.0, "risky": 0.08, "dangerous": 0.15}
+static var STUDY_STEPS_BY_KIND: Dictionary = BalanceData.table("study.steps_by_kind")
+static var STUDY_ACCIDENT_CHANCE: Dictionary = BalanceData.table("study.accident_chance")
 const STUDY_RISKY_TYPES := {
 	"material": ["bacteria", "growth_medium", "mushrooms", "power_unit", "fertiliser"],
 	"equipment": ["rifle", "shock_baton"],
@@ -3570,10 +3267,10 @@ func _is_operator_specialist_for(subject_kind: String, subject_type: String) -> 
 ## Steps for the next recipe of this subject: longer for each recipe already
 ## learned from it, one fewer for an operator trained in it.
 func _get_study_steps_needed(subject_kind: String, subject_type: String, known_count: int) -> int:
-	var steps := int(STUDY_STEPS_BY_KIND.get(subject_kind, 4)) + known_count
+	var steps := int(STUDY_STEPS_BY_KIND.get(subject_kind, BalanceData.count("study.default_steps"))) + known_count
 	if _is_operator_specialist_for(subject_kind, subject_type):
 		steps -= 1
-	return maxi(steps, 2)
+	return maxi(steps, BalanceData.count("study.min_steps"))
 
 ## Recipes of the subject not yet learned, in their journal order.
 func _get_unlearned_subject_recipes(subject_def: Dictionary) -> Array:
@@ -3654,9 +3351,9 @@ func study_journal_subject_step(subject: Dictionary) -> Dictionary:
 	if get_operator_specialization() == "scientist":
 		accident_chance = 0.0
 	elif _is_operator_specialist_for(kind, type):
-		accident_chance *= 0.5
+		accident_chance *= BalanceData.num("specializations.specialist_accident_factor")
 	if accident_chance > 0.0 and randf() < accident_chance:
-		var hp_loss := 2 if risk == "dangerous" and randf() < 0.4 else 1
+		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
 		var penalty := _apply_operator_research_penalty(0, hp_loss)
 		accident = {"text": str(STUDY_ACCIDENT_TEXT.get(kind, "something went wrong")), "hp_loss": int(penalty.get("hp_loss", hp_loss)), "collapsed": bool(penalty.get("collapsed", false))}
 	if int(operator_state.get("energy", 0)) <= 0 and str(operator_state.get("status", "")) != "dead":
@@ -3721,7 +3418,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 	var dead_dog_indices: Array = []
 	if use_operator and is_run_active():
 		var operator_totals := get_operator_combat_totals()
-		operator_attack = 2 + int(operator_totals.get("attack", 0))
+		operator_attack = BalanceData.count("operator.base_attack") + int(operator_totals.get("attack", 0))
 		total_attack += operator_attack
 	for bot_index_variant in bot_indices:
 		var bot_index := int(bot_index_variant)
@@ -3736,7 +3433,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 			var bot_totals := get_bot_equipment_totals(bot_index)
 			var bot_type := get_bot_drone_type(bot_index)
 			var bot_def := get_drone_type_definition(bot_type)
-			var bot_attack := int(bot_def.get("attack", 2)) + int(bot_totals.get("attack", 0))
+			var bot_attack := int(bot_def.get("attack", BalanceData.count("drones.default_attack"))) + int(bot_totals.get("attack", 0))
 			total_attack += bot_attack
 			bot_attack_events.append({
 				"bot_index": bot_index,
@@ -3851,16 +3548,13 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 ## Going out on foot (the operator on the ROUTE TABLE): each trip costs
 ## OPERATOR_TRIP_ENERGY and leaves tracks (a trace leak). It brings back a
 ## place, or a creature that followed; sometimes a small find as well.
-const OPERATOR_TRIP_ENERGY := 1
-const OPERATOR_TRIP_TRACE := 6.0
-const OPERATOR_TRIP_ENEMY_CHANCE := 0.35
-const OPERATOR_TRIP_PLACE_CHANCE := 0.65
+static var OPERATOR_TRIP_ENERGY: int = BalanceData.count("trips.energy")
+static var OPERATOR_TRIP_TRACE: float = BalanceData.num("trips.trace")
+static var OPERATOR_TRIP_ENEMY_CHANCE: float = BalanceData.num("trips.enemy_chance")
+static var OPERATOR_TRIP_PLACE_CHANCE: float = BalanceData.num("trips.place_chance")
 ## How far the operator walks: places beyond it need a drone.
-const OPERATOR_WALK_RADIUS := 3.0
-const OPERATOR_TRIP_FINDS := [
-	{"type": "biomass", "chance": 0.25},
-	{"type": "dry_rations", "chance": 0.05},
-]
+static var OPERATOR_WALK_RADIUS: float = BalanceData.num("trips.walk_radius")
+static var OPERATOR_TRIP_FINDS: Array = BalanceData.list("trips.finds")
 
 func can_operator_scan_route() -> bool:
 	return is_run_active() and int(operator_state.get("energy", 0)) >= OPERATOR_TRIP_ENERGY
@@ -3868,12 +3562,12 @@ func can_operator_scan_route() -> bool:
 ## Foraging (#13): the operator stacked on a known place within walking
 ## distance gathers what grows there. It is a trip (energy, tracks) and the
 ## place's creatures may follow; drones forage the same stock with PCK.
-const FORAGE_TYPES := ["biomass", "algae", "mushrooms", "fiber"]
-const FORAGE_ENCOUNTER_BONUS := 0.12
-const FOOD_PICKUP_TYPES := ["dry_rations", "energy_bar", "biomass", "mushrooms", "algae"]
-const FOOD_PICKUP_ENCOUNTER_BONUS := 0.15
+const FORAGE_TYPES := ["biomass", "algae", "mushrooms", "fiber", "seeds"]
+static var FORAGE_ENCOUNTER_BONUS: float = BalanceData.num("trips.forage_encounter_bonus")
+const FOOD_PICKUP_TYPES := ["dry_rations", "energy_bar", "biomass", "mushrooms", "algae", "vegetables"]
+static var FOOD_PICKUP_ENCOUNTER_BONUS: float = BalanceData.num("trips.food_pickup_encounter_bonus")
 
-func get_forage_blocker(location_id: String) -> String:
+func get_forage_blocker(location_id: String, stack_types: Array = []) -> String:
 	if not is_run_active():
 		return "The run is over."
 	if int(operator_state.get("energy", 0)) < OPERATOR_TRIP_ENERGY:
@@ -3884,6 +3578,9 @@ func get_forage_blocker(location_id: String) -> String:
 	var steps := get_shelter_position().distance_to(_site_position(site))
 	if steps > OPERATOR_WALK_RADIUS + 0.01:
 		return "Too far to walk (%d steps, the operator walks %d). Send a drone with PCK." % [roundi(steps), roundi(OPERATOR_WALK_RADIUS)]
+	var garden_work := _get_garden_work(site, stack_types)
+	if not garden_work.is_empty():
+		return str(garden_work.get("blocker", ""))
 	var grows := false
 	for entry in Array(LOCATION_SCAVENGE_TABLES.get(str(site.get("type", "")), [])):
 		if str(Dictionary(entry).get("type", "")) in FORAGE_TYPES:
@@ -3892,11 +3589,19 @@ func get_forage_blocker(location_id: String) -> String:
 		return "Nothing grows at the %s to forage." % str(site.get("type", "place")).to_upper()
 	return ""
 
-func resolve_operator_forage(location_id: String) -> Dictionary:
-	var blocker := get_forage_blocker(location_id)
+func resolve_operator_forage(location_id: String, stack_card_ids: Array = []) -> Dictionary:
+	var stack_types: Array = []
+	for card_id in stack_card_ids:
+		var card := _get_material_card_by_id(str(card_id))
+		if not card.is_empty():
+			stack_types.append(str(card.get("type", "")))
+	var blocker := get_forage_blocker(location_id, stack_types)
 	if not blocker.is_empty():
 		return {"ok": false, "message": blocker}
 	var site := get_valley_site(location_id)
+	var garden_work := _get_garden_work(site, stack_types)
+	if not garden_work.is_empty():
+		return _resolve_garden_work(location_id, str(garden_work.get("action", "")), stack_card_ids)
 	var site_type := str(site.get("type", ""))
 	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
 	if int(operator_state.get("energy", 0)) <= 0:
@@ -3905,7 +3610,7 @@ func resolve_operator_forage(location_id: String) -> Dictionary:
 	bump_campaign_stat("operator_trips")
 	bump_campaign_stat("forage_trips")
 	var stock: Dictionary = Dictionary(site.get("stock", {}))
-	var chance := 0.5 + 0.4 * ValleyRulesData.richness(stock)
+	var chance := BalanceData.num("trips.forage_base_chance") + BalanceData.num("trips.forage_richness_chance") * ValleyRulesData.richness(stock)
 	var drop := _roll_location_scavenge_drop(site_type, 1, location_id, FORAGE_TYPES, [], chance)
 	var found := {}
 	var message := "Nothing to gather at the %s today" % site_type.to_upper()
@@ -3921,6 +3626,180 @@ func resolve_operator_forage(location_id: String) -> Dictionary:
 	EventBus.operator_state_changed.emit(get_operator_state())
 	EventBus.outside_world_changed.emit()
 	return {"ok": true, "message": message, "found": found, "enemy": follower}
+
+## GARDEN (#13): the operator turns a known FIELD into a vegetable garden.
+## Stacked on the FIELD with SEEDS (and a KNIFE or TOOL KIT to clear the
+## ground), a visit sows it: the field's wild stock is gone, the place is a
+## GARDEN. The crop grows by nights; ripe, a visit (or a drone's PCK) harvests
+## VEGETABLES and keeps back SEEDS; then it lies bare until sown again. Left
+## ripe or bare too long it grows over and is a FIELD again, its wild stock
+## starting from nothing. Creatures living at the field stay.
+static var GARDEN_CROP_NIGHTS: int = BalanceData.count("garden.crop_nights")
+static var GARDEN_YIELD: int = BalanceData.count("garden.yield")
+static var GARDEN_FERTILISED_YIELD: int = BalanceData.count("garden.fertilised_yield")
+static var GARDEN_SEEDS_BACK: int = BalanceData.count("garden.seeds_back")
+static var GARDEN_WILD_NIGHTS: int = BalanceData.count("garden.wild_nights")
+const GARDEN_TOOLS := ["knife", "tool_kit"]
+
+func _get_material_card_by_id(card_id: String) -> Dictionary:
+	var index := _find_material_card_index(card_id)
+	return {} if index < 0 else Dictionary(material_cards[index]).duplicate(true)
+
+func operator_has_garden_tool() -> bool:
+	for slot in Array(operator_state.get("equipment_slots", [])):
+		if str(Dictionary(slot).get("item_type", "")) in GARDEN_TOOLS:
+			return true
+	return false
+
+## What a visit to this place does as garden work: {} when it is not garden
+## work (plain foraging), else {"action": "sow"/"harvest"/"", "blocker": text}.
+func _get_garden_work(site: Dictionary, stack_types: Array) -> Dictionary:
+	var site_type := str(site.get("type", ""))
+	var has_seeds := "seeds" in stack_types
+	if site_type == "field" and has_seeds:
+		if not operator_has_garden_tool():
+			return {"action": "", "blocker": "Clearing a field needs a KNIFE or TOOL KIT on the operator."}
+		return {"action": "sow", "blocker": ""}
+	if site_type != "garden":
+		return {}
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	match str(garden.get("state", "")):
+		"ripe":
+			return {"action": "harvest", "blocker": ""}
+		"growing":
+			return {"action": "", "blocker": "The crop is growing: night %d of %d. Come back when it is ripe." % [int(garden.get("nights", 0)), GARDEN_CROP_NIGHTS]}
+		_:
+			if has_seeds:
+				return {"action": "sow", "blocker": ""}
+			return {"action": "", "blocker": "The garden is bare. Bring SEEDS with the operator to sow it."}
+
+func _resolve_garden_work(location_id: String, action: String, stack_card_ids: Array) -> Dictionary:
+	var site_index := _find_site_index(location_id)
+	if site_index < 0:
+		return {"ok": false, "message": "That place is not on the valley map."}
+	var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
+	if int(operator_state.get("energy", 0)) <= 0:
+		operator_state["status"] = "exhausted"
+	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
+	bump_campaign_stat("operator_trips")
+	var found: Array = []
+	var message := ""
+	var encounter_bonus := FORAGE_ENCOUNTER_BONUS
+	if action == "sow":
+		var fertilised := false
+		for card_id in stack_card_ids:
+			var card := _get_material_card_by_id(str(card_id))
+			if str(card.get("type", "")) == "seeds" and not bool(site.get("_sowed", false)):
+				_consume_material_quantity(str(card_id), 1)
+				site["_sowed"] = true
+			elif str(card.get("type", "")) == "fertiliser" and not fertilised:
+				_consume_material_quantity(str(card_id), 1)
+				fertilised = true
+		site.erase("_sowed")
+		var was_field := str(site.get("type", "")) == "field"
+		site["type"] = "garden"
+		site["stock"] = {}
+		site["garden"] = {"crop": "vegetables", "state": "growing", "nights": 0, "idle_nights": 0, "fertilised": fertilised}
+		bump_campaign_stat("gardens_sown")
+		message = "%s the %s: VEGETABLES ripen in %d nights%s" % ["Cleared and sowed" if was_field else "Sowed", "FIELD" if was_field else "GARDEN", GARDEN_CROP_NIGHTS, " (fertilised: a bigger crop)" if fertilised else ""]
+	else:
+		var garden: Dictionary = Dictionary(site.get("garden", {}))
+		var amount := GARDEN_FERTILISED_YIELD if bool(garden.get("fertilised", false)) else GARDEN_YIELD
+		var veg := _add_material_card({"type": "vegetables", "quantity": amount, "source_location_type": "garden"})
+		var seeds := _add_material_card({"type": "seeds", "quantity": GARDEN_SEEDS_BACK, "source_location_type": "garden"})
+		found = [veg, seeds]
+		site["garden"] = {"crop": "", "state": "bare", "nights": 0, "idle_nights": 0, "fertilised": false}
+		bump_campaign_stat("gardens_harvested")
+		encounter_bonus = FOOD_PICKUP_ENCOUNTER_BONUS
+		message = "Harvested the GARDEN: %dx VEGETABLES, %dx SEEDS kept back" % [amount, GARDEN_SEEDS_BACK]
+	valley_sites[site_index] = site
+	_retype_site_card(site)
+	var follower := _roll_location_encounter_card(str(site.get("type", "")), location_id, encounter_bonus)
+	if not follower.is_empty():
+		enemy_cards.append(follower)
+	save_programmed_cartridges()
+	EventBus.operator_state_changed.emit(get_operator_state())
+	EventBus.outside_world_changed.emit()
+	return {"ok": true, "message": message, "found": {} if found.is_empty() else found[0], "found_all": found, "enemy": follower, "garden_action": action}
+
+## A drone's PCK at a ripe garden harvests it (into the drone's haul).
+func _harvest_garden_by_drone(location_id: String) -> Array:
+	var site_index := _find_site_index(location_id)
+	if site_index < 0:
+		return []
+	var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	if str(site.get("type", "")) != "garden" or str(garden.get("state", "")) != "ripe":
+		return []
+	var amount := GARDEN_FERTILISED_YIELD if bool(garden.get("fertilised", false)) else GARDEN_YIELD
+	site["garden"] = {"crop": "", "state": "bare", "nights": 0, "idle_nights": 0, "fertilised": false}
+	valley_sites[site_index] = site
+	_retype_site_card(site)
+	bump_campaign_stat("gardens_harvested")
+	return [
+		{"kind": "material", "type": "vegetables", "quantity": amount},
+		{"kind": "material", "type": "seeds", "quantity": GARDEN_SEEDS_BACK},
+	]
+
+## Gardens at night: the crop grows; a ripe or bare garden left alone grows
+## over and turns back into a FIELD.
+func _resolve_gardens_night(lines: Array[String], new_cards: Array) -> void:
+	for site_index in range(valley_sites.size()):
+		var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+		if str(site.get("type", "")) != "garden":
+			continue
+		var garden: Dictionary = Dictionary(site.get("garden", {}))
+		var name := str(site.get("display_name", "")).to_upper()
+		if str(garden.get("state", "")) == "growing":
+			garden["nights"] = int(garden.get("nights", 0)) + 1
+			if int(garden.get("nights", 0)) >= GARDEN_CROP_NIGHTS:
+				garden["state"] = "ripe"
+				garden["idle_nights"] = 0
+				lines.append("The GARDEN %s is ripe: go and harvest it." % name)
+				new_cards.append({"alert": "The garden %s is ripe. Harvest it with the operator or a drone's PCK before it grows over." % name, "near": "location:%s" % str(site.get("id", "")), "title": "Ripe"})
+		else:
+			garden["idle_nights"] = int(garden.get("idle_nights", 0)) + 1
+			if int(garden.get("idle_nights", 0)) >= GARDEN_WILD_NIGHTS:
+				site["type"] = "field"
+				site.erase("garden")
+				var stock := ValleyRulesData.stock_for(Array(LOCATION_SCAVENGE_TABLES.get("field", [])), "field")
+				for key in stock.keys():
+					stock[key]["left"] = 0
+				site["stock"] = stock
+				valley_sites[site_index] = site
+				_retype_site_card(site)
+				lines.append("The GARDEN %s grew over: it is a FIELD again." % name)
+				continue
+		site["garden"] = garden
+		valley_sites[site_index] = site
+		_retype_site_card(site)
+
+## The place's known card follows its type (FIELD <-> GARDEN) and garden state.
+func _retype_site_card(site: Dictionary) -> void:
+	for card_index in range(location_cards.size()):
+		var card: Dictionary = location_cards[card_index]
+		if str(card.get("id", "")) != str(site.get("id", "")):
+			continue
+		card["type"] = str(site.get("type", card.get("type", "")))
+		if card["type"] != "garden":
+			card.erase("garden")
+		location_cards[card_index] = card
+		break
+	_sync_site_card(site)
+
+## A garden card shows its crop: the bar is the crop's growth, never DEPLETED.
+func _apply_garden_card_fields(card: Dictionary, site: Dictionary) -> void:
+	if str(site.get("type", "")) != "garden":
+		return
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	card["type"] = "garden"
+	card["garden"] = garden.duplicate(true)
+	var state := str(garden.get("state", ""))
+	card["richness"] = 1.0 if state == "ripe" else (clampf(float(garden.get("nights", 0)) / float(GARDEN_CROP_NIGHTS), 0.0, 1.0) if state == "growing" else 0.0)
+	card["depleted"] = false
+	card["regrows"] = true
+	card["living_left"] = state != "bare"
 
 func resolve_operator_scan() -> Dictionary:
 	if not can_operator_scan_route():
@@ -4551,8 +4430,9 @@ func _read_sensor(state: Dictionary, sensor_id: String) -> int:
 				if residents <= 0:
 					continue
 				var distance := here.distance_to(_site_position(Dictionary(site)))
-				if distance <= 2.0:
-					scent += float(residents) * (3.0 - distance)
+				var scent_radius := BalanceData.num("engines.scent_radius")
+				if distance <= scent_radius:
+					scent += float(residents) * (scent_radius + 1.0 - distance)
 			return clampi(roundi(scent), 0, 9)
 		"light":
 			return clampi(9 - floori(get_day_progress() * 10.0), 0, 9)
@@ -5125,11 +5005,11 @@ func get_day_leaks() -> Dictionary:
 	return Dictionary(campaign.get("day_leaks", {})).duplicate()
 
 ## How much each channel counts toward a visit, and what it is called.
-const VISIT_CHANNEL_WEIGHTS := {"trace": 1.0, "heat": 1.0, "noise": 0.8, "waste": 0.6}
+static var VISIT_CHANNEL_WEIGHTS: Dictionary = BalanceData.table("night_visits.channel_weights")
 const VISIT_CHANNEL_NAMES := {"trace": "your tracks", "heat": "the heat", "noise": "the noise", "waste": "the smell of waste"}
 ## Weighted leak total for a sure visit is beyond reach: chance = total / this.
-const VISIT_LEAK_SCALE := 80.0
-const VISIT_MAX_CHANCE := 0.85
+static var VISIT_LEAK_SCALE: float = BalanceData.num("night_visits.leak_scale")
+static var VISIT_MAX_CHANCE: float = BalanceData.num("night_visits.max_chance")
 
 func get_night_visit_chance() -> float:
 	var total := 0.0
@@ -5175,11 +5055,11 @@ func _roll_night_visitor() -> Dictionary:
 				continue
 			if enemy_type in STRONG_RESIDENTS and (distance < STRONG_RESIDENT_MIN_DISTANCE or get_day() < STRONG_VISITOR_MIN_DAY):
 				continue
-			var pull := 0.2 + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * 10.0
+			var pull := BalanceData.num("night_visits.resident_pull_base") + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * BalanceData.num("night_visits.resident_pull_scale")
 			candidates.append({
 				"site_id": str(site.get("id", "")),
 				"type": enemy_type,
-				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * 10.0 / (1.0 + distance))), 1),
+				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * BalanceData.num("night_visits.resident_weight_scale") / (1.0 + distance))), 1),
 			})
 	if candidates.is_empty():
 		return {}
@@ -5197,16 +5077,16 @@ func _roll_night_visitor() -> Dictionary:
 ## Illness (#19): the operator can fall SICK at night from raw food, a weak
 ## body (low HP) or dirt (WASTE on the table). Sick, every night costs 1 HP
 ## and meals give half their energy, until a fed night of luck or MEDICINE.
-const RAW_MEAL_ILLNESS := {"mushrooms": 0.15}
-const WEAK_BODY_HP := 2
-const WEAK_BODY_ILLNESS := 0.30
-const DIRT_ILLNESS_PER_WASTE := 0.03
-const ILLNESS_RECOVERY := 0.35
+static var RAW_MEAL_ILLNESS: Dictionary = BalanceData.table("illness.raw_meal_chance")
+static var WEAK_BODY_HP: int = BalanceData.count("illness.weak_body_hp")
+static var WEAK_BODY_ILLNESS: float = BalanceData.num("illness.weak_body_chance")
+static var DIRT_ILLNESS_PER_WASTE: float = BalanceData.num("illness.dirt_per_waste")
+static var ILLNESS_RECOVERY: float = BalanceData.num("illness.recovery")
 ## BARK TEA (#19): willow bark steeped cold overnight; drunk while sick it
 ## doubles tonight's chance of getting over it. It does not cure.
-const BARK_TEA_RECOVERY := 0.70
+static var BARK_TEA_RECOVERY: float = BalanceData.num("illness.bark_tea_recovery")
 ## MOULD (#19): a WASTE pile left out this many nights grows a MOULD culture.
-const MOULD_NIGHTS := 3
+static var MOULD_NIGHTS: int = BalanceData.count("illness.mould_nights")
 ## Tests set this to a fixed roll (0..1); below 0, rolls are random.
 var illness_roll_override := -1.0
 
@@ -5318,7 +5198,7 @@ func _resolve_night() -> Dictionary:
 		var max_energy_value := int(operator_state.get("max_energy", OPERATOR_MAX_ENERGY))
 		var meal_energy := int(operator_meal.get("energy", 0))
 		if was_sick:
-			meal_energy = maxi(meal_energy / 2, 1)  # a sick stomach keeps half
+			meal_energy = maxi(meal_energy / BalanceData.count("illness.sick_meal_divisor"), 1)  # a sick stomach keeps part
 		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + meal_energy, max_energy_value)
 		if int(operator_state.get("hp", 0)) > 0:
 			operator_state["status"] = "active"
@@ -5352,6 +5232,7 @@ func _resolve_night() -> Dictionary:
 	_resolve_mould_night(lines, new_cards, waste_left_out)
 	_resolve_steeping_night(lines, new_cards)
 	_regrow_valley(day)
+	_resolve_gardens_night(lines, new_cards)
 	# WASTE on the table smells every night until something deals with it.
 	var waste_on_table := _get_total_material_quantity("waste")
 	if waste_on_table > 0:
@@ -5373,10 +5254,10 @@ func _resolve_night() -> Dictionary:
 
 ## WASTE (#13): meals and some cultures leave scraps as a real card. It smells
 ## at night (night visitors); thrown in the TRASH it smells once, outside.
-const WASTE_PER_OPERATOR_MEAL := 3
-const WASTE_PER_DOG_MEAL := 2
-const WASTE_SMELL_PER_UNIT := 2.0
-const WASTE_TRASH_SMELL_PER_UNIT := 1.0
+static var WASTE_PER_OPERATOR_MEAL: int = BalanceData.count("waste.per_operator_meal")
+static var WASTE_PER_DOG_MEAL: int = BalanceData.count("waste.per_dog_meal")
+static var WASTE_SMELL_PER_UNIT: float = BalanceData.num("waste.smell_per_unit")
+static var WASTE_TRASH_SMELL_PER_UNIT: float = BalanceData.num("waste.trash_smell_per_unit")
 
 ## Tanks at night (#13): a living culture eats every night (biomass from the
 ## feed slot, or one GROWTH MEDIUM per MEDIUM_NIGHTS nights). Fed, it works
@@ -5667,7 +5548,7 @@ func _queue_discovery_for_state(state: Dictionary, position: Vector2):
 ## surer: a place under the drone is always seen, the chance falls evenly to
 ## nothing just past the radius (0 steps 100%, 1 75%, 2 50%, 3 25%). Places
 ## seen become known when the drone comes home.
-const BUTTERFLY_SCAN_RADIUS := 3.0
+static var BUTTERFLY_SCAN_RADIUS: float = BalanceData.num("drones.butterfly_scan_radius")
 
 static func butterfly_scan_chance(distance: float) -> float:
 	return clampf(1.0 - distance / (BUTTERFLY_SCAN_RADIUS + 1.0), 0.0, 1.0)
@@ -5757,7 +5638,7 @@ func get_valley_site(site_id: String) -> Dictionary:
 ## The location card of a place, as the table shows it.
 func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictionary:
 	var stock: Dictionary = Dictionary(site.get("stock", {}))
-	return {
+	var card := {
 		"id": str(site.get("id", "")),
 		"type": str(site.get("type", "field")),
 		"display_name": str(site.get("display_name", "")),
@@ -5770,6 +5651,8 @@ func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictiona
 		"regrows": ValleyRulesData.has_renewable(stock),
 		"living_left": ValleyRulesData.has_living_left(stock),
 	}
+	_apply_garden_card_fields(card, site)
+	return card
 
 ## Copies a place's stock state onto its known location card.
 func _sync_site_card(site: Dictionary) -> void:
@@ -5782,6 +5665,7 @@ func _sync_site_card(site: Dictionary) -> void:
 		card["depleted"] = ValleyRulesData.is_depleted(stock)
 		card["regrows"] = ValleyRulesData.has_renewable(stock)
 		card["living_left"] = ValleyRulesData.has_living_left(stock)
+		_apply_garden_card_fields(card, site)
 		location_cards[card_index] = card
 		return
 
@@ -5843,8 +5727,8 @@ func _take_site_resident(site_id: String, source: String, wanted_type: String = 
 ## Strong creatures live only this far from the shelter, and visit at night
 ## only from STRONG_VISITOR_MIN_DAY on, so the first days are survivable.
 const STRONG_RESIDENTS := ["grizzly"]
-const STRONG_RESIDENT_MIN_DISTANCE := 4.0
-const STRONG_VISITOR_MIN_DAY := 4
+static var STRONG_RESIDENT_MIN_DISTANCE: float = BalanceData.num("valley.strong_resident_min_distance")
+static var STRONG_VISITOR_MIN_DAY: int = BalanceData.count("night_visits.strong_min_day")
 
 ## One night over the valley: living goods grow back, creatures come home.
 func _regrow_valley(night: int) -> void:
@@ -5887,6 +5771,21 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 	var message_parts: Array = ["PCK attempt %d at %s" % [pickup_attempts, mission_location_type.to_upper()]]
 	# At a pond, field or nest a drone forages: the living stock comes first (#13).
 	var prefer: Array = FORAGE_TYPES if mission_location_type in ValleyRulesData.LIVING_PLACES else []
+	# The place may have turned into a garden (or back) since the launch.
+	mission_location_type = str(get_valley_site(mission_location_id).get("type", mission_location_type))
+	var harvest := _harvest_garden_by_drone(mission_location_id)
+	if not harvest.is_empty():
+		for drop in harvest:
+			_add_pending_salvage_drop(pending_drops, drop)
+		state["pending_salvage_drops"] = pending_drops
+		state["mission_pickups"] = int(state.get("mission_pickups", 0)) + 1
+		message_parts.append("harvested the GARDEN: %dx VEGETABLES, %dx SEEDS" % [int(Dictionary(harvest[0]).get("quantity", 0)), int(Dictionary(harvest[1]).get("quantity", 0))])
+		var raider := _roll_location_encounter_card("garden", mission_location_id, FOOD_PICKUP_ENCOUNTER_BONUS)
+		if not raider.is_empty():
+			enemy_cards.append(raider)
+			state["mission_encounters"] = int(state.get("mission_encounters", 0)) + 1
+			message_parts.append("encounter %s" % str(raider.get("type", "hostile")).replace("_", " ").to_upper())
+		return "; ".join(message_parts)
 	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id, [], prefer)
 	if not drop_entry.is_empty():
 		_add_pending_salvage_drop(pending_drops, drop_entry)
@@ -5953,11 +5852,12 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 			drop_table = filtered
 	if drop_table.is_empty():
 		return {}
-	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, 0.28))
+	var scavenge := BalanceData.table("valley.scavenge")
+	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, scavenge.default_chance))
 	if site_index >= 0:
-		base_chance *= 0.4 + 0.6 * ValleyRulesData.richness(stock)
-	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * 0.08, 0.0)
-	var success_chance := clampf(base_chance - attempt_penalty, 0.05, 0.90)
+		base_chance *= float(scavenge.poor_floor) + float(scavenge.richness_share) * ValleyRulesData.richness(stock)
+	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * float(scavenge.attempt_penalty), 0.0)
+	var success_chance := clampf(base_chance - attempt_penalty, float(scavenge.min_chance), float(scavenge.max_chance))
 	if forced_chance >= 0.0:
 		success_chance = forced_chance
 	if randf() > success_chance:
@@ -6010,7 +5910,7 @@ func _roll_location_encounter_card(location_type: String, location_id: String, b
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(location_type, {}))
 	if encounter_def.is_empty():
 		return {}
-	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, 0.9):
+	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
 		return {}
 	if _find_site_index(location_id) >= 0:
 		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
@@ -6388,6 +6288,8 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"regrows": bool(entry.get("regrows", false)),
 			"living_left": bool(entry.get("living_left", false)),
 		})
+		if location_type == "garden":
+			result[-1]["garden"] = Dictionary(entry.get("garden", {})).duplicate(true)
 	return result
 
 func _normalize_saved_captive_enemy(entry: Dictionary) -> Dictionary:

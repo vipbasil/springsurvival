@@ -2,6 +2,7 @@ extends RefCounted
 
 class_name WorkshopArt
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
 const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
 
 const TAPE := Color(0.84, 0.78, 0.60)
@@ -150,6 +151,8 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"ALGAE CAKE": "algae_cake",
 	"MEDICINE": "medicine",
 	"MOULD": "mould",
+	"VEGETABLES": "vegetables",
+	"SEEDS": "seeds",
 	"STEEPING JAR": "steeping_jar",
 	"BARK TEA": "bark_tea",
 	"FERTILISER": "fertiliser",
@@ -171,6 +174,7 @@ const BLUEPRINT_LOCATION_TOKENS := {
 	"BUNKER": "bunker",
 	"CACHE": "cache",
 	"FIELD": "field",
+	"GARDEN": "garden",
 	"DUMP": "dump",
 	"NEST": "nest",
 	"RUIN": "ruin",
@@ -243,6 +247,9 @@ static var _material_paper_art: Texture2D = null
 static var _material_metal_art: Texture2D = null
 static var _material_mushrooms_art: Texture2D = null
 static var _material_mould_art: Texture2D = null
+static var _material_vegetables_art: Texture2D = null
+static var _material_seeds_art: Texture2D = null
+static var _location_garden_formula_art: Texture2D = null
 static var _material_bark_tea_art: Texture2D = null
 static var _equipment_knife_art: Texture2D = null
 static var _equipment_bow_art: Texture2D = null
@@ -353,7 +360,7 @@ static func _get_location_texture(location_type: String, bunker_texture: Texture
 		"ruin":
 			return ruin_texture
 		_:
-			return null
+			return _get_formula_location_texture(location_type)
 
 ## The location card's art (the SVG icon) for a location type, or null.
 static func get_location_texture(location_type: String) -> Texture2D:
@@ -389,6 +396,10 @@ static func _get_formula_location_texture(location_type: String) -> Texture2D:
 			if _location_facility_formula_art == null:
 				_location_facility_formula_art = load_svg_texture("res://assets/cards/location_facility.svg")
 			return _location_facility_formula_art
+		"garden":
+			if _location_garden_formula_art == null:
+				_location_garden_formula_art = load_texture_asset("res://assets/cards/location_garden.png")
+			return _location_garden_formula_art
 		"field":
 			if _location_field_formula_art == null:
 				_location_field_formula_art = load_svg_texture("res://assets/cards/location_field.svg")
@@ -812,6 +823,14 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_mushrooms_art == null:
 				_material_mushrooms_art = load_svg_texture("res://assets/cards/moushrooms.svg")
 			return _material_mushrooms_art
+		"vegetables":
+			if _material_vegetables_art == null:
+				_material_vegetables_art = load_texture_asset("res://assets/cards/vegetables.png")
+			return _material_vegetables_art
+		"seeds":
+			if _material_seeds_art == null:
+				_material_seeds_art = load_texture_asset("res://assets/cards/seeds.png")
+			return _material_seeds_art
 		"mould":
 			if _material_mould_art == null:
 				_material_mould_art = load_texture_asset("res://assets/cards/mould.png")
@@ -1178,7 +1197,17 @@ static func draw_location_card(canvas: Control, rect: Rect2, card_data: Dictiona
 	var coords := Vector2(int(pos.get("x", 0)), int(pos.get("y", 0)))
 	draw_location_glyph(canvas, _fit_rect(art_rect, 4.0), location_type, image_seed, bunker_texture, cache_texture, pond_texture, crater_texture, tower_texture, surveillance_texture, facility_texture, field_texture, dump_texture, nest_texture, ruin_texture)
 	_draw_band_title(canvas, face_rect, _trim_card_label(type_label.to_upper(), 18), STEEL_DARK)
-	_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), "(%d,%d)" % [int(coords.x), int(coords.y)], "meta_center", Color(0.24, 0.26, 0.30))
+	var meta := "(%d,%d)" % [int(coords.x), int(coords.y)]
+	if location_type == "garden":
+		var garden: Dictionary = Dictionary(card_data.get("garden", {}))
+		match str(garden.get("state", "")):
+			"growing":
+				meta = "GROWING %d/%d" % [int(garden.get("nights", 0)), BalanceData.count("garden.crop_nights")]
+			"ripe":
+				meta = "RIPE"
+			_:
+				meta = "BARE"
+	_draw_card_text(canvas, _get_info_slot(info_rect, "meta"), meta, "meta_center", Color(0.24, 0.26, 0.30))
 	# How much the place still holds: a stock bar; picked clean, a cross.
 	if card_data.has("richness"):
 		var bar := Rect2(Vector2(info_rect.position.x + 6.0, info_rect.position.y + 2.0), Vector2(info_rect.size.x - 12.0, 3.0))

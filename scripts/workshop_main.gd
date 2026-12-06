@@ -1,5 +1,7 @@
 extends Control
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const WorkshopCardRuntimeData := preload("res://scripts/ui/WorkshopCardRuntime.gd")
 const WorkshopTableControllerData := preload("res://scripts/ui/WorkshopTableController.gd")
@@ -17,23 +19,23 @@ const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRun
 const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
 const PROGRAMMING_SCENE_PATH := "res://scenes/main/ProgrammingMain.tscn"
-const MACHINE_CAPACITY := 48.0
-const OUTSIDE_STEP_INTERVAL := 0.55
-const CHARGE_PRODUCTION_INTERVAL := 7.2
-const SHELTER_LEAK_TICK_INTERVAL := 1.0
-const ROUTE_SCAN_INTERVAL := 6.0
-const JOURNAL_RESEARCH_INTERVAL := 3.0
-const STUDY_STEP_SECONDS := JOURNAL_RESEARCH_INTERVAL
-const BLUEPRINT_CRAFT_INTERVAL := 6.5
-const ENEMY_FIGHT_INTERVAL := 2.2
-const ENEMY_CARD_INTERACTION_INTERVAL := 5.4
-const ENEMY_WANDER_INTERVAL := 12.0
-const ENEMY_WANDER_STEP := 96.0
-const BOT_RECOVERY_BASE_INTERVAL := 4.2
-const BOT_RECOVERY_PER_TILE_INTERVAL := 0.75
-const BOT_RECOVERY_ENCOUNTER_INTERVAL := 3.4
-const ENEMY_CAGE_CAPTURE_BASE_INTERVAL := 2.2
-const DOG_TAMING_BASE_INTERVAL := 5.0
+var MACHINE_CAPACITY: float = BalanceData.num("timings.machine_capacity")
+var OUTSIDE_STEP_INTERVAL: float = BalanceData.num("timings.outside_step_seconds")
+var CHARGE_PRODUCTION_INTERVAL: float = BalanceData.num("timings.charge_production_seconds")
+var SHELTER_LEAK_TICK_INTERVAL: float = BalanceData.num("timings.shelter_leak_tick_seconds")
+var ROUTE_SCAN_INTERVAL: float = BalanceData.num("timings.route_scan_seconds")
+var JOURNAL_RESEARCH_INTERVAL: float = BalanceData.num("timings.journal_research_seconds")
+var STUDY_STEP_SECONDS: float = JOURNAL_RESEARCH_INTERVAL
+var BLUEPRINT_CRAFT_INTERVAL: float = BalanceData.num("timings.blueprint_craft_seconds")
+var ENEMY_FIGHT_INTERVAL: float = BalanceData.num("timings.enemy_fight_seconds")
+var ENEMY_CARD_INTERACTION_INTERVAL: float = BalanceData.num("timings.enemy_card_interaction_seconds")
+var ENEMY_WANDER_INTERVAL: float = BalanceData.num("timings.enemy_wander_seconds")
+var ENEMY_WANDER_STEP: float = BalanceData.num("timings.enemy_wander_step")
+var BOT_RECOVERY_BASE_INTERVAL: float = BalanceData.num("timings.bot_recovery_base_seconds")
+var BOT_RECOVERY_PER_TILE_INTERVAL: float = BalanceData.num("timings.bot_recovery_per_tile_seconds")
+var BOT_RECOVERY_ENCOUNTER_INTERVAL: float = BalanceData.num("timings.bot_recovery_encounter_seconds")
+var ENEMY_CAGE_CAPTURE_BASE_INTERVAL: float = BalanceData.num("timings.cage_capture_seconds")
+var DOG_TAMING_BASE_INTERVAL: float = BalanceData.num("timings.dog_taming_seconds")
 const ATTACK_FEEDBACK_DURATION := 0.22
 const DAMAGE_FEEDBACK_DURATION := 0.30
 const JUMP_FEEDBACK_DURATION := 0.26
@@ -113,7 +115,7 @@ var _study_status: Dictionary = {}
 var _study_status_logged := ""
 var _blueprint_craft_cooldown := BLUEPRINT_CRAFT_INTERVAL
 ## Foraging (#13): the operator on a known place card gathers for FORAGE_SECONDS.
-const FORAGE_SECONDS := 30.0
+var FORAGE_SECONDS: float = BalanceData.num("timings.forage_seconds")
 var _forage_location_id := ""
 var _forage_cooldown := FORAGE_SECONDS
 var _forage_blocked_key := ""
@@ -695,13 +697,26 @@ func _get_operator_forage_place(rect: Rect2) -> Dictionary:
 		place = card_info
 	if place.is_empty():
 		return {}
+	# Garden work (#13): SEEDS (and FERTILISER) may lie on the place too.
+	var stack_ids: Array = []
+	var stack_types: Array = []
 	for card_info in _get_table_visual_cards(rect):
 		var other_kind := str(card_info.get("kind", ""))
 		if other_kind in ["operator", "location"]:
 			continue
 		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), Rect2(place.get("rect", Rect2())), 0.30):
+			var other_type := str(Dictionary(card_info.get("card_data", {})).get("type", ""))
+			if other_kind == "material" and other_type in ["seeds", "fertiliser"]:
+				stack_ids.append(str(Dictionary(card_info.get("card_data", {})).get("id", "")))
+				stack_types.append(other_type)
+				continue
 			return {}
+	place["stack_ids"] = stack_ids
+	place["stack_types"] = stack_types
 	return place
+
+func location_id_is_garden_work(place: Dictionary) -> bool:
+	return str(Dictionary(place.get("card_data", {})).get("type", "")) == "garden" or "seeds" in Array(place.get("stack_types", []))
 
 func _tick_forage(delta: float) -> void:
 	if not is_instance_valid(map_region):
@@ -718,11 +733,12 @@ func _tick_forage(delta: float) -> void:
 		_forage_cooldown = FORAGE_SECONDS
 		return
 	var place_rect := Rect2(place.get("rect", Rect2()))
-	var blocker := GameState.get_forage_blocker(location_id)
+	var stack_types: Array = Array(place.get("stack_types", []))
+	var blocker := GameState.get_forage_blocker(location_id, stack_types)
 	if not blocker.is_empty():
 		if _forage_blocked_key != location_id + blocker:
 			_forage_blocked_key = location_id + blocker
-			_show_bubble("forage", place_rect, "Cannot forage", blocker)
+			_show_bubble("forage", place_rect, "Cannot work here" if location_id_is_garden_work(place) else "Cannot forage", blocker)
 		_forage_location_id = ""
 		_forage_cooldown = FORAGE_SECONDS
 		return
@@ -735,20 +751,26 @@ func _tick_forage(delta: float) -> void:
 	if _forage_cooldown > 0.0:
 		return
 	_forage_cooldown = FORAGE_SECONDS
-	var result := GameState.resolve_operator_forage(location_id)
+	var result := GameState.resolve_operator_forage(location_id, Array(place.get("stack_ids", [])))
 	if not bool(result.get("ok", false)):
 		_show_bubble("forage", place_rect, "Cannot forage", str(result.get("message", "")))
 		return
 	var found: Dictionary = Dictionary(result.get("found", {}))
-	if not str(found.get("id", "")).is_empty():
-		_place_generated_material_card(str(found.get("id", "")), place_rect)
+	var found_all: Array = Array(result.get("found_all", []))
+	if found_all.is_empty() and not found.is_empty():
+		found_all = [found]
+	for found_card in found_all:
+		if not str(Dictionary(found_card).get("id", "")).is_empty():
+			_place_generated_material_card(str(Dictionary(found_card).get("id", "")), place_rect)
 	var enemy: Dictionary = Dictionary(result.get("enemy", {}))
 	var message := str(result.get("message", ""))
 	if not str(enemy.get("id", "")).is_empty():
 		_place_generated_enemy_card(str(enemy.get("id", "")), place_rect)
 		message += ". %s followed the operator home" % str(enemy.get("display_name", "Something")).to_upper()
 	EventBus.log_message.emit(message)
-	_show_bubble("forage", place_rect, "Foraged" if not found.is_empty() else "Nothing found", message + ".", "info" if enemy.is_empty() else "warn")
+	var garden_action := str(result.get("garden_action", ""))
+	var title := "Sowed" if garden_action == "sow" else ("Harvested" if garden_action == "harvest" else ("Foraged" if not found.is_empty() else "Nothing found"))
+	_show_bubble("forage", place_rect, title, message + ".", "info" if enemy.is_empty() else "warn")
 	queue_redraw()
 
 func _tick_route_scan(delta: float):
@@ -2030,6 +2052,8 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"BACTERIA": "bacteria",
 		"MEALWORMS": "mealworms",
 		"FERTILISER": "fertiliser",
+		"VEGETABLES": "vegetables",
+		"SEEDS": "seeds",
 		"MOULD": "mould",
 		"POWER UNIT": "power_unit",
 	}
@@ -4101,6 +4125,7 @@ func _draw_journal_overlay():
 			"surveillance_zone": _location_surveillance_texture,
 			"facility": _location_facility_texture,
 			"field": _location_field_texture,
+			"garden": WorkshopArtData.get_location_texture("garden"),
 			"dump": _location_dump_texture,
 			"nest": _location_nest_texture,
 			"ruin": _location_ruin_texture,
@@ -4660,7 +4685,7 @@ func _draw_discovery_markers(origin: Vector2, cell_size: float):
 			accent_color = Color(0.99, 0.90, 0.60)
 		var object_type := str(object_entry.get("type", ""))
 		match object_type:
-			"resource", "cache", "field", "pond", "facility", "dump", "bunker":
+			"resource", "cache", "field", "garden", "pond", "facility", "dump", "bunker":
 				draw_circle(center, 3.8 if active_target else 3.4, fill_color)
 				draw_circle(center, 1.7 if active_target else 1.6, detail_color)
 				draw_line(center + Vector2(-4.0, 0.0), center + Vector2(4.0, 0.0), accent_color, 1.0)

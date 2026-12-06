@@ -2,6 +2,8 @@ extends RefCounted
 
 class_name EncounterWeightRules
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 const ShelterLeakRulesData = preload("res://scripts/data/ShelterLeakRules.gd")
 
 static func location_encounter_chance(encounter_def: Dictionary, shelter_leaks: Dictionary) -> float:
@@ -22,7 +24,7 @@ static func location_encounter_chance(encounter_def: Dictionary, shelter_leaks: 
 		weighted_bonus += enemy_leak_encounter_bonus(str(type_entry.get("type", "")), shelter_leaks) * base_weight
 	if total_weight <= 0.0:
 		return base_chance
-	return clampf(base_chance + weighted_bonus / total_weight, 0.0, 0.95)
+	return clampf(base_chance + weighted_bonus / total_weight, 0.0, BalanceData.num("night_visits.place_encounter_max_chance"))
 
 static func adjusted_entries(type_entries: Array, shelter_leaks: Dictionary) -> Array:
 	var adjusted_entries: Array = []
@@ -40,25 +42,11 @@ static func adjusted_entries(type_entries: Array, shelter_leaks: Dictionary) -> 
 	return adjusted_entries
 
 static func enemy_leak_weight_multiplier(enemy_type: String, shelter_leaks: Dictionary) -> float:
-	return enemy_leak_encounter_bonus(enemy_type, shelter_leaks) * 2.0
+	return enemy_leak_encounter_bonus(enemy_type, shelter_leaks) * BalanceData.num("night_visits.leak_weight_factor")
 
 static func enemy_leak_encounter_bonus(enemy_type: String, shelter_leaks: Dictionary) -> float:
-	var trace_ratio := ShelterLeakRulesData.ratio(shelter_leaks, "trace")
-	var noise_ratio := ShelterLeakRulesData.ratio(shelter_leaks, "noise")
-	var waste_ratio := ShelterLeakRulesData.ratio(shelter_leaks, "waste")
-	var heat_ratio := ShelterLeakRulesData.ratio(shelter_leaks, "heat")
-	match enemy_type:
-		"surveillance_drone":
-			return heat_ratio * 0.22 + trace_ratio * 0.08
-		"infantry_drone":
-			return trace_ratio * 0.18 + heat_ratio * 0.06
-		"warden":
-			return heat_ratio * 0.18 + trace_ratio * 0.05
-		"stalker":
-			return trace_ratio * 0.18
-		"wolf_pack":
-			return noise_ratio * 0.20 + waste_ratio * 0.10
-		"grizzly":
-			return noise_ratio * 0.12 + waste_ratio * 0.18
-		_:
-			return 0.0
+	var weights: Dictionary = Dictionary(BalanceData.table("night_visits.leak_attraction").get(enemy_type, {}))
+	var bonus := 0.0
+	for channel in weights.keys():
+		bonus += ShelterLeakRulesData.ratio(shelter_leaks, str(channel)) * float(weights[channel])
+	return bonus
