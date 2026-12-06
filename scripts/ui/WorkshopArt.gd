@@ -798,7 +798,7 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			return _material_mealworms_art
 		"fertiliser":
 			if _material_fertiliser_art == null:
-				_material_fertiliser_art = load_svg_texture("res://assets/cards/bone_meal.svg")
+				_material_fertiliser_art = load_texture_asset("res://assets/cards/fertiliser.png")
 			return _material_fertiliser_art
 		"paper":
 			if _material_paper_art == null:
