@@ -185,6 +185,7 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"TOOL CHEST": {"kind": "crafted", "value": "tool_chest"},
 	"BROOD CAGE": {"kind": "crafted", "value": "brood_cage"},
 	"ARCHIVE SHELF": {"kind": "crafted", "value": "archive_shelf"},
+	"SHELTER PANEL": {"kind": "crafted", "value": "shelter_panel"},
 	"KNIFE": {"kind": "equipment", "value": "knife"},
 	"BOW": {"kind": "equipment", "value": "bow"},
 	"MACHETE": {"kind": "equipment", "value": "machete"},
@@ -252,6 +253,7 @@ static var _crafted_mushroom_bed_art: Texture2D = null
 static var _crafted_tool_chest_art: Texture2D = null
 static var _crafted_brood_cage_art: Texture2D = null
 static var _crafted_archive_shelf_art: Texture2D = null
+static var _crafted_shelter_panel_art: Texture2D = null
 static var _attack_stat_icon_art: Texture2D = null
 static var _armor_stat_icon_art: Texture2D = null
 static var _hp_stat_icon_art: Texture2D = null
@@ -1688,6 +1690,10 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			if _crafted_brood_cage_art == null:
 				_crafted_brood_cage_art = load_svg_texture("res://assets/cards/brood_cage.svg")
 			return _crafted_brood_cage_art
+		"shelter_panel":
+			if _crafted_shelter_panel_art == null:
+				_crafted_shelter_panel_art = load_svg_texture("res://assets/cards/shelter_panel.svg")
+			return _crafted_shelter_panel_art
 		"archive_shelf":
 			if _crafted_archive_shelf_art == null:
 				_crafted_archive_shelf_art = load_svg_texture("res://assets/cards/archive_shelf.svg")
