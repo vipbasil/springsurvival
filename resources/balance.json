@@ -87,7 +87,16 @@
           "material_growth_medium"
         ]
       }
-    ]
+    ],
+    "start_materials": {
+      "power_unit": 100,
+      "metal": 2,
+      "biomass": 2,
+      "fiber": 2,
+      "paper": 1,
+      "dry_rations": 3
+    },
+    "base_attack": 2
   },
   "time": {
     "day_length_seconds": 180.0
@@ -156,6 +165,11 @@
         "programming_text": "Write simple approach and return paths. This frame is strongest when pointed at threats rather than long salvage loops.",
         "scan_mode": "direct"
       }
+    },
+    "default_attack": 2,
+    "recovery_energy": {
+      "base": 1,
+      "steps_per_energy": 2
     }
   },
   "tapes": {
@@ -1287,7 +1301,25 @@
       "surveillance_zone": 2,
       "tower": 2
     },
-    "resident_return_nights": 2
+    "resident_return_nights": 2,
+    "scavenge": {
+      "_note": "Pickup chance: the place's chance (or default_chance) x (poor_floor + richness_share x richness) - attempt_penalty per earlier attempt, clamped.",
+      "default_chance": 0.28,
+      "poor_floor": 0.4,
+      "richness_share": 0.6,
+      "attempt_penalty": 0.08,
+      "min_chance": 0.05,
+      "max_chance": 0.9
+    },
+    "encounter_max_chance": 0.9,
+    "stock_material_base": 2,
+    "stock_material_weight_per_unit": 15,
+    "stock_power": 2,
+    "regrow_per_night": 1,
+    "tower_max_row": 1,
+    "tower_max_column_offset": 2,
+    "near_min_distance": 1.5,
+    "far_min_distance": 2.0
   },
   "shelter": {
     "panel_damping": 0.25,
@@ -1323,7 +1355,11 @@
       "safe": 0.0,
       "risky": 0.08,
       "dangerous": 0.15
-    }
+    },
+    "default_steps": 4,
+    "min_steps": 2,
+    "dangerous_hp_loss": 2,
+    "dangerous_heavy_chance": 0.4
   },
   "trips": {
     "energy": 1,
@@ -1342,7 +1378,9 @@
       }
     ],
     "forage_encounter_bonus": 0.12,
-    "food_pickup_encounter_bonus": 0.15
+    "food_pickup_encounter_bonus": 0.15,
+    "forage_base_chance": 0.5,
+    "forage_richness_chance": 0.4
   },
   "garden": {
     "crop_nights": 3,
@@ -1360,7 +1398,38 @@
       "noise": 0.8,
       "waste": 0.6
     },
-    "strong_min_day": 4
+    "strong_min_day": 4,
+    "resident_pull_base": 0.2,
+    "resident_pull_scale": 10.0,
+    "resident_weight_scale": 10.0,
+    "leak_attraction": {
+      "_note": "How much each leak (0..1 of its max) draws each creature: encounter bonus = sum(ratio x weight).",
+      "surveillance_drone": {
+        "heat": 0.22,
+        "trace": 0.08
+      },
+      "infantry_drone": {
+        "trace": 0.18,
+        "heat": 0.06
+      },
+      "warden": {
+        "heat": 0.18,
+        "trace": 0.05
+      },
+      "stalker": {
+        "trace": 0.18
+      },
+      "wolf_pack": {
+        "noise": 0.2,
+        "waste": 0.1
+      },
+      "grizzly": {
+        "noise": 0.12,
+        "waste": 0.18
+      }
+    },
+    "leak_weight_factor": 2.0,
+    "place_encounter_max_chance": 0.95
   },
   "illness": {
     "raw_meal_chance": {
@@ -1372,6 +1441,94 @@
     "dirt_per_waste": 0.03,
     "recovery": 0.35,
     "bark_tea_recovery": 0.7,
-    "mould_nights": 3
+    "mould_nights": 3,
+    "sick_meal_divisor": 2
+  },
+  "specializations": {
+    "_note": "Operator specialisations: leak multipliers on what their work leaks, research bonus on their subjects, combat extras.",
+    "military_attack": 1,
+    "military_armor": 1,
+    "leak_multipliers": {
+      "ranger": {
+        "trace": 0.8,
+        "noise": 0.9
+      },
+      "mechanic": {
+        "heat": 0.85,
+        "trace": 0.9
+      },
+      "military": {
+        "trace": 0.92
+      }
+    },
+    "research_bonus": {
+      "ranger": 0.16,
+      "mechanic": 0.16,
+      "military": 0.14,
+      "scientist": 0.16
+    },
+    "specialist_accident_factor": 0.5
+  },
+  "combat": {
+    "capture": {
+      "_note": "Chance = base + per_energy*operator energy - per_enemy_hp*hp - per_enemy_attack*attack, clamped to min..max.",
+      "base": 0.52,
+      "per_energy": 0.04,
+      "per_enemy_hp": 0.03,
+      "per_enemy_attack": 0.05,
+      "min": 0.12,
+      "max": 0.92,
+      "military_bonus": 0.15,
+      "military_max": 0.96
+    },
+    "tame": {
+      "base": 0.36,
+      "per_energy": 0.03,
+      "per_enemy_hp": 0.03,
+      "per_enemy_attack": 0.04,
+      "min": 0.18,
+      "max": 0.84,
+      "ranger_bonus": 0.2,
+      "ranger_max": 0.94
+    }
+  },
+  "timings": {
+    "machine_capacity": 48.0,
+    "outside_step_seconds": 0.55,
+    "charge_production_seconds": 7.2,
+    "shelter_leak_tick_seconds": 1.0,
+    "route_scan_seconds": 6.0,
+    "journal_research_seconds": 3.0,
+    "blueprint_craft_seconds": 6.5,
+    "enemy_fight_seconds": 2.2,
+    "enemy_card_interaction_seconds": 5.4,
+    "enemy_wander_seconds": 12.0,
+    "enemy_wander_step": 96.0,
+    "bot_recovery_base_seconds": 4.2,
+    "bot_recovery_per_tile_seconds": 0.75,
+    "bot_recovery_encounter_seconds": 3.4,
+    "cage_capture_seconds": 2.2,
+    "dog_taming_seconds": 5.0,
+    "forage_seconds": 30.0
+  },
+  "engines": {
+    "tiers": {
+      "clockwork": {
+        "tape_slots": 1,
+        "sensor_slots": 0,
+        "rows": 32
+      },
+      "loop": {
+        "tape_slots": 2,
+        "sensor_slots": 1,
+        "rows": 48
+      },
+      "drum": {
+        "tape_slots": 4,
+        "sensor_slots": 3,
+        "rows": 48
+      }
+    },
+    "scent_radius": 2.0
   }
 }

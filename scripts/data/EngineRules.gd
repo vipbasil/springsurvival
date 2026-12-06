@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 
 
 ## Drone engines (issue #18). The engine is a separate card that is fitted
@@ -12,32 +14,38 @@ const STRAIGHT_OPS := ["nop", "mov", "rot", "scn", "pck", "drp", "atk", "chg", "
 const LOOP_OPS := ["set", "inc", "dec", "jmp", "jnz"]
 const MULTI_OPS := ["sns", "yld"]
 
-const TIERS := {
+const TIER_TEXT := {
 	"clockwork": {
 		"title": "CLOCKWORK",
-		"tape_slots": 1,
-		"sensor_slots": 0,
-		"rows": 32,
 		"reads": STRAIGHT_OPS,
-		"text": "A spring and an escapement. Reads one straight tape, row after row, no jumps. 32 rows.",
+		"text": "A spring and an escapement. Reads one straight tape, row after row, no jumps. {rows} rows.",
 	},
 	"loop": {
 		"title": "LOOP ENGINE",
-		"tape_slots": 2,
-		"sensor_slots": 1,
-		"rows": 48,
 		"reads": STRAIGHT_OPS + LOOP_OPS + MULTI_OPS,
-		"text": "A cam wheel and a counter. Reads loops and counters (SET INC DEC JMP JNZ), holds 2 tapes switched by YLD and 1 sensor read by SNS. 48 rows a tape.",
+		"text": "A cam wheel and a counter. Reads loops and counters (SET INC DEC JMP JNZ), holds {tape_slots} tapes switched by YLD and {sensor_slots} sensor read by SNS. {rows} rows a tape.",
 	},
 	"drum": {
 		"title": "DRUM ENGINE",
-		"tape_slots": 4,
-		"sensor_slots": 3,
-		"rows": 48,
 		"reads": STRAIGHT_OPS + LOOP_OPS + MULTI_OPS,
-		"text": "A pin drum with four tape gates. Holds 4 tapes switched by YLD and 3 sensors. 48 rows a tape.",
+		"text": "A pin drum with tape gates. Holds {tape_slots} tapes switched by YLD and {sensor_slots} sensors. {rows} rows a tape.",
 	},
 }
+
+## Tier sizes (tape slots, sensor slots, rows) come from balance.json.
+static var TIERS: Dictionary = _build_tiers()
+
+static func _build_tiers() -> Dictionary:
+	var sizes: Dictionary = BalanceData.table("engines.tiers")
+	var tiers := {}
+	for tier in TIER_TEXT.keys():
+		var entry: Dictionary = Dictionary(TIER_TEXT[tier]).duplicate(true)
+		var size: Dictionary = Dictionary(sizes.get(tier, {}))
+		for key in size.keys():
+			entry[key] = int(size[key])
+		entry["text"] = str(entry.get("text", "")).format(size)
+		tiers[tier] = entry
+	return tiers
 
 ## Analog, passive sensors: they only read (0-9) and never emit anything.
 const SENSORS := {

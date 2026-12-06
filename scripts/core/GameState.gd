@@ -585,14 +585,7 @@ func _apply_start_operator_profile(profile: Dictionary) -> void:
 func _seed_starter_shelter() -> void:
 	# One card per material type: the operator's extra materials join the base
 	# stock of the same type instead of becoming a second card.
-	var starting_materials := {
-		"power_unit": CHARGE_MACHINE_TRANSFER_UNITS * 2,
-		"metal": 2,
-		"biomass": 2,
-		"fiber": 2,
-		"paper": 1,
-		"dry_rations": 3,
-	}
+	var starting_materials := BalanceData.table("operator.start_materials")
 	var profile := _get_start_operator_profile(str(operator_state.get("profile_id", "")))
 	for extra_variant in Array(profile.get("extra_materials", [])):
 		if typeof(extra_variant) != TYPE_DICTIONARY:
@@ -1690,7 +1683,8 @@ func get_bot_recovery_distance(bot_index: int) -> int:
 
 func get_bot_recovery_energy_cost(bot_index: int) -> int:
 	var distance := maxi(get_bot_recovery_distance(bot_index), 1)
-	return maxi(1, int(ceil(float(distance) / 2.0)) + 1)
+	var recovery := BalanceData.table("drones.recovery_energy")
+	return maxi(1, int(ceil(float(distance) / float(recovery.get("steps_per_energy", 1)))) + int(recovery.get("base", 0)))
 
 func resolve_bot_recovery(bot_index: int) -> Dictionary:
 	if not can_operator_retrieve_bot(bot_index):
@@ -2200,44 +2194,31 @@ func get_operator_combat_totals() -> Dictionary:
 	var totals := get_operator_equipment_totals()
 	var specialization := get_operator_specialization()
 	if specialization == "military":
-		totals["attack"] = int(totals.get("attack", 0)) + 1
-		totals["armor"] = int(totals.get("armor", 0)) + 1
+		totals["attack"] = int(totals.get("attack", 0)) + BalanceData.count("specializations.military_attack")
+		totals["armor"] = int(totals.get("armor", 0)) + BalanceData.count("specializations.military_armor")
 	return totals
 
 func adjust_shelter_leak_updates_for_operator(updates: Dictionary) -> Dictionary:
 	var adjusted := Dictionary(updates).duplicate(true)
-	match get_operator_specialization():
-		"ranger":
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.80
-			if adjusted.has("noise"):
-				adjusted["noise"] = float(adjusted.get("noise", 0.0)) * 0.90
-		"mechanic":
-			if adjusted.has("heat"):
-				adjusted["heat"] = float(adjusted.get("heat", 0.0)) * 0.85
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.90
-		"military":
-			if adjusted.has("trace"):
-				adjusted["trace"] = float(adjusted.get("trace", 0.0)) * 0.92
+	var multipliers: Dictionary = Dictionary(BalanceData.table("specializations.leak_multipliers").get(get_operator_specialization(), {}))
+	for channel in multipliers.keys():
+		if adjusted.has(channel):
+			adjusted[channel] = float(adjusted.get(channel, 0.0)) * float(multipliers[channel])
 	return adjusted
 
 func _get_operator_research_bonus(subject_kind: String, subject_type: String) -> float:
 	var specialization := get_operator_specialization()
+	var matches := false
 	match specialization:
 		"ranger":
-			if _is_ranger_research_subject(subject_kind, subject_type):
-				return 0.16
+			matches = _is_ranger_research_subject(subject_kind, subject_type)
 		"mechanic":
-			if _is_mechanic_research_subject(subject_kind, subject_type):
-				return 0.16
+			matches = _is_mechanic_research_subject(subject_kind, subject_type)
 		"military":
-			if _is_military_research_subject(subject_kind, subject_type):
-				return 0.14
+			matches = _is_military_research_subject(subject_kind, subject_type)
 		"scientist":
-			if _is_scientist_research_subject(subject_kind, subject_type):
-				return 0.16
-	return 0.0
+			matches = _is_scientist_research_subject(subject_kind, subject_type)
+	return float(BalanceData.table("specializations.research_bonus").get(specialization, 0.0)) if matches else 0.0
 
 func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> bool:
 	if subject_kind == "material":
@@ -2876,9 +2857,10 @@ func resolve_enemy_cage_capture(cage_id: String, enemy_id: String) -> Dictionary
 	var operator_energy := maxi(int(operator_state.get("energy", 0)), 0)
 	var enemy_hp := maxi(int(enemy_card.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(enemy_card.get("attack", 1)), 1)
-	var success_chance := clampf(0.52 + float(operator_energy) * 0.04 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.05, 0.12, 0.92)
+	var capture := BalanceData.table("combat.capture")
+	var success_chance := clampf(float(capture.base) + float(operator_energy) * float(capture.per_energy) - float(enemy_hp) * float(capture.per_enemy_hp) - float(enemy_attack) * float(capture.per_enemy_attack), float(capture.min), float(capture.max))
 	if get_operator_specialization() == "military":
-		success_chance = clampf(success_chance + 0.15, 0.12, 0.96)
+		success_chance = clampf(success_chance + float(capture.military_bonus), float(capture.min), float(capture.military_max))
 	if randf() <= success_chance:
 		var capture_result := capture_enemy_in_cage(cage_id, enemy_id)
 		capture_result["success"] = true
@@ -2920,9 +2902,10 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 	var operator_energy := maxi(int(operator_state.get("energy", 0)), 0)
 	var enemy_hp := maxi(int(captive_enemy.get("hp", 1)), 1)
 	var enemy_attack := maxi(int(captive_enemy.get("attack", 1)), 1)
-	var success_chance := clampf(0.36 + float(operator_energy) * 0.03 - float(enemy_hp) * 0.03 - float(enemy_attack) * 0.04, 0.18, 0.84)
+	var tame := BalanceData.table("combat.tame")
+	var success_chance := clampf(float(tame.base) + float(operator_energy) * float(tame.per_energy) - float(enemy_hp) * float(tame.per_enemy_hp) - float(enemy_attack) * float(tame.per_enemy_attack), float(tame.min), float(tame.max))
 	if get_operator_specialization() == "ranger":
-		success_chance = clampf(success_chance + 0.20, 0.18, 0.94)
+		success_chance = clampf(success_chance + float(tame.ranger_bonus), float(tame.min), float(tame.ranger_max))
 	var quantity := maxi(int(material_card.get("quantity", 0)), 0) - 1
 	var removed_material := false
 	if quantity <= 0:
@@ -3284,10 +3267,10 @@ func _is_operator_specialist_for(subject_kind: String, subject_type: String) -> 
 ## Steps for the next recipe of this subject: longer for each recipe already
 ## learned from it, one fewer for an operator trained in it.
 func _get_study_steps_needed(subject_kind: String, subject_type: String, known_count: int) -> int:
-	var steps := int(STUDY_STEPS_BY_KIND.get(subject_kind, 4)) + known_count
+	var steps := int(STUDY_STEPS_BY_KIND.get(subject_kind, BalanceData.count("study.default_steps"))) + known_count
 	if _is_operator_specialist_for(subject_kind, subject_type):
 		steps -= 1
-	return maxi(steps, 2)
+	return maxi(steps, BalanceData.count("study.min_steps"))
 
 ## Recipes of the subject not yet learned, in their journal order.
 func _get_unlearned_subject_recipes(subject_def: Dictionary) -> Array:
@@ -3368,9 +3351,9 @@ func study_journal_subject_step(subject: Dictionary) -> Dictionary:
 	if get_operator_specialization() == "scientist":
 		accident_chance = 0.0
 	elif _is_operator_specialist_for(kind, type):
-		accident_chance *= 0.5
+		accident_chance *= BalanceData.num("specializations.specialist_accident_factor")
 	if accident_chance > 0.0 and randf() < accident_chance:
-		var hp_loss := 2 if risk == "dangerous" and randf() < 0.4 else 1
+		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
 		var penalty := _apply_operator_research_penalty(0, hp_loss)
 		accident = {"text": str(STUDY_ACCIDENT_TEXT.get(kind, "something went wrong")), "hp_loss": int(penalty.get("hp_loss", hp_loss)), "collapsed": bool(penalty.get("collapsed", false))}
 	if int(operator_state.get("energy", 0)) <= 0 and str(operator_state.get("status", "")) != "dead":
@@ -3435,7 +3418,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 	var dead_dog_indices: Array = []
 	if use_operator and is_run_active():
 		var operator_totals := get_operator_combat_totals()
-		operator_attack = 2 + int(operator_totals.get("attack", 0))
+		operator_attack = BalanceData.count("operator.base_attack") + int(operator_totals.get("attack", 0))
 		total_attack += operator_attack
 	for bot_index_variant in bot_indices:
 		var bot_index := int(bot_index_variant)
@@ -3450,7 +3433,7 @@ func resolve_enemy_fight(enemy_id: String, use_operator: bool, bot_indices: Arra
 			var bot_totals := get_bot_equipment_totals(bot_index)
 			var bot_type := get_bot_drone_type(bot_index)
 			var bot_def := get_drone_type_definition(bot_type)
-			var bot_attack := int(bot_def.get("attack", 2)) + int(bot_totals.get("attack", 0))
+			var bot_attack := int(bot_def.get("attack", BalanceData.count("drones.default_attack"))) + int(bot_totals.get("attack", 0))
 			total_attack += bot_attack
 			bot_attack_events.append({
 				"bot_index": bot_index,
@@ -3627,7 +3610,7 @@ func resolve_operator_forage(location_id: String, stack_card_ids: Array = []) ->
 	bump_campaign_stat("operator_trips")
 	bump_campaign_stat("forage_trips")
 	var stock: Dictionary = Dictionary(site.get("stock", {}))
-	var chance := 0.5 + 0.4 * ValleyRulesData.richness(stock)
+	var chance := BalanceData.num("trips.forage_base_chance") + BalanceData.num("trips.forage_richness_chance") * ValleyRulesData.richness(stock)
 	var drop := _roll_location_scavenge_drop(site_type, 1, location_id, FORAGE_TYPES, [], chance)
 	var found := {}
 	var message := "Nothing to gather at the %s today" % site_type.to_upper()
@@ -4447,8 +4430,9 @@ func _read_sensor(state: Dictionary, sensor_id: String) -> int:
 				if residents <= 0:
 					continue
 				var distance := here.distance_to(_site_position(Dictionary(site)))
-				if distance <= 2.0:
-					scent += float(residents) * (3.0 - distance)
+				var scent_radius := BalanceData.num("engines.scent_radius")
+				if distance <= scent_radius:
+					scent += float(residents) * (scent_radius + 1.0 - distance)
 			return clampi(roundi(scent), 0, 9)
 		"light":
 			return clampi(9 - floori(get_day_progress() * 10.0), 0, 9)
@@ -5071,11 +5055,11 @@ func _roll_night_visitor() -> Dictionary:
 				continue
 			if enemy_type in STRONG_RESIDENTS and (distance < STRONG_RESIDENT_MIN_DISTANCE or get_day() < STRONG_VISITOR_MIN_DAY):
 				continue
-			var pull := 0.2 + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * 10.0
+			var pull := BalanceData.num("night_visits.resident_pull_base") + EncounterWeightRulesData.enemy_leak_encounter_bonus(enemy_type, capped) * BalanceData.num("night_visits.resident_pull_scale")
 			candidates.append({
 				"site_id": str(site.get("id", "")),
 				"type": enemy_type,
-				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * 10.0 / (1.0 + distance))), 1),
+				"weight": maxi(int(round(float(type_entry.get("weight", 1)) * pull * BalanceData.num("night_visits.resident_weight_scale") / (1.0 + distance))), 1),
 			})
 	if candidates.is_empty():
 		return {}
@@ -5214,7 +5198,7 @@ func _resolve_night() -> Dictionary:
 		var max_energy_value := int(operator_state.get("max_energy", OPERATOR_MAX_ENERGY))
 		var meal_energy := int(operator_meal.get("energy", 0))
 		if was_sick:
-			meal_energy = maxi(meal_energy / 2, 1)  # a sick stomach keeps half
+			meal_energy = maxi(meal_energy / BalanceData.count("illness.sick_meal_divisor"), 1)  # a sick stomach keeps part
 		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + meal_energy, max_energy_value)
 		if int(operator_state.get("hp", 0)) > 0:
 			operator_state["status"] = "active"
@@ -5868,11 +5852,12 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 			drop_table = filtered
 	if drop_table.is_empty():
 		return {}
-	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, 0.28))
+	var scavenge := BalanceData.table("valley.scavenge")
+	var base_chance := float(LOCATION_SCAVENGE_CHANCES.get(location_type, scavenge.default_chance))
 	if site_index >= 0:
-		base_chance *= 0.4 + 0.6 * ValleyRulesData.richness(stock)
-	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * 0.08, 0.0)
-	var success_chance := clampf(base_chance - attempt_penalty, 0.05, 0.90)
+		base_chance *= float(scavenge.poor_floor) + float(scavenge.richness_share) * ValleyRulesData.richness(stock)
+	var attempt_penalty := maxf(float(maxi(pickup_attempts - 1, 0)) * float(scavenge.attempt_penalty), 0.0)
+	var success_chance := clampf(base_chance - attempt_penalty, float(scavenge.min_chance), float(scavenge.max_chance))
 	if forced_chance >= 0.0:
 		success_chance = forced_chance
 	if randf() > success_chance:
@@ -5925,7 +5910,7 @@ func _roll_location_encounter_card(location_type: String, location_id: String, b
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(location_type, {}))
 	if encounter_def.is_empty():
 		return {}
-	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, 0.9):
+	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
 		return {}
 	if _find_site_index(location_id) >= 0:
 		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])

@@ -50,7 +50,7 @@ static func generate(seed_value: int, grid_size: Vector2, shelter: Vector2, keep
 	# The tower stands to the north, at the top edge of the map.
 	if not has_type.call("tower"):
 		var tower := _free_cell(rng, taken, grid_size, func(cell: Vector2) -> bool:
-			return cell.y <= 1.0 and absf(cell.x - shelter.x) <= 2.0)
+			return cell.y <= BalanceData.num("valley.tower_max_row") and absf(cell.x - shelter.x) <= BalanceData.num("valley.tower_max_column_offset"))
 		if tower.x >= 0.0:
 			sites.append({"type": "tower", "position": tower})
 			taken[_key(tower)] = true
@@ -60,7 +60,7 @@ static func generate(seed_value: int, grid_size: Vector2, shelter: Vector2, keep
 			continue
 		var cell := _free_cell(rng, taken, grid_size, func(candidate: Vector2) -> bool:
 			var distance := candidate.distance_to(shelter)
-			return distance >= 1.5 and distance <= NEAR_RADIUS)
+			return distance >= BalanceData.num("valley.near_min_distance") and distance <= NEAR_RADIUS)
 		if cell.x >= 0.0:
 			sites.append({"type": near_type, "position": cell})
 			taken[_key(cell)] = true
@@ -70,7 +70,7 @@ static func generate(seed_value: int, grid_size: Vector2, shelter: Vector2, keep
 			# Machines keep near the tower, in the north half.
 			if far_type == "surveillance_zone" and candidate.y > shelter.y - 1.0:
 				return false
-			return candidate.distance_to(shelter) >= 2.0
+			return candidate.distance_to(shelter) >= BalanceData.num("valley.far_min_distance")
 		var cell := _free_cell(rng, taken, grid_size, rule)
 		if cell.x < 0.0:
 			break
@@ -87,9 +87,9 @@ static func stock_for(scavenge_table: Array, site_type: String) -> Dictionary:
 		var kind := str(entry.get("kind", "material"))
 		var amount := 1
 		if kind == "material":
-			amount = 2 + floori(float(entry.get("weight", 0)) / 15.0)
+			amount = BalanceData.count("valley.stock_material_base") + floori(float(entry.get("weight", 0)) / BalanceData.num("valley.stock_material_weight_per_unit"))
 		elif kind == "power":
-			amount = 2
+			amount = BalanceData.count("valley.stock_power")
 		var good := str(entry.get("type", ""))
 		var renew := kind == "material" and (GROWS_ANYWHERE.has(good) or (LIVING_PLACES.has(site_type) and RENEWABLE.has(good)))
 		stock[key] = {"left": amount, "max": amount, "renew": renew}
@@ -171,7 +171,7 @@ static func regrow(site: Dictionary, night: int) -> Dictionary:
 	for key in stock.keys():
 		var line: Dictionary = Dictionary(stock[key])
 		if bool(line.get("renew", false)):
-			line["left"] = mini(int(line.get("left", 0)) + 1, int(line.get("max", 0)))
+			line["left"] = mini(int(line.get("left", 0)) + BalanceData.count("valley.regrow_per_night"), int(line.get("max", 0)))
 			stock[key] = line
 	next["stock"] = stock
 	if night % RESIDENT_RETURN_NIGHTS == 0:

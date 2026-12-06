@@ -1,5 +1,7 @@
 extends Control
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const WorkshopCardRuntimeData := preload("res://scripts/ui/WorkshopCardRuntime.gd")
 const WorkshopTableControllerData := preload("res://scripts/ui/WorkshopTableController.gd")
@@ -17,23 +19,23 @@ const WorkshopOverlayRuntimeData := preload("res://scripts/ui/WorkshopOverlayRun
 const WorkshopStackRuntimeData := preload("res://scripts/ui/WorkshopStackRuntime.gd")
 const StateTableCardRegistryData := preload("res://scripts/data/StateTableCardRegistry.gd")
 const PROGRAMMING_SCENE_PATH := "res://scenes/main/ProgrammingMain.tscn"
-const MACHINE_CAPACITY := 48.0
-const OUTSIDE_STEP_INTERVAL := 0.55
-const CHARGE_PRODUCTION_INTERVAL := 7.2
-const SHELTER_LEAK_TICK_INTERVAL := 1.0
-const ROUTE_SCAN_INTERVAL := 6.0
-const JOURNAL_RESEARCH_INTERVAL := 3.0
-const STUDY_STEP_SECONDS := JOURNAL_RESEARCH_INTERVAL
-const BLUEPRINT_CRAFT_INTERVAL := 6.5
-const ENEMY_FIGHT_INTERVAL := 2.2
-const ENEMY_CARD_INTERACTION_INTERVAL := 5.4
-const ENEMY_WANDER_INTERVAL := 12.0
-const ENEMY_WANDER_STEP := 96.0
-const BOT_RECOVERY_BASE_INTERVAL := 4.2
-const BOT_RECOVERY_PER_TILE_INTERVAL := 0.75
-const BOT_RECOVERY_ENCOUNTER_INTERVAL := 3.4
-const ENEMY_CAGE_CAPTURE_BASE_INTERVAL := 2.2
-const DOG_TAMING_BASE_INTERVAL := 5.0
+var MACHINE_CAPACITY: float = BalanceData.num("timings.machine_capacity")
+var OUTSIDE_STEP_INTERVAL: float = BalanceData.num("timings.outside_step_seconds")
+var CHARGE_PRODUCTION_INTERVAL: float = BalanceData.num("timings.charge_production_seconds")
+var SHELTER_LEAK_TICK_INTERVAL: float = BalanceData.num("timings.shelter_leak_tick_seconds")
+var ROUTE_SCAN_INTERVAL: float = BalanceData.num("timings.route_scan_seconds")
+var JOURNAL_RESEARCH_INTERVAL: float = BalanceData.num("timings.journal_research_seconds")
+var STUDY_STEP_SECONDS: float = JOURNAL_RESEARCH_INTERVAL
+var BLUEPRINT_CRAFT_INTERVAL: float = BalanceData.num("timings.blueprint_craft_seconds")
+var ENEMY_FIGHT_INTERVAL: float = BalanceData.num("timings.enemy_fight_seconds")
+var ENEMY_CARD_INTERACTION_INTERVAL: float = BalanceData.num("timings.enemy_card_interaction_seconds")
+var ENEMY_WANDER_INTERVAL: float = BalanceData.num("timings.enemy_wander_seconds")
+var ENEMY_WANDER_STEP: float = BalanceData.num("timings.enemy_wander_step")
+var BOT_RECOVERY_BASE_INTERVAL: float = BalanceData.num("timings.bot_recovery_base_seconds")
+var BOT_RECOVERY_PER_TILE_INTERVAL: float = BalanceData.num("timings.bot_recovery_per_tile_seconds")
+var BOT_RECOVERY_ENCOUNTER_INTERVAL: float = BalanceData.num("timings.bot_recovery_encounter_seconds")
+var ENEMY_CAGE_CAPTURE_BASE_INTERVAL: float = BalanceData.num("timings.cage_capture_seconds")
+var DOG_TAMING_BASE_INTERVAL: float = BalanceData.num("timings.dog_taming_seconds")
 const ATTACK_FEEDBACK_DURATION := 0.22
 const DAMAGE_FEEDBACK_DURATION := 0.30
 const JUMP_FEEDBACK_DURATION := 0.26
@@ -113,7 +115,7 @@ var _study_status: Dictionary = {}
 var _study_status_logged := ""
 var _blueprint_craft_cooldown := BLUEPRINT_CRAFT_INTERVAL
 ## Foraging (#13): the operator on a known place card gathers for FORAGE_SECONDS.
-const FORAGE_SECONDS := 30.0
+var FORAGE_SECONDS: float = BalanceData.num("timings.forage_seconds")
 var _forage_location_id := ""
 var _forage_cooldown := FORAGE_SECONDS
 var _forage_blocked_key := ""

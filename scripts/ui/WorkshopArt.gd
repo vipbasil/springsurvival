@@ -2,6 +2,7 @@ extends RefCounted
 
 class_name WorkshopArt
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
 const EngineRulesData = preload("res://scripts/data/EngineRules.gd")
 
 const TAPE := Color(0.84, 0.78, 0.60)
@@ -1201,7 +1202,7 @@ static func draw_location_card(canvas: Control, rect: Rect2, card_data: Dictiona
 		var garden: Dictionary = Dictionary(card_data.get("garden", {}))
 		match str(garden.get("state", "")):
 			"growing":
-				meta = "GROWING %d/%d" % [int(garden.get("nights", 0)), 3]
+				meta = "GROWING %d/%d" % [int(garden.get("nights", 0)), BalanceData.count("garden.crop_nights")]
 			"ripe":
 				meta = "RIPE"
 			_:
