@@ -699,6 +699,14 @@ func _get_equipment_research_definition(equipment_type: String) -> Dictionary:
 				"description": "Soft concealment layer. Grants STEALTH +3 per copy when equipped.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"shovel":
+			return {
+				"subject_kind": "equipment",
+				"subject_type": equipment_type,
+				"title": "SHOVEL",
+				"description": "A blade cut from scrap sheet, riveted to a wooden handle and bound with cord. Worn by the operator it digs new ROOMS (half a day of loud work). ATTACK +1, UTILITY +1.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"tool_kit":
 			return {
 				"subject_kind": "equipment",
@@ -779,6 +787,15 @@ func _get_structure_research_definition(crafted_type: String) -> Dictionary:
 				"notes_sections": _how_it_works_sections("shelter_panel", "Mushroom mycelium grown through packed fiber until it sets into a light, stiff board. Stood against the walls it soaks up warmth and sound."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"room":
+			return {
+				"subject_kind": "structure",
+				"subject_type": crafted_type,
+				"title": "ROOM",
+				"description": "A room the operator dug deeper into the earth under the shelter, propped with boards. Each room is its own table behind its door.",
+				"notes_sections": _how_it_works_sections("room", "A room the operator dug deeper into the earth under the shelter, propped with boards. Each room is its own table behind its door."),
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"archive_shelf":
 			return {
 				"subject_kind": "structure",
@@ -807,6 +824,7 @@ const HOW_IT_WORKS := {
 	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PRESERVES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
+	"room": "Drop the operator on the door to go in: the table shows that room, with a door back out. Drop any card on a door to send it in. Double-click the name to rename the room. Rooms can hold rooms. Everything keeps working wherever it lies: food is eaten, machines run.",
 	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",
 	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",
 }

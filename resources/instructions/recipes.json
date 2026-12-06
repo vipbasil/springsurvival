@@ -39,6 +39,12 @@
   "location_ruin": [
     {"id": "ruin_archive_shelf", "result": "ARCHIVE SHELF", "parts": ["BLUEPRINT", "OPERATOR", "RUIN", "METAL x1", "PAPER x2"]}
   ],
+  "material_metal": [
+    {"id": "metal_shovel", "result": "SHOVEL", "parts": ["BLUEPRINT", "OPERATOR", "METAL x2", "FIBER x1"]}
+  ],
+  "equipment_shovel": [
+    {"id": "shovel_room", "result": "ROOM", "parts": ["BLUEPRINT", "OPERATOR", "FIBER x2", "METAL x1"]}
+  ],
   "equipment_knife": [
     {"id": "knife_field_blade", "result": "KNIFE", "parts": ["BLUEPRINT", "OPERATOR", "METAL x1", "BONE x1"]}
   ],

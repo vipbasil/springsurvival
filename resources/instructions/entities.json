@@ -118,6 +118,16 @@
       }
     },
     {
+      "id": "shovel",
+      "label": "Shovel",
+      "card_kind": "equipment",
+      "role": "homemade digging instrument: the operator digs new rooms with it",
+      "stats": {
+        "attack": 1,
+        "utility": 1
+      }
+    },
+    {
       "id": "tool_kit",
       "label": "Tool Kit",
       "card_kind": "equipment",
@@ -557,9 +567,16 @@
       "label": "Shelter Panel",
       "card_kind": "structure",
       "role": "mycelium board that damps the shelter's heat and noise"
+    },
+    {
+      "id": "room",
+      "label": "Room",
+      "card_kind": "structure",
+      "role": "a room dug under the shelter: its own table, reached through its door"
     }
   ],
   "structure_results": [
+    "ROOM",
     "TANK",
     "LEAK DETECTOR",
     "KNIFE",

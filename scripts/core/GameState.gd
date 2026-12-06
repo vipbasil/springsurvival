@@ -136,6 +136,11 @@ var crafted_cards: Array = []
 var equipment_cards: Array = []
 var journal_entries: Array = []
 var workshop_layout: Dictionary = {}
+## Rooms (#21): which room each table card lies in (layout key -> ROOM card
+## id; missing = the main room) and the room the operator is in, which is the
+## room the table shows.
+var card_rooms: Dictionary = {}
+var operator_room := ""
 var operator_state: Dictionary = {}
 var shelter_leaks: Dictionary = {}
 ## The run's campaign: {"goal_index", "stats", "unread"}. See CampaignGoals.
@@ -250,6 +255,8 @@ func start_new_run_with_operator(profile_id: String) -> bool:
 	equipment_cards = []
 	journal_entries = persistent_journal_entries
 	workshop_layout = {}
+	card_rooms = {}
+	operator_room = ""
 	_initialize_power_unit_slots()
 	_initialize_blank_slots()
 	selected_cartridge_id = ""
@@ -922,6 +929,79 @@ func get_workshop_card_position(layout_key: String, fallback: Vector2) -> Vector
 				return _vector_from_variant(workshop_layout[legacy_key], fallback)
 		return fallback
 	return _vector_from_variant(workshop_layout[layout_key], fallback)
+
+## --- Rooms (#21) -------------------------------------------------------------
+func is_room_card(card_id: String) -> bool:
+	var index := _find_crafted_card_index(card_id)
+	return index != -1 and str(Dictionary(crafted_cards[index]).get("type", "")) == "room"
+
+## The room a card lies in; a room that no longer exists counts as the main room.
+func get_card_room(layout_key: String) -> String:
+	var room := str(card_rooms.get(layout_key, ""))
+	return room if room.is_empty() or is_room_card(room) else ""
+
+func has_card_room(layout_key: String) -> bool:
+	return card_rooms.has(layout_key)
+
+func set_card_room(layout_key: String, room_id: String) -> void:
+	if layout_key.is_empty():
+		return
+	if room_id.is_empty():
+		card_rooms.erase(layout_key)
+	else:
+		card_rooms[layout_key] = room_id
+
+func get_operator_room() -> String:
+	return operator_room if operator_room.is_empty() or is_room_card(operator_room) else ""
+
+func set_operator_room(room_id: String) -> void:
+	operator_room = room_id if is_room_card(room_id) else ""
+	save_programmed_cartridges()
+
+## The room a ROOM card stands in (its parent).
+func get_room_parent(room_id: String) -> String:
+	return get_card_room(get_state_table_card_layout_key("structure", room_id))
+
+func get_room_name(room_id: String) -> String:
+	if room_id.is_empty():
+		return "SHELTER"
+	var index := _find_crafted_card_index(room_id)
+	if index == -1:
+		return "SHELTER"
+	return str(Dictionary(crafted_cards[index]).get("room_name", "ROOM"))
+
+func rename_room(room_id: String, new_name: String) -> bool:
+	var index := _find_crafted_card_index(room_id)
+	var clean := new_name.strip_edges().to_upper().left(18)
+	if index == -1 or clean.is_empty():
+		return false
+	crafted_cards[index]["room_name"] = clean
+	save_programmed_cartridges()
+	return true
+
+## SHELTER > WORKSHOP > TAPES for the room the table shows.
+func get_room_path(room_id: String) -> Array:
+	var names: Array = []
+	var guard := 0
+	var current := room_id if is_room_card(room_id) else ""
+	while not current.is_empty() and guard < 32:
+		names.push_front(get_room_name(current))
+		current = get_room_parent(current)
+		guard += 1
+	names.push_front("SHELTER")
+	return names
+
+## True when room_id is ancestor or the same room as inside_id (a room cannot
+## go into itself or into a room inside it).
+func room_contains(room_id: String, inside_id: String) -> bool:
+	var current := inside_id
+	var guard := 0
+	while not current.is_empty() and guard < 32:
+		if current == room_id:
+			return true
+		current = get_room_parent(current)
+		guard += 1
+	return false
 
 func set_workshop_card_position(layout_key: String, position: Vector2):
 	var serialized := _serialize_vector(position)
@@ -3128,6 +3208,24 @@ func get_blueprint_craft_seconds(blueprint_id: String) -> float:
 			return float(RECIPE_CRAFT_SECONDS.get(str(Dictionary(card).get("recipe_id", "")), BLUEPRINT_CRAFT_SECONDS))
 	return BLUEPRINT_CRAFT_SECONDS
 
+## Why this blueprint cannot start ("" = it can): some crafts need an
+## instrument on the operator (a ROOM is dug with a SHOVEL).
+func get_blueprint_craft_blocker(blueprint_id: String) -> String:
+	for card in blueprint_cards:
+		if str(Dictionary(card).get("id", "")) != blueprint_id:
+			continue
+		var result := str(Dictionary(card).get("result", "")).to_upper()
+		var needs := str(BalanceData.table("crafting.requires_equipment").get(result, ""))
+		if not needs.is_empty() and not operator_has_equipment(needs):
+			return "%s needs a %s on the operator." % [result, needs.replace("_", " ").to_upper()]
+	return ""
+
+func operator_has_equipment(equipment_type: String) -> bool:
+	for slot in Array(operator_state.get("equipment_slots", [])):
+		if str(Dictionary(slot).get("item_type", "")) == equipment_type:
+			return true
+	return false
+
 func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array) -> Dictionary:
 	if blueprint_id.is_empty():
 		return {}
@@ -3142,6 +3240,10 @@ func resolve_blueprint_craft(blueprint_id: String, material_consumptions: Array)
 	if str(blueprint_card.get("recipe_id", "")) in RETIRED_RECIPE_IDS:
 		return {}
 	var result_name := str(blueprint_card.get("result", "")).to_upper()
+	if not get_blueprint_craft_blocker(blueprint_id).is_empty():
+		return {}
+	if result_name == "ROOM":
+		add_shelter_leaks({"noise": BalanceData.num("rooms.dig_noise")})  # digging is loud
 	var crafted_result_spec := _get_craft_result_spec(result_name)
 	var result_kind := str(crafted_result_spec.get("kind", "structure"))
 	if result_kind == "crafted":
@@ -4012,6 +4114,8 @@ func load_programmed_cartridges():
 	# The Ark archive is the journal's home; a run file's copy is only a fallback.
 	_apply_ark_archive_journal()
 
+	card_rooms = Dictionary(parsed.get("card_rooms", {})) if typeof(parsed.get("card_rooms", {})) == TYPE_DICTIONARY else {}
+	operator_room = str(parsed.get("operator_room", ""))
 	var layout_data: Variant = parsed.get("workshop_layout", {})
 	if typeof(layout_data) == TYPE_DICTIONARY:
 		workshop_layout = layout_data.duplicate(true)
@@ -4069,6 +4173,8 @@ func save_programmed_cartridges():
 		"campaign": _normalize_campaign(campaign),
 		"journal_entries": journal_entries,
 		"workshop_layout": workshop_layout,
+		"card_rooms": card_rooms,
+		"operator_room": operator_room,
 		"operator_state": operator_state,
 		"run_meta": run_meta,
 	}
