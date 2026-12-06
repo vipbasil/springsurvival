@@ -267,8 +267,8 @@
       "role": "garden crop: a raw meal"
     },
     {
-      "id": "pickles",
-      "label": "Pickles",
+      "id": "preserves",
+      "label": "Preserves",
       "card_kind": "material",
       "role": "fermented vegetables or mushrooms: a safe meal that keeps"
     },
@@ -518,7 +518,7 @@
       "id": "fermenting_jar",
       "label": "Fermenting Jar",
       "card_kind": "mechanism",
-      "role": "brine crock: vegetables or mushrooms into pickles overnight"
+      "role": "brine crock: vegetables or mushrooms into preserves overnight"
     },
     {
       "id": "mushroom_bed",

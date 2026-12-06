@@ -2054,7 +2054,7 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"FERTILISER": "fertiliser",
 		"VEGETABLES": "vegetables",
 		"SEEDS": "seeds",
-		"PICKLES": "pickles",
+		"PRESERVES": "preserves",
 		"WASTE": "waste",
 		"MOULD": "mould",
 		"POWER UNIT": "power_unit",

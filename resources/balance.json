@@ -484,14 +484,14 @@
           "vegetables",
           "mushrooms"
         ],
-        "_note": "Not alive: no feed, no starving. A BACTERIA starter stays in the brine; each batch eats food_per_batch of one food and gives PICKLES.",
+        "_note": "Not alive: no feed, no starving. A BACTERIA starter stays in the brine; each batch eats food_per_batch of one food and gives PRESERVES.",
         "recipes": [
           {
             "culture": "bacteria",
             "food": "vegetables",
             "food_per_batch": 2,
             "nights": 1,
-            "output": "pickles",
+            "output": "preserves",
             "quantity": 2
           },
           {
@@ -499,7 +499,7 @@
             "food": "mushrooms",
             "food_per_batch": 2,
             "nights": 1,
-            "output": "pickles",
+            "output": "preserves",
             "quantity": 2
           }
         ],
@@ -522,7 +522,7 @@
         "energy": 3
       },
       {
-        "type": "pickles",
+        "type": "preserves",
         "energy": 3
       },
       {

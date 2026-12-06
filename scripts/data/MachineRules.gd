@@ -14,8 +14,9 @@ static var MACHINES: Dictionary = BalanceData.table("machines.simple")
 
 static var STARVE_NIGHTS: int = BalanceData.count("machines.starve_nights")
 
-## Materials renamed since older saves: BONE MEAL is now the common FERTILISER.
-const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser"}
+## Materials renamed since older saves: BONE MEAL is now the common FERTILISER;
+## PICKLES are PRESERVES.
+const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser", "pickles": "preserves"}
 
 static func is_machine(card_type: String) -> bool:
 	return MACHINES.has(card_type)

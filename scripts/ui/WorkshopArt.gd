@@ -152,7 +152,7 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"MEDICINE": "medicine",
 	"MOULD": "mould",
 	"VEGETABLES": "vegetables",
-	"PICKLES": "pickles",
+	"PRESERVES": "preserves",
 	"WASTE": "waste",
 	"SEEDS": "seeds",
 	"STEEPING JAR": "steeping_jar",
@@ -267,7 +267,7 @@ static var _equipment_riot_gear_art: Texture2D = null
 static var _crafted_tank_art: Texture2D = null
 static var _crafted_mushroom_bed_art: Texture2D = null
 static var _crafted_fermenting_jar_art: Texture2D = null
-static var _material_pickles_art: Texture2D = null
+static var _material_preserves_art: Texture2D = null
 static var _crafted_tool_chest_art: Texture2D = null
 static var _crafted_brood_cage_art: Texture2D = null
 static var _crafted_archive_shelf_art: Texture2D = null
@@ -828,10 +828,10 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_mushrooms_art == null:
 				_material_mushrooms_art = load_svg_texture("res://assets/cards/moushrooms.svg")
 			return _material_mushrooms_art
-		"pickles":
-			if _material_pickles_art == null:
-				_material_pickles_art = load_texture_asset("res://assets/cards/pickles.png")
-			return _material_pickles_art
+		"preserves":
+			if _material_preserves_art == null:
+				_material_preserves_art = load_texture_asset("res://assets/cards/preserves.png")
+			return _material_preserves_art
 		"vegetables":
 			if _material_vegetables_art == null:
 				_material_vegetables_art = load_texture_asset("res://assets/cards/vegetables.png")

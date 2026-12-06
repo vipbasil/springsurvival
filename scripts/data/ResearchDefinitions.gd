@@ -156,14 +156,14 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "VEGETABLES",
-				"description": "Cabbage, carrots, beans and turnips from a GARDEN. A raw meal (+2 energy); soil on them can make the operator sick (5%). Dried with FIBER, two make DRY RATIONS; soured in a FERMENTING JAR, PICKLES. Both keep.",
+				"description": "Cabbage, carrots, beans and turnips from a GARDEN. A raw meal (+2 energy); soil on them can make the operator sick (5%). Dried with FIBER, two make DRY RATIONS; soured in a FERMENTING JAR, PRESERVES. Both keep.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
-		"pickles":
+		"preserves":
 			return {
 				"subject_kind": "material",
 				"subject_type": material_type,
-				"title": "PICKLES",
+				"title": "PRESERVES",
 				"description": "Vegetables or mushrooms soured in brine in a FERMENTING JAR. A meal (+3 energy) that keeps, and safe: fermenting kills what makes raw food dangerous.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
@@ -804,7 +804,7 @@ const HOW_IT_WORKS := {
 	"trash": "Drop a card here to throw it away. It is gone for good.",
 	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. MUSHROOMS eat WASTE, from the feed slot or else off the table, and slowly make BIOMASS. Two hungry nights kill it. Double-click the tank to take everything back.",
 	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. FERTILISER in its slot makes the flush 2 instead of 1, one a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
-	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PICKLES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
+	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PRESERVES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
 	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b3kjpdymtx8hy"
-path="res://.godot/imported/pickles.png-39e992f2cc84114714e43a2601df9176.ctex"
+uid="uid://dga20m0ng7p1o"
+path="res://.godot/imported/preserves.png-e35bca7131c9e9deca8f7ea44fd7cb32.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/pickles.png"
-dest_files=["res://.godot/imported/pickles.png-39e992f2cc84114714e43a2601df9176.ctex"]
+source_file="res://assets/cards/preserves.png"
+dest_files=["res://.godot/imported/preserves.png-e35bca7131c9e9deca8f7ea44fd7cb32.ctex"]
 
 [params]
 

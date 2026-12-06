@@ -164,7 +164,7 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"BARK TEA": {"type": "bark_tea", "display_name": "Bark Tea", "quantity": 1},
 	"MOULD": {"type": "mould", "display_name": "Mould", "quantity": 1},
 	"VEGETABLES": {"type": "vegetables", "display_name": "Vegetables", "quantity": 1},
-	"PICKLES": {"type": "pickles", "display_name": "Pickles", "quantity": 1},
+	"PRESERVES": {"type": "preserves", "display_name": "Preserves", "quantity": 1},
 	"SEEDS": {"type": "seeds", "display_name": "Seeds", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
@@ -5415,7 +5415,7 @@ func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> voi
 		crafted_cards[bed_index] = bed
 
 ## FERMENTING JAR (#13): the only cooking. A BACTERIA starter in brine turns
-## VEGETABLES or MUSHROOMS into PICKLES overnight: a stronger meal that keeps
+## VEGETABLES or MUSHROOMS into PRESERVES overnight: a stronger meal that keeps
 ## and is safe to eat (no raw-food sickness). Not alive: nothing to feed.
 func _resolve_jars_night(lines: Array[String], new_cards: Array) -> void:
 	for jar_index in range(crafted_cards.size()):
@@ -5435,7 +5435,7 @@ func _resolve_jars_night(lines: Array[String], new_cards: Array) -> void:
 			done = 0
 			food["quantity"] = int(food.get("quantity", 0)) - int(recipe.get("food_per_batch", 1))
 			slots["food"] = {} if int(food.get("quantity", 0)) <= 0 else food
-			var made := _add_material_card({"type": str(recipe.get("output", "pickles")), "quantity": int(recipe.get("quantity", 1)), "source_recipe_id": "fermenting_jar"})
+			var made := _add_material_card({"type": str(recipe.get("output", "preserves")), "quantity": int(recipe.get("quantity", 1)), "source_recipe_id": "fermenting_jar"})
 			if not made.is_empty():
 				new_cards.append({"id": str(made.get("id", "")), "near": "tank:%s" % str(jar.get("id", ""))})
 				bump_campaign_stat("jar_batches")
@@ -7608,7 +7608,7 @@ func get_active_tank_batches() -> Array:
 				var jar_recipe := MachineRulesData.jar_recipe("fermenting_jar", str(Dictionary(jar_slots.get("culture", {})).get("type", "")), str(Dictionary(jar_slots.get("food", {})).get("type", "")))
 				var jar_needed := maxi(int(jar_recipe.get("nights", 1)), 1)
 				var jar_done := mini(int(tank.get("tank_nights", 0)), jar_needed - 1)
-				batches.append({"tank_id": str(tank.get("id", "")), "process_id": "fermenting_jar", "display_name": "Pickles", "duration": float(jar_needed) * DAY_LENGTH_SECONDS, "remaining": maxf(float(jar_needed - jar_done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0)})
+				batches.append({"tank_id": str(tank.get("id", "")), "process_id": "fermenting_jar", "display_name": "Preserves", "duration": float(jar_needed) * DAY_LENGTH_SECONDS, "remaining": maxf(float(jar_needed - jar_done - 1) * DAY_LENGTH_SECONDS + DAY_LENGTH_SECONDS - into_day, 0.0)})
 			continue
 		if str(tank.get("type", "")) != "tank":
 			continue
