@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://p7scj8rjc36f"
-path="res://.godot/imported/bone_meal.svg-b8f8c9ca11ee4dfd9a4f84c0ae373b39.ctex"
+uid="uid://dw52116ydc67m"
+path="res://.godot/imported/fertiliser.png-787c3aecfbb9f056617f1a06e2ad3f70.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/bone_meal.svg"
-dest_files=["res://.godot/imported/bone_meal.svg-b8f8c9ca11ee4dfd9a4f84c0ae373b39.ctex"]
+source_file="res://assets/cards/fertiliser.png"
+dest_files=["res://.godot/imported/fertiliser.png-787c3aecfbb9f056617f1a06e2ad3f70.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false
