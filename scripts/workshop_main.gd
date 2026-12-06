@@ -2289,6 +2289,7 @@ func _input(event: InputEvent):
 		if not _drag_candidate.is_empty() and _active_drag.is_empty() and _drag_start_root.distance_to(_drag_mouse_root) > DRAG_THRESHOLD:
 			_active_drag = _drag_candidate.duplicate(true)
 			_drag_followers = _collect_stack_followers(_active_drag)
+			_drop_bubbles_on_dragged_cards()
 			_update_cursor_state(_drag_mouse_root)
 			queue_redraw()
 		elif not _active_drag.is_empty():
@@ -4113,6 +4114,22 @@ func _show_drone_bubble(bot_index: int, title: String, text: String, kind: Strin
 			_show_bubble("bot_%d" % bot_index, Rect2(slot.get("rect", Rect2())), title, text, kind)
 			return
 
+## A bubble belongs to the card it points at: picking that card (or the stack
+## it sits in) up takes the bubble away instead of leaving it in the air.
+func _drop_bubbles_on_dragged_cards() -> void:
+	if _bubbles.is_empty():
+		return
+	var lifted: Array = [Rect2(_active_drag.get("rect", Rect2()))]
+	for follower in _drag_followers:
+		lifted.append(Rect2(Dictionary(follower).get("rect", Rect2(Rect2(_active_drag.get("rect", Rect2())).position + Vector2(Dictionary(follower).get("offset", Vector2.ZERO)), CARD_SIZE))))
+	for index in range(_bubbles.size() - 1, -1, -1):
+		var anchor := Rect2(Dictionary(_bubbles[index]).get("anchor", Rect2()))
+		for lifted_rect in lifted:
+			if anchor.size.x > 0.0 and _has_meaningful_overlap(anchor, Rect2(lifted_rect), 0.30):
+				_bubbles.remove_at(index)
+				break
+	queue_redraw()
+
 func _tick_bubbles(delta: float) -> void:
 	if _bubbles.is_empty():
 		return
@@ -4986,9 +5003,9 @@ func _rect_in_root(control: Control) -> Rect2:
 	return Rect2(control.global_position - global_position, control.size)
 
 ## Above the JOURNAL card while studying: what, the risk, and the state.
-## The study in progress, as a plaque on top of the JOURNAL stack (#8): what
-## is studied, the steps, the risk and a progress bar; the card being studied
-## gets an ochre header.
+## The study in progress, as a plaque under the JOURNAL stack (#8): what is
+## studied, the steps and the risk (the progress bar is the card's own); the
+## card being studied gets an ochre header.
 func _draw_study_label(journal_origin: Vector2) -> void:
 	if _study_status.is_empty() or _journal_open or not _is_journal_research_operating():
 		return
@@ -5010,9 +5027,7 @@ func _draw_study_label(journal_origin: Vector2) -> void:
 	draw_string(font, Vector2(plaque.position.x + 8.0, plaque.position.y + 17.0), label, HORIZONTAL_ALIGNMENT_LEFT, plaque.size.x - 60.0, 12, Color("#F6E8C9"))
 	draw_string(font, Vector2(plaque.position.x, plaque.position.y + 17.0), "%d/%d" % [steps, needed], HORIZONTAL_ALIGNMENT_RIGHT, plaque.size.x - 8.0, 12, Color("#F6E8C9"))
 	draw_string(font, Vector2(plaque.position.x + 8.0, plaque.position.y + 36.0), risk.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 10, Color("#D56E0C") if risk != "safe" else Color("#A9BFCB"))
-	var bar := Rect2(Vector2(plaque.position.x + 84.0, plaque.position.y + 28.0), Vector2(plaque.size.x - 92.0, 8.0))
-	draw_rect(bar, Color("#163E57"))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(steps) / float(needed), 0.0, 1.0), bar.size.y)), Color("#D56E0C"))
+	# The progress itself is the JOURNAL card's bar, like every other process.
 	var studied := _get_studied_card_rect()
 	if studied.size.x > 0.0:
 		draw_rect(Rect2(studied.position + Vector2(3.0, 3.0), Vector2(studied.size.x - 6.0, 13.0)), Color(0.835, 0.431, 0.047, 0.55))
