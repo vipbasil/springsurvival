@@ -148,7 +148,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MUSHROOMS",
-				"description": "Fungal food. A small raw meal (+1 energy), and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
+				"description": "Fungal food. A raw meal (+2 energy), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"algae":
@@ -704,6 +704,15 @@ func _get_structure_research_definition(crafted_type: String) -> Dictionary:
 				"notes_sections": _how_it_works_sections("brood_cage", "Containment cage for hostile biological subjects. Empty or occupied, and valid for enemy research when loaded."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"shelter_panel":
+			return {
+				"subject_kind": "structure",
+				"subject_type": crafted_type,
+				"title": "SHELTER PANEL",
+				"description": "Mushroom mycelium grown through packed fiber until it sets into a light, stiff board. Stood against the walls it soaks up warmth and sound.",
+				"notes_sections": _how_it_works_sections("shelter_panel", "Mushroom mycelium grown through packed fiber until it sets into a light, stiff board. Stood against the walls it soaks up warmth and sound."),
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"archive_shelf":
 			return {
 				"subject_kind": "structure",
@@ -731,6 +740,7 @@ const HOW_IT_WORKS := {
 	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. BONE MEAL in its slot makes the flush 2 instead of 1, one bone meal a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
+	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",
 	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",
 }
 

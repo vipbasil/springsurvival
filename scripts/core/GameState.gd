@@ -41,7 +41,7 @@ const OPERATOR_MAX_HP := 6
 ## first; whoever goes without loses 1 HP.
 const DAY_LENGTH_SECONDS := 180.0
 ## Raw MUSHROOMS are a small meal, eaten last (#13).
-const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "mushrooms", "energy": 1}]
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "mushrooms", "energy": 2}]
 const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
@@ -2101,7 +2101,31 @@ func add_shelter_leak(channel: String, amount: float) -> Dictionary:
 	updates[str(channel).strip_edges().to_lower()] = amount
 	return add_shelter_leaks(updates)
 
+## SHELTER PANEL (#13): a mycelium board grown through fiber. Each one on
+## the table damps the shelter's heat and noise by a quarter, two at most.
+const SHELTER_PANEL_DAMPING := 0.25
+const SHELTER_PANEL_MAX := 2
+
+func get_shelter_panel_count() -> int:
+	var count := 0
+	for crafted_card_variant in crafted_cards:
+		if typeof(crafted_card_variant) == TYPE_DICTIONARY and str(Dictionary(crafted_card_variant).get("type", "")) == "shelter_panel":
+			count += 1
+	return mini(count, SHELTER_PANEL_MAX)
+
+func _damp_leaks_with_panels(updates: Dictionary) -> Dictionary:
+	var panels := get_shelter_panel_count()
+	if panels <= 0:
+		return updates
+	var damped := Dictionary(updates).duplicate(true)
+	var keep := 1.0 - SHELTER_PANEL_DAMPING * float(panels)
+	for channel in ["heat", "noise"]:
+		if damped.has(channel) and float(damped[channel]) > 0.0:
+			damped[channel] = float(damped[channel]) * keep
+	return damped
+
 func add_shelter_leaks(updates: Dictionary) -> Dictionary:
+	updates = _damp_leaks_with_panels(updates)
 	_add_day_leaks(updates)
 	var leaks := ShelterLeakRulesData.apply_updates(shelter_leaks, updates)
 	var changed := leaks != _normalize_saved_shelter_leaks(shelter_leaks)

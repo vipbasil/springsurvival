@@ -497,6 +497,12 @@
       "label": "Archive Shelf",
       "card_kind": "structure",
       "role": "paper and archive storage"
+    },
+    {
+      "id": "shelter_panel",
+      "label": "Shelter Panel",
+      "card_kind": "structure",
+      "role": "mycelium board that damps the shelter's heat and noise"
     }
   ],
   "structure_results": [
@@ -510,6 +516,7 @@
     "TOOL CHEST",
     "BROOD CAGE",
     "ARCHIVE SHELF",
+    "SHELTER PANEL",
     "FRESH TAPE"
   ],
   "card_classes": [

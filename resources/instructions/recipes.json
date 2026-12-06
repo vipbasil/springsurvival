@@ -11,7 +11,9 @@
   ],
   "material_mushrooms": [
     {"id": "mushrooms_biomass", "result": "BIOMASS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "GROWTH MEDIUM x1"]},
-    {"id": "mushrooms_mushroom_bed", "result": "MUSHROOM BED", "parts": ["BLUEPRINT", "OPERATOR", "METAL x1", "FIBER x2", "BIOMASS x2"]}
+    {"id": "mushrooms_mushroom_bed", "result": "MUSHROOM BED", "parts": ["BLUEPRINT", "OPERATOR", "METAL x1", "FIBER x2", "BIOMASS x2"]},
+    {"id": "mushrooms_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x2", "FIBER x1"]},
+    {"id": "mushrooms_shelter_panel", "result": "SHELTER PANEL", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "FIBER x2"]}
   ],
   "material_bone": [
     {"id": "bone_bone_meal", "result": "BONE MEAL", "parts": ["BLUEPRINT", "OPERATOR", "BONE x2"]}
