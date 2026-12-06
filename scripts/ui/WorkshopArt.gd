@@ -814,11 +814,11 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			return _material_mushrooms_art
 		"mould":
 			if _material_mould_art == null:
-				_material_mould_art = load_svg_texture("res://assets/cards/mould.svg")
+				_material_mould_art = load_texture_asset("res://assets/cards/mould.png")
 			return _material_mould_art
 		"bark_tea", "steeping_jar":
 			if _material_bark_tea_art == null:
-				_material_bark_tea_art = load_svg_texture("res://assets/cards/bark_tea.svg")
+				_material_bark_tea_art = load_texture_asset("res://assets/cards/bark_tea.png")
 			return _material_bark_tea_art
 		_:
 			return null

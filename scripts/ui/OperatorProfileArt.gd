@@ -7,7 +7,7 @@ class_name OperatorProfileArt
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const OPERATOR_ID_PHOTO := preload("res://assets/cards/operator_id_photo.svg")
-const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.svg")
+const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.png")
 const OPERATOR_MIRA_PHOTO := preload("res://assets/cards/operator_mira.svg")
 const OPERATOR_DREN_PHOTO := preload("res://assets/cards/operator_dren.svg")
 const OPERATOR_VEGA_PHOTO_PATH := "res://assets/cards/operator_vega.svg"
