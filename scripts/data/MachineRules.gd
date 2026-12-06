@@ -13,7 +13,7 @@ const MACHINES := {
 		"label": "TANK",
 		"slots": ["culture", "feed", "recipe"],
 	},
-	## A crate of damp substrate. Mushroom spawn eats scraps (WASTE) or
+	## A steel crate of compost. Mushroom spawn eats scraps (WASTE) or
 	## biomass every night and fruits every 2 fed nights; BONE MEAL fertilises
 	## it to fruit every night (one lasts 3 nights). Quiet, leaves no waste.
 	## Without the slot fed, it takes its night's WASTE from the table.

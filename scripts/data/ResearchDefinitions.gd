@@ -515,8 +515,8 @@ func _get_mechanism_research_definition(mechanism_type: String) -> Dictionary:
 				"subject_kind": "mechanism",
 				"subject_type": mechanism_type,
 				"title": "MUSHROOM BED",
-				"description": "A crate of damp, packed substrate threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind.",
-				"notes_sections": _how_it_works_sections("mushroom_bed", "A crate of damp, packed substrate threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind."),
+				"description": "A steel crate of compost threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind.",
+				"notes_sections": _how_it_works_sections("mushroom_bed", "A steel crate of compost threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"leak_detector":

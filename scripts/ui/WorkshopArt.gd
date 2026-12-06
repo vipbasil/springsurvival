@@ -248,6 +248,7 @@ static var _equipment_shock_baton_art: Texture2D = null
 static var _equipment_rifle_art: Texture2D = null
 static var _equipment_riot_gear_art: Texture2D = null
 static var _crafted_tank_art: Texture2D = null
+static var _crafted_mushroom_bed_art: Texture2D = null
 static var _crafted_tool_chest_art: Texture2D = null
 static var _crafted_brood_cage_art: Texture2D = null
 static var _crafted_archive_shelf_art: Texture2D = null
@@ -1673,6 +1674,10 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			if _crafted_tank_art == null:
 				_crafted_tank_art = load_svg_texture("res://assets/cards/tank.svg")
 			return _crafted_tank_art
+		"mushroom_bed":
+			if _crafted_mushroom_bed_art == null:
+				_crafted_mushroom_bed_art = load_svg_texture("res://assets/cards/mushroom_bed.svg")
+			return _crafted_mushroom_bed_art
 		"tool_chest":
 			if _crafted_tool_chest_art == null:
 				_crafted_tool_chest_art = load_svg_texture("res://assets/cards/tool_chest.svg")
