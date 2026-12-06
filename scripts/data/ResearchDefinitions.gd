@@ -108,7 +108,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "FIBER",
-				"description": "Dry plant stock. Useful for processing into paper, packing, and preserved food binders.",
+				"description": "Dry plant stock, bark and stems: it stands in for wood. Pressed into PAPER, binds dried food, and two strips of willow bark left in a jar of cold water overnight make BARK TEA.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"biomass":
@@ -132,7 +132,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MEDICINE",
-				"description": "Prepared treatment. Dropped on the operator it gives +2 HP and cures illness at once.",
+				"description": "Prepared treatment. Dropped on the operator it gives +2 HP and cures illness at once. Made from BIOMASS and BONE, or grown in a TANK by BACTERIA (on BIOMASS) or MOULD (on GROWTH MEDIUM).",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"growth_medium":
@@ -149,6 +149,22 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_type": material_type,
 				"title": "MUSHROOMS",
 				"description": "Fungal food. A raw meal (+2 energy) that can make the operator sick (15%), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"mould":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "MOULD",
+				"description": "Blue-green fuzz with a white rim that grows on a WASTE pile left out 3 nights: the penicillin kind. Kept in a TANK on GROWTH MEDIUM with the MEDICINE recipe, it leaks the drug into the medium: one MEDICINE every 3 fed nights.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"steeping_jar", "bark_tea":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "BARK TEA",
+				"description": "Willow bark (FIBER) hung in a jar of cold water. No fire: the bitter salicin seeps out overnight, and by morning the STEEPING JAR is BARK TEA. Drunk while sick it doubles the night's chance of getting over it (35% to 70%). It does not cure; MEDICINE does.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"algae_cake":
@@ -204,7 +220,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "WASTE",
-				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Something living could eat it.",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. Something living could eat it.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bone":

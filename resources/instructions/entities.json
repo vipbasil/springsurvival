@@ -261,6 +261,24 @@
       "role": "stored food supply"
     },
     {
+      "id": "mould",
+      "label": "Mould",
+      "card_kind": "material",
+      "role": "penicillin-type culture grown on old waste; makes medicine in a tank"
+    },
+    {
+      "id": "steeping_jar",
+      "label": "Steeping Jar",
+      "card_kind": "material",
+      "role": "willow bark in cold water; bark tea by morning"
+    },
+    {
+      "id": "bark_tea",
+      "label": "Bark Tea",
+      "card_kind": "material",
+      "role": "cold willow-bark tea: helps the sick recover"
+    },
+    {
       "id": "algae_cake",
       "label": "Algae Cake",
       "card_kind": "material",

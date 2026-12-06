@@ -149,6 +149,9 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"DRY RATIONS": "dry_rations",
 	"ALGAE CAKE": "algae_cake",
 	"MEDICINE": "medicine",
+	"MOULD": "mould",
+	"STEEPING JAR": "steeping_jar",
+	"BARK TEA": "bark_tea",
 	"FERTILISER": "fertiliser",
 }
 const BLUEPRINT_ENEMY_TOKENS := {
@@ -239,6 +242,8 @@ static var _material_fiber_art: Texture2D = null
 static var _material_paper_art: Texture2D = null
 static var _material_metal_art: Texture2D = null
 static var _material_mushrooms_art: Texture2D = null
+static var _material_mould_art: Texture2D = null
+static var _material_bark_tea_art: Texture2D = null
 static var _equipment_knife_art: Texture2D = null
 static var _equipment_bow_art: Texture2D = null
 static var _equipment_plate_mail_art: Texture2D = null
@@ -258,6 +263,7 @@ static var _crafted_shelter_panel_art: Texture2D = null
 static var _attack_stat_icon_art: Texture2D = null
 static var _armor_stat_icon_art: Texture2D = null
 static var _hp_stat_icon_art: Texture2D = null
+static var _sick_icon_art: Texture2D = null
 static var _utility_stat_icon_art: Texture2D = null
 static var _operator_id_art: Texture2D = null
 static var _location_bunker_formula_art: Texture2D = null
@@ -806,6 +812,14 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_mushrooms_art == null:
 				_material_mushrooms_art = load_svg_texture("res://assets/cards/moushrooms.svg")
 			return _material_mushrooms_art
+		"mould":
+			if _material_mould_art == null:
+				_material_mould_art = load_svg_texture("res://assets/cards/mould.svg")
+			return _material_mould_art
+		"bark_tea", "steeping_jar":
+			if _material_bark_tea_art == null:
+				_material_bark_tea_art = load_svg_texture("res://assets/cards/bark_tea.svg")
+			return _material_bark_tea_art
 		_:
 			return null
 
@@ -1128,12 +1142,18 @@ static func draw_operator_card(canvas: Control, rect: Rect2, operator_state: Dic
 		draw_sick_tag(canvas, dossier_rect)
 
 ## Illness (#19): an ochre SICK tag across the top of the operator's photo.
+## Sick: a queasy-face badge on the photo's top-left corner (assets/cards/sick_icon.svg).
 static func draw_sick_tag(canvas: CanvasItem, photo_rect: Rect2) -> void:
-	var font := ThemeDB.fallback_font
-	var tag := Rect2(Vector2(photo_rect.position.x + 4.0, photo_rect.position.y + 4.0), Vector2(minf(36.0, photo_rect.size.x - 8.0), 13.0))
-	canvas.draw_rect(tag, Color("#02273D"))
-	canvas.draw_rect(tag.grow(-1.0), Color("#D56E0C"))
-	canvas.draw_string(font, Vector2(tag.position.x, tag.end.y - 3.0), "SICK", HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 9, Color("#F6E8C9"))
+	if _sick_icon_art == null:
+		_sick_icon_art = load_svg_texture("res://assets/cards/sick_icon.svg")
+	# Sits on the photo's top-left corner, half on the frame, clear of the face.
+	var side := minf(26.0, photo_rect.size.x * 0.3)
+	var badge := Rect2(photo_rect.position - Vector2(side * 0.4, side * 0.4), Vector2(side, side))
+	if _sick_icon_art != null:
+		canvas.draw_texture_rect(_sick_icon_art, badge, false)
+		return
+	canvas.draw_circle(badge.get_center(), side * 0.5, Color("#02273D"))
+	canvas.draw_circle(badge.get_center(), side * 0.5 - 2.0, Color("#F6E8C9"))
 
 static func draw_dog_card(canvas: Control, rect: Rect2, dog_state: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "operator")

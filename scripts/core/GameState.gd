@@ -386,6 +386,9 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"DRY RATIONS": {"type": "dry_rations", "display_name": "Dry Rations", "quantity": 1},
 	"ALGAE CAKE": {"type": "algae_cake", "display_name": "Algae Cake", "quantity": 1},
 	"MEDICINE": {"type": "medicine", "display_name": "Medicine", "quantity": 1},
+	"STEEPING JAR": {"type": "steeping_jar", "display_name": "Steeping Jar", "quantity": 1},
+	"BARK TEA": {"type": "bark_tea", "display_name": "Bark Tea", "quantity": 1},
+	"MOULD": {"type": "mould", "display_name": "Mould", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
 	"ALGAE": {"type": "algae", "display_name": "Algae", "quantity": 1},
@@ -4055,6 +4058,7 @@ func load_programmed_cartridges():
 		operator_state["hp"] = clampi(int(saved_operator_state.get("hp", OPERATOR_MAX_HP)), 0, int(operator_state["max_hp"]))
 		operator_state["status"] = str(saved_operator_state.get("status", "active"))
 		operator_state["sick"] = bool(saved_operator_state.get("sick", false))
+		operator_state["tea"] = bool(saved_operator_state.get("tea", false))
 		operator_state["profile_id"] = str(saved_operator_state.get("profile_id", ""))
 		operator_state["display_name"] = str(saved_operator_state.get("display_name", ""))
 		operator_state["focus"] = str(saved_operator_state.get("focus", ""))
@@ -4221,6 +4225,7 @@ func _initialize_operator_state():
 		"specialization": "",
 		"equipment_slots": _default_equipment_slots(),
 		"sick": false,
+		"tea": false,
 	}
 
 func _default_shelter_leaks() -> Dictionary:
@@ -5197,6 +5202,11 @@ const WEAK_BODY_HP := 2
 const WEAK_BODY_ILLNESS := 0.30
 const DIRT_ILLNESS_PER_WASTE := 0.03
 const ILLNESS_RECOVERY := 0.35
+## BARK TEA (#19): willow bark steeped cold overnight; drunk while sick it
+## doubles tonight's chance of getting over it. It does not cure.
+const BARK_TEA_RECOVERY := 0.70
+## MOULD (#19): a WASTE pile left out this many nights grows a MOULD culture.
+const MOULD_NIGHTS := 3
 ## Tests set this to a fixed roll (0..1); below 0, rolls are random.
 var illness_roll_override := -1.0
 
@@ -5221,7 +5231,9 @@ func _resolve_operator_illness_night(lines: Array[String], new_cards: Array, mea
 		return
 	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
 	if was_sick:
-		if not meal.is_empty() and _illness_roll() < ILLNESS_RECOVERY:
+		var recovery := BARK_TEA_RECOVERY if bool(operator_state.get("tea", false)) else ILLNESS_RECOVERY
+		operator_state["tea"] = false
+		if not meal.is_empty() and _illness_roll() < recovery:
 			operator_state["sick"] = false
 			lines.append("%s is over the illness." % operator_name)
 			return
@@ -5246,6 +5258,39 @@ func _resolve_operator_illness_night(lines: Array[String], new_cards: Array, mea
 	bump_campaign_stat("illnesses")
 	lines.append("%s fell sick from %s." % [operator_name, cause])
 	new_cards.append({"alert": "%s fell sick from %s. Each night costs 1 HP until it passes. MEDICINE cures it." % [operator_name, cause], "near": "operator", "title": "Sick"})
+
+## MOULD (#19): a WASTE pile that lies out night after night goes mouldy.
+## The pile keeps count; after MOULD_NIGHTS one WASTE becomes a MOULD culture.
+## Thrown out (or used up) the pile is gone and the count with it.
+func _resolve_mould_night(lines: Array[String], new_cards: Array, waste_left_out: int) -> void:
+	if waste_left_out <= 0:
+		return
+	for index in range(material_cards.size()):
+		var pile: Dictionary = material_cards[index]
+		if str(pile.get("type", "")) != "waste":
+			continue
+		var nights := int(pile.get("mould_nights", 0)) + 1
+		if nights < MOULD_NIGHTS:
+			material_cards[index]["mould_nights"] = nights
+			return
+		material_cards[index]["mould_nights"] = 0
+		consume_material_type_quantity("waste", 1)
+		var mould := _add_material_to_stack("mould", 1)
+		if not mould.is_empty():
+			new_cards.append({"id": str(mould.get("id", "")), "near": "operator"})
+		lines.append("The old WASTE went mouldy: +1 MOULD")
+		return
+
+## BARK TEA (#19): a STEEPING JAR of willow bark in cold water is tea by morning.
+func _resolve_steeping_night(lines: Array[String], new_cards: Array) -> void:
+	var jars := _get_total_material_quantity("steeping_jar")
+	if jars <= 0:
+		return
+	consume_material_type_quantity("steeping_jar", jars)
+	var tea := _add_material_to_stack("bark_tea", jars)
+	if not tea.is_empty():
+		new_cards.append({"id": str(tea.get("id", "")), "near": "operator"})
+	lines.append("The bark steeped overnight: +%d BARK TEA" % jars)
 
 func _eat_meal(meals: Array) -> Dictionary:
 	for meal_variant in meals:
@@ -5304,6 +5349,8 @@ func _resolve_night() -> Dictionary:
 		if not had_waste and not waste_card.is_empty():
 			new_cards.append({"id": str(waste_card.get("id", "")), "near": "operator"})
 	_resolve_mushroom_beds_night(lines, new_cards)
+	_resolve_mould_night(lines, new_cards, waste_left_out)
+	_resolve_steeping_night(lines, new_cards)
 	_regrow_valley(day)
 	# WASTE on the table smells every night until something deals with it.
 	var waste_on_table := _get_total_material_quantity("waste")
@@ -6407,6 +6454,8 @@ func _normalize_saved_material_cards(cards: Array) -> Array:
 		}
 		if int(entry.get("hungry_nights", 0)) > 0:
 			normalized_material["hungry_nights"] = int(entry.get("hungry_nights", 0))
+		if int(entry.get("mould_nights", 0)) > 0:
+			normalized_material["mould_nights"] = int(entry.get("mould_nights", 0))
 		result.append(normalized_material)
 	return result
 
@@ -7280,6 +7329,13 @@ func _apply_operator_supply_effect(supply_key: String) -> Dictionary:
 	match normalized:
 		_ when energy_gain > 0:
 			pass
+		"BARK TEA":
+			if not is_operator_sick():
+				return {"ok": false, "message": "Bark tea treats illness; the operator is not sick"}
+			if bool(operator_state.get("tea", false)):
+				return {"ok": false, "message": "The operator already drank bark tea tonight"}
+			operator_state["tea"] = true
+			return {"ok": true, "message": "Operator drank the bark tea: better odds of getting over it tonight"}
 		"MEDICINE":
 			hp_gain = 2
 			success_message = "Operator treated"

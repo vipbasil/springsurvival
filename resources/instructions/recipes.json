@@ -1,6 +1,7 @@
 {
   "material_fiber": [
-    {"id": "fiber_paper", "result": "PAPER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2"]}
+    {"id": "fiber_paper", "result": "PAPER", "parts": ["BLUEPRINT", "BENCH", "OPERATOR", "FIBER x2"]},
+    {"id": "fiber_bark_tea", "result": "STEEPING JAR", "parts": ["BLUEPRINT", "OPERATOR", "FIBER x2"]}
   ],
   "material_biomass": [
     {"id": "biomass_growth_medium", "result": "GROWTH MEDIUM", "parts": ["BLUEPRINT", "OPERATOR", "BIOMASS x2", "FIBER x1"]},
