@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dlvd5nxe58mqg"
-path="res://.godot/imported/mushroom_bed.svg-5746a075735fffcd6f3d08ac7c4343da.ctex"
+uid="uid://cpaipj1qu4qh6"
+path="res://.godot/imported/shelter_panel.png-691d27b6075e3fbb8f4cf559ab28b34d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/mushroom_bed.svg"
-dest_files=["res://.godot/imported/mushroom_bed.svg-5746a075735fffcd6f3d08ac7c4343da.ctex"]
+source_file="res://assets/cards/shelter_panel.png"
+dest_files=["res://.godot/imported/shelter_panel.png-691d27b6075e3fbb8f4cf559ab28b34d.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

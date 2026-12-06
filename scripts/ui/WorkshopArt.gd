@@ -1161,10 +1161,10 @@ static func draw_operator_card(canvas: Control, rect: Rect2, operator_state: Dic
 		draw_sick_tag(canvas, dossier_rect)
 
 ## Illness (#19): an ochre SICK tag across the top of the operator's photo.
-## Sick: a queasy-face badge on the photo's top-left corner (assets/cards/sick_icon.svg).
+## Sick: a queasy-face badge on the photo's top-left corner (assets/cards/sick_icon.png).
 static func draw_sick_tag(canvas: CanvasItem, photo_rect: Rect2) -> void:
 	if _sick_icon_art == null:
-		_sick_icon_art = load_svg_texture("res://assets/cards/sick_icon.svg")
+		_sick_icon_art = load_texture_asset("res://assets/cards/sick_icon.png")
 	# Sits on the photo's top-left corner, half on the frame, clear of the face.
 	var side := minf(26.0, photo_rect.size.x * 0.3)
 	var badge := Rect2(photo_rect.position - Vector2(side * 0.4, side * 0.4), Vector2(side, side))
@@ -1740,7 +1740,7 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			return _crafted_tank_art
 		"mushroom_bed":
 			if _crafted_mushroom_bed_art == null:
-				_crafted_mushroom_bed_art = load_svg_texture("res://assets/cards/mushroom_bed.svg")
+				_crafted_mushroom_bed_art = load_texture_asset("res://assets/cards/mushroom_bed.png")
 			return _crafted_mushroom_bed_art
 		"tool_chest":
 			if _crafted_tool_chest_art == null:
@@ -1752,7 +1752,7 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			return _crafted_brood_cage_art
 		"shelter_panel":
 			if _crafted_shelter_panel_art == null:
-				_crafted_shelter_panel_art = load_svg_texture("res://assets/cards/shelter_panel.svg")
+				_crafted_shelter_panel_art = load_texture_asset("res://assets/cards/shelter_panel.png")
 			return _crafted_shelter_panel_art
 		"archive_shelf":
 			if _crafted_archive_shelf_art == null:
