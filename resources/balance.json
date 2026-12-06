@@ -417,18 +417,18 @@
       "biomass_cycle": {
         "recipe_result": "BIOMASS",
         "culture_type": "mushrooms",
-        "feed_type": "growth_medium",
+        "feed_type": "waste",
         "result_type": "biomass",
         "display_name": "Biomass",
-        "quantity": 1,
+        "quantity": 9,
         "duration": 36.0,
-        "feed_consumed": false
+        "feed_consumed": true
       }
     },
     "tank_process_nights": {
       "rations_cycle": 2,
       "medicine_cycle": 2,
-      "biomass_cycle": 1,
+      "biomass_cycle": 3,
       "fiber_cycle": 1,
       "mould_medicine_cycle": 3
     },
@@ -470,6 +470,40 @@
         "feed_lasts": 3,
         "fertilised_quantity": 2,
         "leaves_waste": 0
+      },
+      "fermenting_jar": {
+        "label": "FERMENTING JAR",
+        "slots": [
+          "culture",
+          "food"
+        ],
+        "cultures": [
+          "bacteria"
+        ],
+        "foods": [
+          "vegetables",
+          "mushrooms"
+        ],
+        "_note": "Not alive: no feed, no starving. A BACTERIA starter stays in the brine; each batch eats food_per_batch of one food and gives PRESERVES.",
+        "recipes": [
+          {
+            "culture": "bacteria",
+            "food": "vegetables",
+            "food_per_batch": 2,
+            "nights": 1,
+            "output": "preserves",
+            "quantity": 2
+          },
+          {
+            "culture": "bacteria",
+            "food": "mushrooms",
+            "food_per_batch": 2,
+            "nights": 1,
+            "output": "preserves",
+            "quantity": 2
+          }
+        ],
+        "leaves_waste": 0
       }
     }
   },
@@ -485,6 +519,10 @@
       },
       {
         "type": "algae_cake",
+        "energy": 3
+      },
+      {
+        "type": "preserves",
         "energy": 3
       },
       {

@@ -832,6 +832,15 @@ func _tick_journal_research(delta: float):
 		_journal_research_cooldown = STUDY_STEP_SECONDS
 		_study_hold_signature = ""
 		_study_status = {}
+		var crowd := _get_journal_research_candidates(rect)
+		if crowd.size() > 1:
+			_study_status = {"label": "ONE CARD AT A TIME ON THE JOURNAL"}
+			if _study_status_logged != "crowd:%d" % crowd.size():
+				_study_status_logged = "crowd:%d" % crowd.size()
+				_show_bubble("study", Rect2(_table_journal_position, CARD_SIZE), "One card at a time", "%d cards lie on the JOURNAL. Leave only the one to study: a study uses its sample up." % crowd.size(), "warn")
+			queue_redraw()
+		elif _study_status_logged.begins_with("crowd:"):
+			_study_status_logged = ""
 		return
 	var signature := _get_study_signature(subject)
 	if signature == _study_hold_signature:
@@ -882,14 +891,20 @@ func _tick_journal_research(delta: float):
 		if not blueprint_id.is_empty():
 			_place_generated_blueprint_card(blueprint_id, Rect2(_table_journal_position, CARD_SIZE))
 		_trigger_research_success_feedback(subject, recipe)
-		EventBus.log_message.emit("Study complete: %s. Learned %s." % [str(result.get("title", "")), str(recipe.get("result", "a recipe"))])
+		EventBus.log_message.emit("Study complete: %s. Learned %s.%s" % [str(result.get("title", "")), str(recipe.get("result", "a recipe")), _study_sample_note(subject)])
 	else:
 		_trigger_research_card_feedback("journal_card", 0)
-		EventBus.log_message.emit("Study complete: %s noted in the journal." % str(result.get("title", "")))
+		EventBus.log_message.emit("Study complete: %s noted in the journal.%s" % [str(result.get("title", "")), _study_sample_note(subject)])
 	# The subject card may be used up; hold until the stack is put down again.
 	_hold_study(_get_study_signature(_get_journal_research_subject(rect)), "")
 	_study_status["label"] = "STUDY DONE · LIFT TO STUDY AGAIN"
 	queue_redraw()
+
+## " 1 DRY RATIONS used as the sample." for a material studied, else "".
+func _study_sample_note(subject: Dictionary) -> String:
+	if str(subject.get("kind", "")) != "material":
+		return ""
+	return " 1 %s used up as the sample." % str(subject.get("type", "")).replace("_", " ").to_upper()
 
 func _hold_study(signature: String, message: String) -> void:
 	if _study_hold_signature == signature:
@@ -1763,22 +1778,31 @@ func _get_active_bot_recovery_candidate(rect: Rect2) -> Dictionary:
 func _get_bot_recovery_duration(distance: int) -> float:
 	return WorkshopUnitRuntimeData.get_bot_recovery_duration(distance, BOT_RECOVERY_BASE_INTERVAL, BOT_RECOVERY_PER_TILE_INTERVAL)
 
-func _get_journal_research_subject(rect: Rect2) -> Dictionary:
+## The cards lying on the JOURNAL that could be studied (the operator and the
+## journal itself aside). Empty unless the operator is on the journal too.
+func _get_journal_research_candidates(rect: Rect2) -> Array:
 	_ensure_table_layout(rect)
 	var journal_rect := Rect2(_table_journal_position, CARD_SIZE)
 	var operator_rect := Rect2(_table_operator_position, CARD_SIZE)
 	if not _has_meaningful_overlap(journal_rect, operator_rect, 0.30):
-		return {}
-	var cards := _get_table_visual_cards(rect)
-	for card_index in range(cards.size() - 1, -1, -1):
-		var card_info: Dictionary = cards[card_index]
-		var kind := str(card_info.get("kind", ""))
+		return []
+	var found: Array = []
+	for card_info in _get_table_visual_cards(rect):
+		var kind := str(Dictionary(card_info).get("kind", ""))
 		if kind in ["journal_card", "operator", "trash_card", "satellite_card", "blueprint"]:
 			continue
-		if not _has_meaningful_overlap(journal_rect, Rect2(card_info.get("rect", Rect2())), 0.30):
-			continue
-		return _build_research_subject_from_card(card_info)
-	return {}
+		if _has_meaningful_overlap(journal_rect, Rect2(Dictionary(card_info).get("rect", Rect2())), 0.30):
+			found.append(card_info)
+	return found
+
+## What the operator studies: the one card on the JOURNAL. With more than one
+## card there, nothing: a study uses its sample up, so it must never pick a
+## card the player did not mean (one carried along in a stack).
+func _get_journal_research_subject(rect: Rect2) -> Dictionary:
+	var candidates := _get_journal_research_candidates(rect)
+	if candidates.size() != 1:
+		return {}
+	return _build_research_subject_from_card(Dictionary(candidates[0]))
 
 func _build_research_subject_from_card(card_info: Dictionary) -> Dictionary:
 	var kind := str(card_info.get("kind", ""))
@@ -2054,6 +2078,8 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"FERTILISER": "fertiliser",
 		"VEGETABLES": "vegetables",
 		"SEEDS": "seeds",
+		"PRESERVES": "preserves",
+		"WASTE": "waste",
 		"MOULD": "mould",
 		"POWER UNIT": "power_unit",
 	}
@@ -2353,7 +2379,7 @@ func _on_map_gui_input(event: InputEvent):
 					top_identifier = str(top_card.get("structure_id", ""))
 				"material":
 					top_identifier = str(top_card.get("material_id", ""))
-			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "mushroom_bed"]
+			var allow_tank_abort := mouse_event.double_click and top_kind == "mechanism" and str(top_card_data.get("type", "")) in ["tank", "fermenting_jar", "mushroom_bed"]
 			if _is_card_locked_by_active_process(top_kind, top_identifier) and not allow_tank_abort:
 				_drag_candidate.clear()
 				return
@@ -2991,7 +3017,7 @@ func _get_tank_target(drop_rect: Rect2) -> Dictionary:
 			continue
 		var mechanism_id := str(card_info.get("mechanism_id", ""))
 		var mechanism_card: Dictionary = Dictionary(card_info.get("card_data", {}))
-		if mechanism_id.is_empty() or not (str(mechanism_card.get("type", "")) in ["tank", "mushroom_bed"]):
+		if mechanism_id.is_empty() or not (str(mechanism_card.get("type", "")) in ["tank", "mushroom_bed", "fermenting_jar"]):
 			continue
 		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), drop_rect, 0.30):
 			return card_info
@@ -3576,7 +3602,7 @@ func _draw_table_visual_card(card_info: Dictionary) -> void:
 			var mechanism_card_state := Dictionary(card_info["card_data"]).duplicate(true)
 			if str(mechanism_card_state.get("type", "")) == "leak_detector":
 				mechanism_card_state["shelter_leaks"] = GameState.get_shelter_leaks()
-			if str(mechanism_card_state.get("type", "")) in ["tank", "mushroom_bed"]:
+			if str(mechanism_card_state.get("type", "")) in ["tank", "mushroom_bed", "fermenting_jar"]:
 				mechanism_card_state["feed_warning"] = GameState.get_tank_feed_warning(str(mechanism_card_state.get("id", "")))
 			WorkshopArtData.draw_mechanism_card(self, Rect2(card_info["rect"]), mechanism_card_state)
 		"structure":

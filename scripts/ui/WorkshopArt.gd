@@ -152,6 +152,8 @@ const BLUEPRINT_MATERIAL_TOKENS := {
 	"MEDICINE": "medicine",
 	"MOULD": "mould",
 	"VEGETABLES": "vegetables",
+	"PRESERVES": "preserves",
+	"WASTE": "waste",
 	"SEEDS": "seeds",
 	"STEEPING JAR": "steeping_jar",
 	"BARK TEA": "bark_tea",
@@ -190,6 +192,7 @@ const BLUEPRINT_SPECIAL_TOKENS := {
 	"MANTIS DRONE": {"kind": "drone", "value": "mantis"},
 	"TANK": {"kind": "crafted", "value": "tank"},
 	"MUSHROOM BED": {"kind": "crafted", "value": "mushroom_bed"},
+	"FERMENTING JAR": {"kind": "crafted", "value": "fermenting_jar"},
 	"TOOL CHEST": {"kind": "crafted", "value": "tool_chest"},
 	"BROOD CAGE": {"kind": "crafted", "value": "brood_cage"},
 	"ARCHIVE SHELF": {"kind": "crafted", "value": "archive_shelf"},
@@ -263,6 +266,8 @@ static var _equipment_rifle_art: Texture2D = null
 static var _equipment_riot_gear_art: Texture2D = null
 static var _crafted_tank_art: Texture2D = null
 static var _crafted_mushroom_bed_art: Texture2D = null
+static var _crafted_fermenting_jar_art: Texture2D = null
+static var _material_preserves_art: Texture2D = null
 static var _crafted_tool_chest_art: Texture2D = null
 static var _crafted_brood_cage_art: Texture2D = null
 static var _crafted_archive_shelf_art: Texture2D = null
@@ -823,6 +828,10 @@ static func _get_material_texture(material_type: String) -> Texture2D:
 			if _material_mushrooms_art == null:
 				_material_mushrooms_art = load_svg_texture("res://assets/cards/moushrooms.svg")
 			return _material_mushrooms_art
+		"preserves":
+			if _material_preserves_art == null:
+				_material_preserves_art = load_texture_asset("res://assets/cards/preserves.png")
+			return _material_preserves_art
 		"vegetables":
 			if _material_vegetables_art == null:
 				_material_vegetables_art = load_texture_asset("res://assets/cards/vegetables.png")
@@ -1523,6 +1532,10 @@ static func _draw_structure_like_card(canvas: Control, rect: Rect2, card_data: D
 		meta_text = _get_tank_meta_text(card_data)
 	elif crafted_type == "mushroom_bed":
 		meta_text = _get_bed_meta_text(card_data)
+	elif crafted_type == "fermenting_jar":
+		var jar_slots: Dictionary = Dictionary(card_data.get("tank_slots", {}))
+		var jar_food: Dictionary = Dictionary(jar_slots.get("food", {}))
+		meta_text = ("STARTER " if not Dictionary(jar_slots.get("culture", {})).is_empty() else "NO STARTER ") + ("%s %d" % [str(jar_food.get("type", "")).to_upper().left(4), int(jar_food.get("quantity", 0))] if not jar_food.is_empty() else "EMPTY")
 	elif crafted_type.contains("cage"):
 		var captive_enemy: Dictionary = Dictionary(card_data.get("captive_enemy", {}))
 		meta_text = "OCCUPIED" if not captive_enemy.is_empty() else "EMPTY CAGE"
@@ -1738,6 +1751,10 @@ static func _get_crafted_texture(crafted_type: String) -> Texture2D:
 			if _crafted_tank_art == null:
 				_crafted_tank_art = load_svg_texture("res://assets/cards/tank.svg")
 			return _crafted_tank_art
+		"fermenting_jar":
+			if _crafted_fermenting_jar_art == null:
+				_crafted_fermenting_jar_art = load_texture_asset("res://assets/cards/fermenting_jar.png")
+			return _crafted_fermenting_jar_art
 		"mushroom_bed":
 			if _crafted_mushroom_bed_art == null:
 				_crafted_mushroom_bed_art = load_texture_asset("res://assets/cards/mushroom_bed.png")

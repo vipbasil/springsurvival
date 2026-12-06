@@ -14,8 +14,9 @@ static var MACHINES: Dictionary = BalanceData.table("machines.simple")
 
 static var STARVE_NIGHTS: int = BalanceData.count("machines.starve_nights")
 
-## Materials renamed since older saves: BONE MEAL is now the common FERTILISER.
-const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser"}
+## Materials renamed since older saves: BONE MEAL is now the common FERTILISER;
+## PICKLES are PRESERVES.
+const LEGACY_MATERIAL_TYPES := {"bone_meal": "fertiliser", "pickles": "preserves"}
 
 static func is_machine(card_type: String) -> bool:
 	return MACHINES.has(card_type)
@@ -40,6 +41,8 @@ static func slot_for_material(card_type: String, material_type: String) -> Strin
 		return "feed"
 	if material_type in Array(machine.get("fertilisers", [])):
 		return "fertiliser"
+	if material_type in Array(machine.get("foods", [])):
+		return "food"
 	return ""
 
 static func takes_blueprints(card_type: String) -> bool:
@@ -67,6 +70,13 @@ static func normalize_slots(card_type: String, entry: Dictionary) -> Dictionary:
 ## Fed nights one output takes.
 static func nights_needed(card_type: String) -> int:
 	return maxi(int(spec(card_type).get("nights", 1)), 1)
+
+## The jar's recipe for this culture and food ({} when none matches).
+static func jar_recipe(card_type: String, culture_type: String, food_type: String) -> Dictionary:
+	for recipe in Array(spec(card_type).get("recipes", [])):
+		if str(Dictionary(recipe).get("culture", "")) == culture_type and str(Dictionary(recipe).get("food", "")) == food_type:
+			return Dictionary(recipe).duplicate(true)
+	return {}
 
 ## The feed this culture lives on, for a simple machine (first listed).
 static func diet_label(card_type: String) -> String:

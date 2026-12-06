@@ -156,7 +156,15 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "VEGETABLES",
-				"description": "Cabbage, carrots, beans and turnips from a GARDEN. A raw meal (+2 energy); soil on them can make the operator sick (5%). Dried with FIBER, two make DRY RATIONS that keep.",
+				"description": "Cabbage, carrots, beans and turnips from a GARDEN. A raw meal (+2 energy); soil on them can make the operator sick (5%). Dried with FIBER, two make DRY RATIONS; soured in a FERMENTING JAR, PRESERVES. Both keep.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"preserves":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "PRESERVES",
+				"description": "Vegetables or mushrooms soured in brine in a FERMENTING JAR. A meal (+3 energy) that keeps, and safe: fermenting kills what makes raw food dangerous.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"seeds":
@@ -236,7 +244,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "WASTE",
-				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. Something living could eat it.",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Left out 3 nights, the pile grows MOULD. MUSHROOMS eat it: in a MUSHROOM BED they fruit, in a TANK they turn it into BIOMASS (1 scrap a night, 9 BIOMASS every 3 nights).",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bone":
@@ -568,6 +576,15 @@ func _get_mechanism_research_definition(mechanism_type: String) -> Dictionary:
 				"notes_sections": _how_it_works_sections("mushroom_bed", "A steel crate of compost threaded with mushroom spawn. It eats the shelter's scraps and fruits in the dark. Quiet, cold, and it leaves nothing behind."),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"fermenting_jar":
+			return {
+				"subject_kind": "mechanism",
+				"subject_type": mechanism_type,
+				"title": "FERMENTING JAR",
+				"description": "A crock of brine weighted with a stone, a cloth over its mouth and a water seal to let the gas out. Bacteria sour the food and keep it. No fire: this is the shelter's only cooking.",
+				"notes_sections": _how_it_works_sections("fermenting_jar", "A crock of brine weighted with a stone, a cloth over its mouth and a water seal to let the gas out. Bacteria sour the food and keep it. No fire: this is the shelter's only cooking."),
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"leak_detector":
 			return {
 				"subject_kind": "mechanism",
@@ -785,8 +802,9 @@ const HOW_IT_WORKS := {
 	"route": "Drop a drone with a loaded tape on the ROUTE TABLE to send it out. The tape decides where it walks and what it does there.",
 	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
 	"trash": "Drop a card here to throw it away. It is gone for good.",
-	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. Two hungry nights kill it. Double-click the tank to take everything back.",
+	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Fed MEALWORMS also leave FERTILISER every 3 nights. MUSHROOMS eat WASTE, from the feed slot or else off the table, and slowly make BIOMASS. Two hungry nights kill it. Double-click the tank to take everything back.",
 	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. One WASTE or BIOMASS feeds it for 3 nights, from its slot or else from the table, and every 2 fed nights it gives MUSHROOMS. FERTILISER in its slot makes the flush 2 instead of 1, one a flush. Two hungry nights kill the spawn. Double-click to take everything back.",
+	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PRESERVES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
 	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",
