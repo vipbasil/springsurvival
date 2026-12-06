@@ -4054,6 +4054,7 @@ func load_programmed_cartridges():
 		operator_state["max_hp"] = maxi(int(saved_operator_state.get("max_hp", OPERATOR_MAX_HP)), OPERATOR_MAX_HP)
 		operator_state["hp"] = clampi(int(saved_operator_state.get("hp", OPERATOR_MAX_HP)), 0, int(operator_state["max_hp"]))
 		operator_state["status"] = str(saved_operator_state.get("status", "active"))
+		operator_state["sick"] = bool(saved_operator_state.get("sick", false))
 		operator_state["profile_id"] = str(saved_operator_state.get("profile_id", ""))
 		operator_state["display_name"] = str(saved_operator_state.get("display_name", ""))
 		operator_state["focus"] = str(saved_operator_state.get("focus", ""))
@@ -4219,6 +4220,7 @@ func _initialize_operator_state():
 		"focus": "",
 		"specialization": "",
 		"equipment_slots": _default_equipment_slots(),
+		"sick": false,
 	}
 
 func _default_shelter_leaks() -> Dictionary:
@@ -5187,6 +5189,64 @@ func _roll_night_visitor() -> Dictionary:
 	return card
 
 ## Eats the first meal type in the list that is on the table; {} when none.
+## Illness (#19): the operator can fall SICK at night from raw food, a weak
+## body (low HP) or dirt (WASTE on the table). Sick, every night costs 1 HP
+## and meals give half their energy, until a fed night of luck or MEDICINE.
+const RAW_MEAL_ILLNESS := {"mushrooms": 0.15}
+const WEAK_BODY_HP := 2
+const WEAK_BODY_ILLNESS := 0.30
+const DIRT_ILLNESS_PER_WASTE := 0.03
+const ILLNESS_RECOVERY := 0.35
+## Tests set this to a fixed roll (0..1); below 0, rolls are random.
+var illness_roll_override := -1.0
+
+func _illness_roll() -> float:
+	return illness_roll_override if illness_roll_override >= 0.0 else randf()
+
+func is_operator_sick() -> bool:
+	return bool(operator_state.get("sick", false))
+
+## Tonight's chance of falling sick from the body and the table (not food):
+## the WASTE left out through the day counts, not tonight's fresh scraps.
+func get_illness_chance(waste_left_out: int = -1) -> float:
+	if waste_left_out < 0:
+		waste_left_out = _get_total_material_quantity("waste")
+	var chance := DIRT_ILLNESS_PER_WASTE * float(waste_left_out)
+	if int(operator_state.get("hp", 0)) <= WEAK_BODY_HP:
+		chance += WEAK_BODY_ILLNESS
+	return clampf(chance, 0.0, 1.0)
+
+func _resolve_operator_illness_night(lines: Array[String], new_cards: Array, meal: Dictionary, was_sick: bool, waste_left_out: int) -> void:
+	if str(operator_state.get("status", "")) == "dead" or int(operator_state.get("hp", 0)) <= 0:
+		return
+	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
+	if was_sick:
+		if not meal.is_empty() and _illness_roll() < ILLNESS_RECOVERY:
+			operator_state["sick"] = false
+			lines.append("%s is over the illness." % operator_name)
+			return
+		operator_state["hp"] = maxi(int(operator_state.get("hp", 0)) - 1, 0)
+		lines.append("%s is sick: -1 HP" % operator_name)
+		if int(operator_state.get("hp", 0)) <= 0:
+			operator_state["status"] = "dead"
+			_record_operator_death("illness")
+			lines.append("%s died of the illness." % operator_name)
+		else:
+			new_cards.append({"alert": "%s is sick and lost 1 HP. MEDICINE cures it; rest and food may." % operator_name, "near": "operator", "title": "Sick"})
+		return
+	var cause := ""
+	var meal_type := str(meal.get("type", ""))
+	if RAW_MEAL_ILLNESS.has(meal_type) and _illness_roll() < float(RAW_MEAL_ILLNESS[meal_type]):
+		cause = "the raw %s" % _default_material_display_name(meal_type).to_upper()
+	elif _illness_roll() < get_illness_chance(waste_left_out):
+		cause = "weakness" if int(operator_state.get("hp", 0)) <= WEAK_BODY_HP else "the dirt and the WASTE"
+	if cause.is_empty():
+		return
+	operator_state["sick"] = true
+	bump_campaign_stat("illnesses")
+	lines.append("%s fell sick from %s." % [operator_name, cause])
+	new_cards.append({"alert": "%s fell sick from %s. Each night costs 1 HP until it passes. MEDICINE cures it." % [operator_name, cause], "near": "operator", "title": "Sick"})
+
 func _eat_meal(meals: Array) -> Dictionary:
 	for meal_variant in meals:
 		var meal: Dictionary = meal_variant
@@ -5198,6 +5258,8 @@ func _resolve_night() -> Dictionary:
 	var day := get_day()
 	var lines: Array[String] = []
 	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
+	var was_sick := is_operator_sick()
+	var waste_left_out := _get_total_material_quantity("waste")
 	var operator_meal := _eat_meal(OPERATOR_MEALS)
 	var operator_hungry := operator_meal.is_empty()
 	if operator_hungry:
@@ -5209,7 +5271,10 @@ func _resolve_night() -> Dictionary:
 			lines.append("%s starved." % operator_name)
 	else:
 		var max_energy_value := int(operator_state.get("max_energy", OPERATOR_MAX_ENERGY))
-		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + int(operator_meal.get("energy", 0)), max_energy_value)
+		var meal_energy := int(operator_meal.get("energy", 0))
+		if was_sick:
+			meal_energy = maxi(meal_energy / 2, 1)  # a sick stomach keeps half
+		operator_state["energy"] = mini(int(operator_state.get("energy", 0)) + meal_energy, max_energy_value)
 		if int(operator_state.get("hp", 0)) > 0:
 			operator_state["status"] = "active"
 		lines.append("%s ate %s" % [operator_name, _default_material_display_name(str(operator_meal.get("type", ""))).to_upper()])
@@ -5244,6 +5309,7 @@ func _resolve_night() -> Dictionary:
 	var waste_on_table := _get_total_material_quantity("waste")
 	if waste_on_table > 0:
 		_add_day_leaks({"waste": float(waste_on_table) * WASTE_SMELL_PER_UNIT})
+	_resolve_operator_illness_night(lines, new_cards, operator_meal, was_sick, waste_left_out)
 	var visitor := _roll_night_visitor()
 	if not visitor.is_empty():
 		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
@@ -5251,6 +5317,7 @@ func _resolve_night() -> Dictionary:
 		"day": day,
 		"lines": lines,
 		"operator_hungry": operator_hungry,
+		"operator_sick": is_operator_sick(),
 		"dogs_lost": dogs_lost,
 		"food_left": count_food_for_days(),
 		"visitor": visitor,
@@ -7216,6 +7283,11 @@ func _apply_operator_supply_effect(supply_key: String) -> Dictionary:
 		"MEDICINE":
 			hp_gain = 2
 			success_message = "Operator treated"
+			if is_operator_sick():
+				operator_state["sick"] = false
+				success_message = "Operator cured"
+				if int(operator_state.get("hp", 0)) >= int(operator_state.get("max_hp", OPERATOR_MAX_HP)):
+					hp_gain = 0
 		_:
 			return {"ok": false, "message": "%s cannot be used on the operator" % _default_material_display_name(_result_name_to_type(normalized))}
 	var current_energy := int(operator_state.get("energy", 0))
@@ -7232,6 +7304,13 @@ func _apply_operator_supply_effect(supply_key: String) -> Dictionary:
 		operator_state["hp"] = mini(current_hp + hp_gain, max_operator_hp)
 	if int(operator_state.get("hp", 0)) > 0:
 		operator_state["status"] = "active"
+	# Raw food handed over can poison too.
+	if energy_gain > 0 and not is_operator_sick():
+		var raw_type := _result_name_to_type(normalized)
+		if RAW_MEAL_ILLNESS.has(raw_type) and _illness_roll() < float(RAW_MEAL_ILLNESS[raw_type]):
+			operator_state["sick"] = true
+			bump_campaign_stat("illnesses")
+			success_message = "Operator fed, and fell sick from the raw %s" % _default_material_display_name(raw_type).to_upper()
 	return {"ok": true, "message": success_message}
 
 func _get_craft_result_spec(result_name: String) -> Dictionary:

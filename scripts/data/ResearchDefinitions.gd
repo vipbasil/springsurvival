@@ -132,7 +132,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MEDICINE",
-				"description": "Prepared treatment stock. Used to restore operator health in the workshop.",
+				"description": "Prepared treatment. Dropped on the operator it gives +2 HP and cures illness at once.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"growth_medium":
@@ -148,7 +148,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "MUSHROOMS",
-				"description": "Fungal food. A raw meal (+2 energy), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
+				"description": "Fungal food. A raw meal (+2 energy) that can make the operator sick (15%), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"algae_cake":
@@ -204,7 +204,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "WASTE",
-				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Something living could eat it.",
+				"description": "Scraps from meals and from cultures that eat. It smells at night and draws visitors while it lies on the table. Thrown in the TRASH it smells once, outside. Every WASTE left out makes falling sick a little likelier. Something living could eat it.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"bone":

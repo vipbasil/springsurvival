@@ -1124,6 +1124,16 @@ static func draw_operator_card(canvas: Control, rect: Rect2, operator_state: Dic
 	canvas.draw_rect(clip_rect.grow(-1.0), ACCENT)
 	_draw_band_title(canvas, face_rect, operator_name, TAPE)
 	_draw_operator_stat_grid(canvas, info_rect, operator_state, TAPE)
+	if bool(operator_state.get("sick", false)):
+		draw_sick_tag(canvas, dossier_rect)
+
+## Illness (#19): an ochre SICK tag across the top of the operator's photo.
+static func draw_sick_tag(canvas: CanvasItem, photo_rect: Rect2) -> void:
+	var font := ThemeDB.fallback_font
+	var tag := Rect2(Vector2(photo_rect.position.x + 4.0, photo_rect.position.y + 4.0), Vector2(minf(36.0, photo_rect.size.x - 8.0), 13.0))
+	canvas.draw_rect(tag, Color("#02273D"))
+	canvas.draw_rect(tag.grow(-1.0), Color("#D56E0C"))
+	canvas.draw_string(font, Vector2(tag.position.x, tag.end.y - 3.0), "SICK", HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 9, Color("#F6E8C9"))
 
 static func draw_dog_card(canvas: Control, rect: Rect2, dog_state: Dictionary) -> void:
 	var shell := _draw_card_variant(canvas, rect, "operator")
