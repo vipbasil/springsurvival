@@ -41,7 +41,7 @@ const OPERATOR_MAX_HP := 6
 ## first; whoever goes without loses 1 HP.
 const DAY_LENGTH_SECONDS := 180.0
 ## Raw MUSHROOMS are a small meal, eaten last (#13).
-const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "algae_cake", "energy": 3}, {"type": "mushrooms", "energy": 2}]
+const OPERATOR_MEALS := [{"type": "dry_rations", "energy": 3}, {"type": "energy_bar", "energy": 4}, {"type": "algae_cake", "energy": 3}, {"type": "vegetables", "energy": 2}, {"type": "mushrooms", "energy": 2}]
 const DOG_MEALS := [{"type": "bone", "energy": 2}, {"type": "dry_rations", "energy": 3}]
 const DOG_MAX_ENERGY := 8
 const DOG_MAX_HP := 5
@@ -209,7 +209,11 @@ const LOCATION_SCAVENGE_TABLES := {
 		{"kind": "material", "type": "fiber", "weight": 25, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "hide", "weight": 15, "quantity_min": 1, "quantity_max": 1},
 		{"kind": "material", "type": "mushrooms", "weight": 5, "quantity_min": 1, "quantity_max": 1},
+		{"kind": "material", "type": "seeds", "weight": 12, "quantity_min": 1, "quantity_max": 2},
 	],
+	## A field the operator turned into a GARDEN has no wild stock: its crop
+	## is all it gives, harvested by a visit (or a drone's PCK).
+	"garden": [],
 	"dump": [
 		{"kind": "material", "type": "metal", "weight": 35, "quantity_min": 1, "quantity_max": 3},
 		{"kind": "material", "type": "dry_rations", "weight": 25, "quantity_min": 1, "quantity_max": 1},
@@ -224,6 +228,7 @@ const LOCATION_SCAVENGE_TABLES := {
 		{"kind": "material", "type": "medicine", "weight": 24, "quantity_min": 1, "quantity_max": 1},
 		{"kind": "material", "type": "dry_rations", "weight": 45, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "material", "type": "paper", "weight": 12, "quantity_min": 1, "quantity_max": 2},
+		{"kind": "material", "type": "seeds", "weight": 10, "quantity_min": 1, "quantity_max": 2},
 		{"kind": "equipment", "type": "knife", "result": "KNIFE", "display_name": "Knife", "weight": 16},
 		{"kind": "equipment", "type": "bow", "result": "BOW", "display_name": "Bow", "weight": 14},
 		{"kind": "equipment", "type": "plate_mail", "result": "PLATE MAIL", "display_name": "Plate Mail", "weight": 14},
@@ -266,6 +271,7 @@ const LOCATION_ENCOUNTER_TABLES := {
 	"facility": {"chance": 0.30, "types": [{"type": "infantry_drone", "weight": 35}, {"type": "surveillance_drone", "weight": 25}, {"type": "warden", "weight": 20}, {"type": "stalker", "weight": 20}]},
 	"bunker": {"chance": 0.34, "types": [{"type": "stalker", "weight": 45}, {"type": "infantry_drone", "weight": 30}, {"type": "surveillance_drone", "weight": 20}, {"type": "wolf_pack", "weight": 5}]},
 	"field": {"chance": 0.20, "types": [{"type": "wolf_pack", "weight": 50}, {"type": "grizzly", "weight": 30}, {"type": "stalker", "weight": 20}]},
+	"garden": {"chance": 0.20, "types": [{"type": "wolf_pack", "weight": 50}, {"type": "grizzly", "weight": 30}, {"type": "stalker", "weight": 20}]},
 	"dump": {"chance": 0.28, "types": [{"type": "stalker", "weight": 40}, {"type": "wolf_pack", "weight": 25}, {"type": "grizzly", "weight": 20}, {"type": "infantry_drone", "weight": 15}]},
 	"cache": {"chance": 0.22, "types": [{"type": "stalker", "weight": 50}, {"type": "wolf_pack", "weight": 30}, {"type": "infantry_drone", "weight": 20}]},
 	"nest": {"chance": 0.38, "types": [{"type": "wolf_pack", "weight": 40}, {"type": "grizzly", "weight": 35}, {"type": "stalker", "weight": 25}]},
@@ -389,6 +395,8 @@ const STACKABLE_CRAFT_RESULT_SPECS := {
 	"STEEPING JAR": {"type": "steeping_jar", "display_name": "Steeping Jar", "quantity": 1},
 	"BARK TEA": {"type": "bark_tea", "display_name": "Bark Tea", "quantity": 1},
 	"MOULD": {"type": "mould", "display_name": "Mould", "quantity": 1},
+	"VEGETABLES": {"type": "vegetables", "display_name": "Vegetables", "quantity": 1},
+	"SEEDS": {"type": "seeds", "display_name": "Seeds", "quantity": 1},
 	"GROWTH MEDIUM": {"type": "growth_medium", "display_name": "Growth Medium", "quantity": 1},
 	"MUSHROOMS": {"type": "mushrooms", "display_name": "Mushrooms", "quantity": 1},
 	"ALGAE": {"type": "algae", "display_name": "Algae", "quantity": 1},
@@ -2531,7 +2539,7 @@ func _is_ranger_research_subject(subject_kind: String, subject_type: String) -> 
 	if subject_kind == "enemy":
 		return subject_type in ["wolf_pack", "grizzly"]
 	if subject_kind == "location":
-		return subject_type in ["field", "pond", "nest"]
+		return subject_type in ["field", "garden", "pond", "nest"]
 	if subject_kind == "structure":
 		return subject_type == "brood_cage"
 	return false
@@ -3868,12 +3876,12 @@ func can_operator_scan_route() -> bool:
 ## Foraging (#13): the operator stacked on a known place within walking
 ## distance gathers what grows there. It is a trip (energy, tracks) and the
 ## place's creatures may follow; drones forage the same stock with PCK.
-const FORAGE_TYPES := ["biomass", "algae", "mushrooms", "fiber"]
+const FORAGE_TYPES := ["biomass", "algae", "mushrooms", "fiber", "seeds"]
 const FORAGE_ENCOUNTER_BONUS := 0.12
-const FOOD_PICKUP_TYPES := ["dry_rations", "energy_bar", "biomass", "mushrooms", "algae"]
+const FOOD_PICKUP_TYPES := ["dry_rations", "energy_bar", "biomass", "mushrooms", "algae", "vegetables"]
 const FOOD_PICKUP_ENCOUNTER_BONUS := 0.15
 
-func get_forage_blocker(location_id: String) -> String:
+func get_forage_blocker(location_id: String, stack_types: Array = []) -> String:
 	if not is_run_active():
 		return "The run is over."
 	if int(operator_state.get("energy", 0)) < OPERATOR_TRIP_ENERGY:
@@ -3884,6 +3892,9 @@ func get_forage_blocker(location_id: String) -> String:
 	var steps := get_shelter_position().distance_to(_site_position(site))
 	if steps > OPERATOR_WALK_RADIUS + 0.01:
 		return "Too far to walk (%d steps, the operator walks %d). Send a drone with PCK." % [roundi(steps), roundi(OPERATOR_WALK_RADIUS)]
+	var garden_work := _get_garden_work(site, stack_types)
+	if not garden_work.is_empty():
+		return str(garden_work.get("blocker", ""))
 	var grows := false
 	for entry in Array(LOCATION_SCAVENGE_TABLES.get(str(site.get("type", "")), [])):
 		if str(Dictionary(entry).get("type", "")) in FORAGE_TYPES:
@@ -3892,11 +3903,19 @@ func get_forage_blocker(location_id: String) -> String:
 		return "Nothing grows at the %s to forage." % str(site.get("type", "place")).to_upper()
 	return ""
 
-func resolve_operator_forage(location_id: String) -> Dictionary:
-	var blocker := get_forage_blocker(location_id)
+func resolve_operator_forage(location_id: String, stack_card_ids: Array = []) -> Dictionary:
+	var stack_types: Array = []
+	for card_id in stack_card_ids:
+		var card := _get_material_card_by_id(str(card_id))
+		if not card.is_empty():
+			stack_types.append(str(card.get("type", "")))
+	var blocker := get_forage_blocker(location_id, stack_types)
 	if not blocker.is_empty():
 		return {"ok": false, "message": blocker}
 	var site := get_valley_site(location_id)
+	var garden_work := _get_garden_work(site, stack_types)
+	if not garden_work.is_empty():
+		return _resolve_garden_work(location_id, str(garden_work.get("action", "")), stack_card_ids)
 	var site_type := str(site.get("type", ""))
 	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
 	if int(operator_state.get("energy", 0)) <= 0:
@@ -3921,6 +3940,180 @@ func resolve_operator_forage(location_id: String) -> Dictionary:
 	EventBus.operator_state_changed.emit(get_operator_state())
 	EventBus.outside_world_changed.emit()
 	return {"ok": true, "message": message, "found": found, "enemy": follower}
+
+## GARDEN (#13): the operator turns a known FIELD into a vegetable garden.
+## Stacked on the FIELD with SEEDS (and a KNIFE or TOOL KIT to clear the
+## ground), a visit sows it: the field's wild stock is gone, the place is a
+## GARDEN. The crop grows by nights; ripe, a visit (or a drone's PCK) harvests
+## VEGETABLES and keeps back SEEDS; then it lies bare until sown again. Left
+## ripe or bare too long it grows over and is a FIELD again, its wild stock
+## starting from nothing. Creatures living at the field stay.
+const GARDEN_CROP_NIGHTS := 3
+const GARDEN_YIELD := 2
+const GARDEN_FERTILISED_YIELD := 3
+const GARDEN_SEEDS_BACK := 1
+const GARDEN_WILD_NIGHTS := 4
+const GARDEN_TOOLS := ["knife", "tool_kit"]
+
+func _get_material_card_by_id(card_id: String) -> Dictionary:
+	var index := _find_material_card_index(card_id)
+	return {} if index < 0 else Dictionary(material_cards[index]).duplicate(true)
+
+func operator_has_garden_tool() -> bool:
+	for slot in Array(operator_state.get("equipment_slots", [])):
+		if str(Dictionary(slot).get("item_type", "")) in GARDEN_TOOLS:
+			return true
+	return false
+
+## What a visit to this place does as garden work: {} when it is not garden
+## work (plain foraging), else {"action": "sow"/"harvest"/"", "blocker": text}.
+func _get_garden_work(site: Dictionary, stack_types: Array) -> Dictionary:
+	var site_type := str(site.get("type", ""))
+	var has_seeds := "seeds" in stack_types
+	if site_type == "field" and has_seeds:
+		if not operator_has_garden_tool():
+			return {"action": "", "blocker": "Clearing a field needs a KNIFE or TOOL KIT on the operator."}
+		return {"action": "sow", "blocker": ""}
+	if site_type != "garden":
+		return {}
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	match str(garden.get("state", "")):
+		"ripe":
+			return {"action": "harvest", "blocker": ""}
+		"growing":
+			return {"action": "", "blocker": "The crop is growing: night %d of %d. Come back when it is ripe." % [int(garden.get("nights", 0)), GARDEN_CROP_NIGHTS]}
+		_:
+			if has_seeds:
+				return {"action": "sow", "blocker": ""}
+			return {"action": "", "blocker": "The garden is bare. Bring SEEDS with the operator to sow it."}
+
+func _resolve_garden_work(location_id: String, action: String, stack_card_ids: Array) -> Dictionary:
+	var site_index := _find_site_index(location_id)
+	if site_index < 0:
+		return {"ok": false, "message": "That place is not on the valley map."}
+	var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+	operator_state["energy"] = int(operator_state.get("energy", 0)) - OPERATOR_TRIP_ENERGY
+	if int(operator_state.get("energy", 0)) <= 0:
+		operator_state["status"] = "exhausted"
+	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
+	bump_campaign_stat("operator_trips")
+	var found: Array = []
+	var message := ""
+	var encounter_bonus := FORAGE_ENCOUNTER_BONUS
+	if action == "sow":
+		var fertilised := false
+		for card_id in stack_card_ids:
+			var card := _get_material_card_by_id(str(card_id))
+			if str(card.get("type", "")) == "seeds" and not bool(site.get("_sowed", false)):
+				_consume_material_quantity(str(card_id), 1)
+				site["_sowed"] = true
+			elif str(card.get("type", "")) == "fertiliser" and not fertilised:
+				_consume_material_quantity(str(card_id), 1)
+				fertilised = true
+		site.erase("_sowed")
+		var was_field := str(site.get("type", "")) == "field"
+		site["type"] = "garden"
+		site["stock"] = {}
+		site["garden"] = {"crop": "vegetables", "state": "growing", "nights": 0, "idle_nights": 0, "fertilised": fertilised}
+		bump_campaign_stat("gardens_sown")
+		message = "%s the %s: VEGETABLES ripen in %d nights%s" % ["Cleared and sowed" if was_field else "Sowed", "FIELD" if was_field else "GARDEN", GARDEN_CROP_NIGHTS, " (fertilised: a bigger crop)" if fertilised else ""]
+	else:
+		var garden: Dictionary = Dictionary(site.get("garden", {}))
+		var amount := GARDEN_FERTILISED_YIELD if bool(garden.get("fertilised", false)) else GARDEN_YIELD
+		var veg := _add_material_card({"type": "vegetables", "quantity": amount, "source_location_type": "garden"})
+		var seeds := _add_material_card({"type": "seeds", "quantity": GARDEN_SEEDS_BACK, "source_location_type": "garden"})
+		found = [veg, seeds]
+		site["garden"] = {"crop": "", "state": "bare", "nights": 0, "idle_nights": 0, "fertilised": false}
+		bump_campaign_stat("gardens_harvested")
+		encounter_bonus = FOOD_PICKUP_ENCOUNTER_BONUS
+		message = "Harvested the GARDEN: %dx VEGETABLES, %dx SEEDS kept back" % [amount, GARDEN_SEEDS_BACK]
+	valley_sites[site_index] = site
+	_retype_site_card(site)
+	var follower := _roll_location_encounter_card(str(site.get("type", "")), location_id, encounter_bonus)
+	if not follower.is_empty():
+		enemy_cards.append(follower)
+	save_programmed_cartridges()
+	EventBus.operator_state_changed.emit(get_operator_state())
+	EventBus.outside_world_changed.emit()
+	return {"ok": true, "message": message, "found": {} if found.is_empty() else found[0], "found_all": found, "enemy": follower, "garden_action": action}
+
+## A drone's PCK at a ripe garden harvests it (into the drone's haul).
+func _harvest_garden_by_drone(location_id: String) -> Array:
+	var site_index := _find_site_index(location_id)
+	if site_index < 0:
+		return []
+	var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	if str(site.get("type", "")) != "garden" or str(garden.get("state", "")) != "ripe":
+		return []
+	var amount := GARDEN_FERTILISED_YIELD if bool(garden.get("fertilised", false)) else GARDEN_YIELD
+	site["garden"] = {"crop": "", "state": "bare", "nights": 0, "idle_nights": 0, "fertilised": false}
+	valley_sites[site_index] = site
+	_retype_site_card(site)
+	bump_campaign_stat("gardens_harvested")
+	return [
+		{"kind": "material", "type": "vegetables", "quantity": amount},
+		{"kind": "material", "type": "seeds", "quantity": GARDEN_SEEDS_BACK},
+	]
+
+## Gardens at night: the crop grows; a ripe or bare garden left alone grows
+## over and turns back into a FIELD.
+func _resolve_gardens_night(lines: Array[String], new_cards: Array) -> void:
+	for site_index in range(valley_sites.size()):
+		var site: Dictionary = Dictionary(valley_sites[site_index]).duplicate(true)
+		if str(site.get("type", "")) != "garden":
+			continue
+		var garden: Dictionary = Dictionary(site.get("garden", {}))
+		var name := str(site.get("display_name", "")).to_upper()
+		if str(garden.get("state", "")) == "growing":
+			garden["nights"] = int(garden.get("nights", 0)) + 1
+			if int(garden.get("nights", 0)) >= GARDEN_CROP_NIGHTS:
+				garden["state"] = "ripe"
+				garden["idle_nights"] = 0
+				lines.append("The GARDEN %s is ripe: go and harvest it." % name)
+				new_cards.append({"alert": "The garden %s is ripe. Harvest it with the operator or a drone's PCK before it grows over." % name, "near": "location:%s" % str(site.get("id", "")), "title": "Ripe"})
+		else:
+			garden["idle_nights"] = int(garden.get("idle_nights", 0)) + 1
+			if int(garden.get("idle_nights", 0)) >= GARDEN_WILD_NIGHTS:
+				site["type"] = "field"
+				site.erase("garden")
+				var stock := ValleyRulesData.stock_for(Array(LOCATION_SCAVENGE_TABLES.get("field", [])), "field")
+				for key in stock.keys():
+					stock[key]["left"] = 0
+				site["stock"] = stock
+				valley_sites[site_index] = site
+				_retype_site_card(site)
+				lines.append("The GARDEN %s grew over: it is a FIELD again." % name)
+				continue
+		site["garden"] = garden
+		valley_sites[site_index] = site
+		_retype_site_card(site)
+
+## The place's known card follows its type (FIELD <-> GARDEN) and garden state.
+func _retype_site_card(site: Dictionary) -> void:
+	for card_index in range(location_cards.size()):
+		var card: Dictionary = location_cards[card_index]
+		if str(card.get("id", "")) != str(site.get("id", "")):
+			continue
+		card["type"] = str(site.get("type", card.get("type", "")))
+		if card["type"] != "garden":
+			card.erase("garden")
+		location_cards[card_index] = card
+		break
+	_sync_site_card(site)
+
+## A garden card shows its crop: the bar is the crop's growth, never DEPLETED.
+func _apply_garden_card_fields(card: Dictionary, site: Dictionary) -> void:
+	if str(site.get("type", "")) != "garden":
+		return
+	var garden: Dictionary = Dictionary(site.get("garden", {}))
+	card["type"] = "garden"
+	card["garden"] = garden.duplicate(true)
+	var state := str(garden.get("state", ""))
+	card["richness"] = 1.0 if state == "ripe" else (clampf(float(garden.get("nights", 0)) / float(GARDEN_CROP_NIGHTS), 0.0, 1.0) if state == "growing" else 0.0)
+	card["depleted"] = false
+	card["regrows"] = true
+	card["living_left"] = state != "bare"
 
 func resolve_operator_scan() -> Dictionary:
 	if not can_operator_scan_route():
@@ -5197,7 +5390,7 @@ func _roll_night_visitor() -> Dictionary:
 ## Illness (#19): the operator can fall SICK at night from raw food, a weak
 ## body (low HP) or dirt (WASTE on the table). Sick, every night costs 1 HP
 ## and meals give half their energy, until a fed night of luck or MEDICINE.
-const RAW_MEAL_ILLNESS := {"mushrooms": 0.15}
+const RAW_MEAL_ILLNESS := {"mushrooms": 0.15, "vegetables": 0.05}
 const WEAK_BODY_HP := 2
 const WEAK_BODY_ILLNESS := 0.30
 const DIRT_ILLNESS_PER_WASTE := 0.03
@@ -5352,6 +5545,7 @@ func _resolve_night() -> Dictionary:
 	_resolve_mould_night(lines, new_cards, waste_left_out)
 	_resolve_steeping_night(lines, new_cards)
 	_regrow_valley(day)
+	_resolve_gardens_night(lines, new_cards)
 	# WASTE on the table smells every night until something deals with it.
 	var waste_on_table := _get_total_material_quantity("waste")
 	if waste_on_table > 0:
@@ -5757,7 +5951,7 @@ func get_valley_site(site_id: String) -> Dictionary:
 ## The location card of a place, as the table shows it.
 func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictionary:
 	var stock: Dictionary = Dictionary(site.get("stock", {}))
-	return {
+	var card := {
 		"id": str(site.get("id", "")),
 		"type": str(site.get("type", "field")),
 		"display_name": str(site.get("display_name", "")),
@@ -5770,6 +5964,8 @@ func _site_card(site: Dictionary, source: String, survey_level: int) -> Dictiona
 		"regrows": ValleyRulesData.has_renewable(stock),
 		"living_left": ValleyRulesData.has_living_left(stock),
 	}
+	_apply_garden_card_fields(card, site)
+	return card
 
 ## Copies a place's stock state onto its known location card.
 func _sync_site_card(site: Dictionary) -> void:
@@ -5782,6 +5978,7 @@ func _sync_site_card(site: Dictionary) -> void:
 		card["depleted"] = ValleyRulesData.is_depleted(stock)
 		card["regrows"] = ValleyRulesData.has_renewable(stock)
 		card["living_left"] = ValleyRulesData.has_living_left(stock)
+		_apply_garden_card_fields(card, site)
 		location_cards[card_index] = card
 		return
 
@@ -5887,6 +6084,21 @@ func _attempt_location_pickup(state: Dictionary) -> String:
 	var message_parts: Array = ["PCK attempt %d at %s" % [pickup_attempts, mission_location_type.to_upper()]]
 	# At a pond, field or nest a drone forages: the living stock comes first (#13).
 	var prefer: Array = FORAGE_TYPES if mission_location_type in ValleyRulesData.LIVING_PLACES else []
+	# The place may have turned into a garden (or back) since the launch.
+	mission_location_type = str(get_valley_site(mission_location_id).get("type", mission_location_type))
+	var harvest := _harvest_garden_by_drone(mission_location_id)
+	if not harvest.is_empty():
+		for drop in harvest:
+			_add_pending_salvage_drop(pending_drops, drop)
+		state["pending_salvage_drops"] = pending_drops
+		state["mission_pickups"] = int(state.get("mission_pickups", 0)) + 1
+		message_parts.append("harvested the GARDEN: %dx VEGETABLES, %dx SEEDS" % [int(Dictionary(harvest[0]).get("quantity", 0)), int(Dictionary(harvest[1]).get("quantity", 0))])
+		var raider := _roll_location_encounter_card("garden", mission_location_id, FOOD_PICKUP_ENCOUNTER_BONUS)
+		if not raider.is_empty():
+			enemy_cards.append(raider)
+			state["mission_encounters"] = int(state.get("mission_encounters", 0)) + 1
+			message_parts.append("encounter %s" % str(raider.get("type", "hostile")).replace("_", " ").to_upper())
+		return "; ".join(message_parts)
 	var drop_entry := _roll_location_scavenge_drop(mission_location_type, pickup_attempts, mission_location_id, [], prefer)
 	if not drop_entry.is_empty():
 		_add_pending_salvage_drop(pending_drops, drop_entry)
@@ -6388,6 +6600,8 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"regrows": bool(entry.get("regrows", false)),
 			"living_left": bool(entry.get("living_left", false)),
 		})
+		if location_type == "garden":
+			result[-1]["garden"] = Dictionary(entry.get("garden", {})).duplicate(true)
 	return result
 
 func _normalize_saved_captive_enemy(entry: Dictionary) -> Dictionary:

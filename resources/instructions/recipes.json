@@ -16,6 +16,9 @@
     {"id": "mushrooms_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x2", "FIBER x1"]},
     {"id": "mushrooms_shelter_panel", "result": "SHELTER PANEL", "parts": ["BLUEPRINT", "OPERATOR", "MUSHROOMS x1", "FIBER x2"]}
   ],
+  "material_vegetables": [
+    {"id": "vegetables_dry_rations", "result": "DRY RATIONS", "parts": ["BLUEPRINT", "OPERATOR", "VEGETABLES x2", "FIBER x1"]}
+  ],
   "material_algae": [
     {"id": "algae_algae_cake", "result": "ALGAE CAKE", "parts": ["BLUEPRINT", "OPERATOR", "ALGAE x2"]}
   ],

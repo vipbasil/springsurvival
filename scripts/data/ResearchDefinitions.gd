@@ -151,6 +151,22 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"description": "Fungal food. A raw meal (+2 energy) that can make the operator sick (15%), dried with FIBER into DRY RATIONS, grown through FIBER into a SHELTER PANEL, and the spawn for a MUSHROOM BED, which grows more of it from the shelter's scraps.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"vegetables":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "VEGETABLES",
+				"description": "Cabbage, carrots, beans and turnips from a GARDEN. A raw meal (+2 energy); soil on them can make the operator sick (5%). Dried with FIBER, two make DRY RATIONS that keep.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"seeds":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "SEEDS",
+				"description": "Old seed stock, found at fields and in caches. Carried by the operator onto a FIELD (with a KNIFE or TOOL KIT) they turn it into a GARDEN; onto a bare GARDEN they sow it again. Every harvest keeps one back.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"mould":
 			return {
 				"subject_kind": "material",
@@ -301,12 +317,21 @@ func _get_location_research_definition(location_type: String) -> Dictionary:
 				"notes_sections": _build_location_note_sections("High-value closed shelter site. Supplies and gear may survive, but access is dangerous.", extract_text, risk_text),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
+		"garden":
+			return {
+				"subject_kind": "location",
+				"subject_type": location_type,
+				"title": "GARDEN",
+				"description": "A FIELD the operator cleared and sowed. VEGETABLES ripen in 3 nights (sown with FERTILISER the crop is 3, else 2); a visit or a drone's PCK harvests them and keeps 1 SEEDS back, and the bed lies bare until sown again. Left ripe or bare 4 nights, it grows over into a FIELD, its wild stock starting from nothing. Every visit leaves tracks, and the creatures of the field stay.",
+				"notes_sections": _build_location_note_sections("Tended ground. No wild stock; the crop is everything it gives.", extract_text, risk_text),
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
 		"field":
 			return {
 				"subject_kind": "location",
 				"subject_type": location_type,
 				"title": "FIELD",
-				"description": "Open productive ground.",
+				"description": "Open productive ground: wild biomass, fibre, hide and SEEDS. The operator can clear it into a GARDEN: stand on it with SEEDS and a KNIFE or TOOL KIT.",
 				"notes_sections": _build_location_note_sections("Renewable organic ground. Lower salvage density, better long-term biological value.", extract_text, risk_text),
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}

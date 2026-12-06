@@ -22,7 +22,7 @@ const FONT_SIZE_BANNER := 14
 const FONT_SIZE_VALUE := 12
 const FONT_SIZE_CARD_META := 6
 const FONT_SIZE_CARD_VALUE := 9
-const LOCATION_TYPES := ["bunker", "cache", "pond", "crater", "tower", "surveillance_zone", "facility", "field", "dump", "nest", "ruin"]
+const LOCATION_TYPES := ["bunker", "cache", "pond", "crater", "tower", "surveillance_zone", "facility", "field", "garden", "dump", "nest", "ruin"]
 
 var _nav = JournalNavData.new()
 var _hits: Array = []

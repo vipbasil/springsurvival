@@ -695,13 +695,26 @@ func _get_operator_forage_place(rect: Rect2) -> Dictionary:
 		place = card_info
 	if place.is_empty():
 		return {}
+	# Garden work (#13): SEEDS (and FERTILISER) may lie on the place too.
+	var stack_ids: Array = []
+	var stack_types: Array = []
 	for card_info in _get_table_visual_cards(rect):
 		var other_kind := str(card_info.get("kind", ""))
 		if other_kind in ["operator", "location"]:
 			continue
 		if _has_meaningful_overlap(Rect2(card_info.get("rect", Rect2())), Rect2(place.get("rect", Rect2())), 0.30):
+			var other_type := str(Dictionary(card_info.get("card_data", {})).get("type", ""))
+			if other_kind == "material" and other_type in ["seeds", "fertiliser"]:
+				stack_ids.append(str(Dictionary(card_info.get("card_data", {})).get("id", "")))
+				stack_types.append(other_type)
+				continue
 			return {}
+	place["stack_ids"] = stack_ids
+	place["stack_types"] = stack_types
 	return place
+
+func location_id_is_garden_work(place: Dictionary) -> bool:
+	return str(Dictionary(place.get("card_data", {})).get("type", "")) == "garden" or "seeds" in Array(place.get("stack_types", []))
 
 func _tick_forage(delta: float) -> void:
 	if not is_instance_valid(map_region):
@@ -718,11 +731,12 @@ func _tick_forage(delta: float) -> void:
 		_forage_cooldown = FORAGE_SECONDS
 		return
 	var place_rect := Rect2(place.get("rect", Rect2()))
-	var blocker := GameState.get_forage_blocker(location_id)
+	var stack_types: Array = Array(place.get("stack_types", []))
+	var blocker := GameState.get_forage_blocker(location_id, stack_types)
 	if not blocker.is_empty():
 		if _forage_blocked_key != location_id + blocker:
 			_forage_blocked_key = location_id + blocker
-			_show_bubble("forage", place_rect, "Cannot forage", blocker)
+			_show_bubble("forage", place_rect, "Cannot work here" if location_id_is_garden_work(place) else "Cannot forage", blocker)
 		_forage_location_id = ""
 		_forage_cooldown = FORAGE_SECONDS
 		return
@@ -735,20 +749,26 @@ func _tick_forage(delta: float) -> void:
 	if _forage_cooldown > 0.0:
 		return
 	_forage_cooldown = FORAGE_SECONDS
-	var result := GameState.resolve_operator_forage(location_id)
+	var result := GameState.resolve_operator_forage(location_id, Array(place.get("stack_ids", [])))
 	if not bool(result.get("ok", false)):
 		_show_bubble("forage", place_rect, "Cannot forage", str(result.get("message", "")))
 		return
 	var found: Dictionary = Dictionary(result.get("found", {}))
-	if not str(found.get("id", "")).is_empty():
-		_place_generated_material_card(str(found.get("id", "")), place_rect)
+	var found_all: Array = Array(result.get("found_all", []))
+	if found_all.is_empty() and not found.is_empty():
+		found_all = [found]
+	for found_card in found_all:
+		if not str(Dictionary(found_card).get("id", "")).is_empty():
+			_place_generated_material_card(str(Dictionary(found_card).get("id", "")), place_rect)
 	var enemy: Dictionary = Dictionary(result.get("enemy", {}))
 	var message := str(result.get("message", ""))
 	if not str(enemy.get("id", "")).is_empty():
 		_place_generated_enemy_card(str(enemy.get("id", "")), place_rect)
 		message += ". %s followed the operator home" % str(enemy.get("display_name", "Something")).to_upper()
 	EventBus.log_message.emit(message)
-	_show_bubble("forage", place_rect, "Foraged" if not found.is_empty() else "Nothing found", message + ".", "info" if enemy.is_empty() else "warn")
+	var garden_action := str(result.get("garden_action", ""))
+	var title := "Sowed" if garden_action == "sow" else ("Harvested" if garden_action == "harvest" else ("Foraged" if not found.is_empty() else "Nothing found"))
+	_show_bubble("forage", place_rect, title, message + ".", "info" if enemy.is_empty() else "warn")
 	queue_redraw()
 
 func _tick_route_scan(delta: float):
@@ -2030,6 +2050,8 @@ func _parse_material_requirement(part: String) -> Dictionary:
 		"BACTERIA": "bacteria",
 		"MEALWORMS": "mealworms",
 		"FERTILISER": "fertiliser",
+		"VEGETABLES": "vegetables",
+		"SEEDS": "seeds",
 		"MOULD": "mould",
 		"POWER UNIT": "power_unit",
 	}
@@ -4101,6 +4123,7 @@ func _draw_journal_overlay():
 			"surveillance_zone": _location_surveillance_texture,
 			"facility": _location_facility_texture,
 			"field": _location_field_texture,
+			"garden": WorkshopArtData.get_location_texture("garden"),
 			"dump": _location_dump_texture,
 			"nest": _location_nest_texture,
 			"ruin": _location_ruin_texture,
@@ -4660,7 +4683,7 @@ func _draw_discovery_markers(origin: Vector2, cell_size: float):
 			accent_color = Color(0.99, 0.90, 0.60)
 		var object_type := str(object_entry.get("type", ""))
 		match object_type:
-			"resource", "cache", "field", "pond", "facility", "dump", "bunker":
+			"resource", "cache", "field", "garden", "pond", "facility", "dump", "bunker":
 				draw_circle(center, 3.8 if active_target else 3.4, fill_color)
 				draw_circle(center, 1.7 if active_target else 1.6, detail_color)
 				draw_line(center + Vector2(-4.0, 0.0), center + Vector2(4.0, 0.0), accent_color, 1.0)

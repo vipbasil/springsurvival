@@ -15,7 +15,7 @@ const SITE_COUNT := 16
 ## Goods that grow back, one unit of stock per night: living things at the
 ## living places; molds and algae anywhere damp. Scrap bone or fiber at a
 ## dump does not grow back.
-const RENEWABLE := ["biomass", "algae", "mushrooms", "bone", "hide", "fiber", "mealworms", "bacteria"]
+const RENEWABLE := ["biomass", "algae", "mushrooms", "bone", "hide", "fiber", "mealworms", "bacteria", "seeds"]
 const LIVING_PLACES := ["pond", "field", "nest"]
 const GROWS_ANYWHERE := ["mushrooms", "algae"]
 ## Places within this distance of the shelter, hand-picked so Act 1 can start.
