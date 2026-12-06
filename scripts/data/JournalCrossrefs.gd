@@ -13,6 +13,11 @@ static func get_recipe_related_subject_keys(recipe: Dictionary) -> Array:
 		var part_subject_key := get_formula_part_subject_key(str(part_variant))
 		if not part_subject_key.is_empty():
 			related_keys.append(part_subject_key)
+	# The subject a recipe is filed under in recipes.json teaches it too (a ROOM
+	# is filed under the SHOVEL, which is worn, not used up as a part).
+	var filed_under := str(recipe.get("subject_key", ""))
+	if not filed_under.is_empty() and not ResearchSubjectCatalogData.get_subject(filed_under).is_empty():
+		related_keys.append(filed_under)
 	return dedupe_strings(related_keys)
 
 static func get_formula_part_subject_key(part: String) -> String:

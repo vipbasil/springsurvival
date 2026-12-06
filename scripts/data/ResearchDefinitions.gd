@@ -183,7 +183,15 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"description": "Blue-green fuzz with a white rim that grows on a WASTE pile left out 3 nights: the penicillin kind. Kept in a TANK on GROWTH MEDIUM with the MEDICINE recipe, it leaks the drug into the medium: one MEDICINE every 3 fed nights.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
-		"steeping_jar", "bark_tea":
+		"steeping_jar":
+			return {
+				"subject_kind": "material",
+				"subject_type": material_type,
+				"title": "STEEPING JAR",
+				"description": "Two strips of willow bark (FIBER) hung in a jar of cold water under a cloth. No fire: by the next morning it has steeped into BARK TEA.",
+				"recipes": _get_loaded_research_recipes(subject_key),
+			}
+		"bark_tea":
 			return {
 				"subject_kind": "material",
 				"subject_type": material_type,
