@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2totv1y41q8p"
-path="res://.godot/imported/operator_vega.svg-e564aff40ae616b761e502643fb2152c.ctex"
+uid="uid://ck1ec11c0k2ej"
+path="res://.godot/imported/operator_mira.png-4f5fc3115ab07fa0d4db8c3e2aa21f0a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_vega.svg"
-dest_files=["res://.godot/imported/operator_vega.svg-e564aff40ae616b761e502643fb2152c.ctex"]
+source_file="res://assets/cards/operator_mira.png"
+dest_files=["res://.godot/imported/operator_mira.png-4f5fc3115ab07fa0d4db8c3e2aa21f0a.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

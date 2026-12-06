@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cffmxpbxijd4r"
-path="res://.godot/imported/operator_mira.svg-1994ce57121df70b6b60a9f8cf863894.ctex"
+uid="uid://biabo65k7dgks"
+path="res://.godot/imported/sick_icon.svg-b238b05a4c2f848ec43215f6b27d1c56.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_mira.svg"
-dest_files=["res://.godot/imported/operator_mira.svg-1994ce57121df70b6b60a9f8cf863894.ctex"]
+source_file="res://assets/cards/sick_icon.svg"
+dest_files=["res://.godot/imported/sick_icon.svg-b238b05a4c2f848ec43215f6b27d1c56.ctex"]
 
 [params]
 

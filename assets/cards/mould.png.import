@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxv6a8l4yq3kp"
-path="res://.godot/imported/operator_vega_flat.png-b9dd5bc440df6a27ffd9ac802e4b47ac.ctex"
+uid="uid://cy5r85w2shn45"
+path="res://.godot/imported/mould.png-8feab1a13f84806cffb76122f21279b8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_vega_flat.png"
-dest_files=["res://.godot/imported/operator_vega_flat.png-b9dd5bc440df6a27ffd9ac802e4b47ac.ctex"]
+source_file="res://assets/cards/mould.png"
+dest_files=["res://.godot/imported/mould.png-8feab1a13f84806cffb76122f21279b8.ctex"]
 
 [params]
 

@@ -33,6 +33,19 @@ const PROCESS_SPECS := {
 		"duration": 18.0,
 		"feed_consumed": true,
 	},
+	## MOULD (#19): bread mould, the penicillin kind, grown on GROWTH MEDIUM;
+	## what it leaks into the medium is the drug. Slower than BACTERIA, but
+	## it lives on medium instead of eating BIOMASS.
+	"mould_medicine_cycle": {
+		"recipe_result": "MEDICINE",
+		"culture_type": "mould",
+		"feed_type": "growth_medium",
+		"result_type": "medicine",
+		"display_name": "Medicine",
+		"quantity": 1,
+		"duration": 54.0,
+		"feed_consumed": false,
+	},
 	"biomass_cycle": {
 		"recipe_result": "BIOMASS",
 		"culture_type": "mushrooms",
@@ -52,13 +65,13 @@ const RECIPE_RESULT_TO_PROCESS := {
 	"BIOMASS": "biomass_cycle",
 }
 
-const CULTURE_TYPES := ["algae", "bacteria", "mealworms", "mushrooms"]
+const CULTURE_TYPES := ["algae", "bacteria", "mealworms", "mushrooms", "mould"]
 
 ## Tanks run by nights (#13). What each living culture eats every night, how
 ## many fed nights one output takes, how long one GROWTH MEDIUM lasts, and
 ## which cultures leave WASTE.
-const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "growth_medium"}
-const PROCESS_NIGHTS := {"rations_cycle": 2, "medicine_cycle": 2, "biomass_cycle": 1, "fiber_cycle": 1}
+const CULTURE_FEED := {"mealworms": "biomass", "bacteria": "biomass", "algae": "growth_medium", "mushrooms": "growth_medium", "mould": "growth_medium"}
+const PROCESS_NIGHTS := {"rations_cycle": 2, "medicine_cycle": 2, "biomass_cycle": 1, "fiber_cycle": 1, "mould_medicine_cycle": 3}
 const MEDIUM_NIGHTS := 2
 const STARVE_NIGHTS := 2
 const WASTE_CULTURES := ["mealworms", "bacteria"]
@@ -80,7 +93,7 @@ static func process_for_culture_and_recipe(tank_slots: Dictionary) -> Dictionary
 	var recipe_card: Dictionary = Dictionary(slots.get("recipe", {}))
 	if culture_card.is_empty() or recipe_card.is_empty():
 		return {}
-	var process_id := process_id_for_recipe_result(str(recipe_card.get("result", "")))
+	var process_id := process_id_for_recipe_and_culture(str(recipe_card.get("result", "")), str(culture_card.get("type", "")))
 	var spec := spec_for_process_id(process_id)
 	if spec.is_empty() or str(culture_card.get("type", "")) != str(spec.get("culture_type", "")):
 		return {}
@@ -146,6 +159,16 @@ static func is_tank_recipe_result(recipe_result: String) -> bool:
 static func process_id_for_recipe_result(recipe_result: String) -> String:
 	return str(RECIPE_RESULT_TO_PROCESS.get(recipe_result.strip_edges().to_upper(), ""))
 
+## One recipe can be made by more than one culture (MEDICINE: BACTERIA or
+## MOULD): the process whose culture matches, else the recipe's default.
+static func process_id_for_recipe_and_culture(recipe_result: String, culture_type: String) -> String:
+	var wanted := recipe_result.strip_edges().to_upper()
+	for process_id in PROCESS_SPECS.keys():
+		var spec: Dictionary = PROCESS_SPECS[process_id]
+		if str(spec.get("recipe_result", "")) == wanted and str(spec.get("culture_type", "")) == culture_type:
+			return str(process_id)
+	return process_id_for_recipe_result(recipe_result)
+
 static func spec_for_process_id(process_id: String) -> Dictionary:
 	var normalized := normalize_process_id(process_id)
 	if normalized.is_empty():
@@ -169,7 +192,7 @@ static func process_spec_for_slots(tank_slots: Dictionary) -> Dictionary:
 		return {}
 	if maxi(int(feed_card.get("quantity", 0)), 0) <= 0:
 		return {}
-	var process_id := process_id_for_recipe_result(str(recipe_card.get("result", "")))
+	var process_id := process_id_for_recipe_and_culture(str(recipe_card.get("result", "")), str(culture_card.get("type", "")))
 	if process_id.is_empty():
 		return {}
 	var spec := spec_for_process_id(process_id)

@@ -7,12 +7,10 @@ class_name OperatorProfileArt
 
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 const OPERATOR_ID_PHOTO := preload("res://assets/cards/operator_id_photo.svg")
-const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.svg")
-const OPERATOR_MIRA_PHOTO := preload("res://assets/cards/operator_mira.svg")
-const OPERATOR_DREN_PHOTO := preload("res://assets/cards/operator_dren.svg")
-const OPERATOR_VEGA_PHOTO_PATH := "res://assets/cards/operator_vega.svg"
-
-static var _vega_photo_cache: Texture2D = null
+const OPERATOR_LERA_PHOTO := preload("res://assets/cards/operator_lera.png")
+const OPERATOR_MIRA_PHOTO := preload("res://assets/cards/operator_mira.png")
+const OPERATOR_DREN_PHOTO := preload("res://assets/cards/operator_dren.png")
+const OPERATOR_VEGA_PHOTO := preload("res://assets/cards/operator_vega.png")
 
 static func get_photo(profile_id: String) -> Texture2D:
 	match profile_id.strip_edges().to_lower():
@@ -23,10 +21,7 @@ static func get_photo(profile_id: String) -> Texture2D:
 		"dren":
 			return OPERATOR_DREN_PHOTO
 		"vega":
-			if _vega_photo_cache == null:
-				_vega_photo_cache = WorkshopArtData.load_svg_texture(OPERATOR_VEGA_PHOTO_PATH)
-			if _vega_photo_cache != null:
-				return _vega_photo_cache
+			return OPERATOR_VEGA_PHOTO
 	return OPERATOR_ID_PHOTO
 
 ## Card state for drawing a not-yet-deployed operator profile.

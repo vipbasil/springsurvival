@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bmk37mi0bngo8"
-path="res://.godot/imported/operator_dren_flat.png-811a3c22ece3eea84c18bd7e8eef9bac.ctex"
+uid="uid://bpu5p5umrg1u6"
+path="res://.godot/imported/operator_dren.png-6b1d06ea4769b7fe737f0c080fa7887a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_dren_flat.png"
-dest_files=["res://.godot/imported/operator_dren_flat.png-811a3c22ece3eea84c18bd7e8eef9bac.ctex"]
+source_file="res://assets/cards/operator_dren.png"
+dest_files=["res://.godot/imported/operator_dren.png-6b1d06ea4769b7fe737f0c080fa7887a.ctex"]
 
 [params]
 

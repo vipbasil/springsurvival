@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://br0k08csst6he"
-path="res://.godot/imported/operator_lera.svg-17aec487a5ffee6b70367a32f7840a34.ctex"
+uid="uid://ry0h8tc704ft"
+path="res://.godot/imported/bark_tea.png-257624f6e055bb1cb965f487c9c88b48.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cards/operator_lera.svg"
-dest_files=["res://.godot/imported/operator_lera.svg-17aec487a5ffee6b70367a32f7840a34.ctex"]
+source_file="res://assets/cards/bark_tea.png"
+dest_files=["res://.godot/imported/bark_tea.png-257624f6e055bb1cb965f487c9c88b48.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false
