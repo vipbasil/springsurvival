@@ -2,6 +2,8 @@ extends RefCounted
 
 class_name ValleyRules
 
+const BalanceData := preload("res://scripts/data/Balance.gd")
+
 ## The valley around the shelter is generated once per run: places sit at
 ## fixed spots on the map grid and a scan or a trip on foot discovers them.
 ## Each place keeps a stock of every good its scavenge table can give.
@@ -11,7 +13,7 @@ class_name ValleyRules
 ## they come back over the nights. The WARDEN lives at the tower, alone, and
 ## does not come back.
 
-const SITE_COUNT := 16
+static var SITE_COUNT: int = BalanceData.count("valley.site_count")
 ## Goods that grow back, one unit of stock per night: living things at the
 ## living places; molds and algae anywhere damp. Scrap bone or fiber at a
 ## dump does not grow back.
@@ -19,27 +21,14 @@ const RENEWABLE := ["biomass", "algae", "mushrooms", "bone", "hide", "fiber", "m
 const LIVING_PLACES := ["pond", "field", "nest"]
 const GROWS_ANYWHERE := ["mushrooms", "algae"]
 ## Places within this distance of the shelter, hand-picked so Act 1 can start.
-const NEAR_RADIUS := 3.0
+static var NEAR_RADIUS: float = BalanceData.num("valley.near_radius")
 const NEAR_TYPES := ["facility", "pond", "field", "dump"]
 ## The rest of the valley, by weight.
-const FAR_TYPES := [
-	{"type": "cache", "weight": 10},
-	{"type": "crater", "weight": 8},
-	{"type": "surveillance_zone", "weight": 8},
-	{"type": "bunker", "weight": 8},
-	{"type": "field", "weight": 6},
-	{"type": "pond", "weight": 6},
-	{"type": "dump", "weight": 6},
-	{"type": "nest", "weight": 10},
-	{"type": "ruin", "weight": 10},
-]
+static var FAR_TYPES: Array = BalanceData.list("valley.far_types")
 ## How many creatures live at a place of each type.
-const RESIDENTS := {
-	"nest": 3, "field": 2, "pond": 2, "crater": 2, "dump": 2, "ruin": 2,
-	"bunker": 2, "cache": 1, "facility": 2, "surveillance_zone": 2, "tower": 2,
-}
+static var RESIDENTS: Dictionary = BalanceData.table("valley.residents")
 ## One creature comes back every this many nights.
-const RESIDENT_RETURN_NIGHTS := 2
+static var RESIDENT_RETURN_NIGHTS: int = BalanceData.count("valley.resident_return_nights")
 
 ## Places as {"type", "position"}; the caller names them and adds stock.
 ## keep: places already known (from a save made before the valley existed),
