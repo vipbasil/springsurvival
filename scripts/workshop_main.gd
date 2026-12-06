@@ -253,8 +253,8 @@ func _get_default_state_table_card_position(kind: String, visible_index: int, wo
 
 # --- Rooms (#21) ---------------------------------------------------------------
 # The table shows the room the operator is in. The shelter's fixed machines
-# (BENCH, ROUTE TABLE, CHARGE, TRASH, ARK), drones and tapes stay in the main
-# room; the JOURNAL goes everywhere with the operator.
+# (BENCH, ROUTE TABLE, CHARGE, ARK), drones and tapes stay in the main room;
+# the JOURNAL and the TRASH are in every room.
 const ROOM_MOVABLE_KINDS := ["location", "material", "blueprint", "mechanism", "structure", "equipment", "dog"]
 const ROOM_EXIT_OFFSET := Vector2(32.0, 24.0)
 const ROOM_ENTRY_OFFSET := Vector2(220.0, 210.0)
@@ -277,6 +277,8 @@ func _card_in_current_room(kind: String, card_id: String) -> bool:
 ## A fixed machine's rect, or an empty rect far away when the table shows
 ## another room (so nothing there can touch it).
 func _fixed_card_rect(machine: String) -> Rect2:
+	if machine == "trash":
+		return Rect2(_table_trash_position, CARD_SIZE)  # every room has its TRASH
 	if not _in_main_room():
 		return Rect2(Vector2(-100000.0, -100000.0), Vector2.ZERO)
 	match machine:
@@ -4659,7 +4661,7 @@ func _get_table_visual_cards(rect: Rect2) -> Array:
 			"rect": operator_rect,
 			"z": operator_rect.end.y,
 		})
-	if _in_main_room() and not _is_dragging_table_card("trash_card", 0):
+	if not _is_dragging_table_card("trash_card", 0):
 		var trash_rect := _fixed_card_rect("trash")
 		trash_rect.position += _get_card_feedback_offset("trash_card", 0)
 		cards.append({

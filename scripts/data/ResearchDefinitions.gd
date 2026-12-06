@@ -824,7 +824,7 @@ const HOW_IT_WORKS := {
 	"fermenting_jar": "Drop BACTERIA on the jar once as the starter: it lives on in the brine. Load VEGETABLES or MUSHROOMS; every night it turns 2 of them into 2 PRESERVES, which land next to the jar. Nothing to feed, nothing dies. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
-	"room": "Drop the operator on the door to go in: the table shows that room, with a door back out. Drop any card on a door to send it in. Double-click the name to rename the room. Rooms can hold rooms. Everything keeps working wherever it lies: food is eaten, machines run.",
+	"room": "Drop the operator on the door to go in: the table shows that room, with a door back out. Drop any card on a door to send it in. Double-click the name to rename the room. Rooms can hold rooms. Every room has the JOURNAL and the TRASH. Everything keeps working wherever it lies: food is eaten, machines run.",
 	"shelter_panel": "Keep it on the table: each panel cuts the heat and noise the shelter gives off by a quarter, two panels at most. It does nothing for tracks or the smell of waste.",
 	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",
 }
