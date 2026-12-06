@@ -5320,7 +5320,7 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 
 ## Mushroom beds at night (#13): the spawn eats one feed from its slot (WASTE
 ## or biomass), or else one WASTE from the table; fed, it works toward a
-## flush (2 nights, 1 with BONE MEAL: one fertilises 3 nights). Unfed two
+## flush (2 nights; a night with BONE MEAL, which it eats one a night, is enough). Unfed two
 ## nights in a row, the spawn dies.
 func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> void:
 	var rules := MachineRulesData.spec("mushroom_bed")
@@ -5359,16 +5359,12 @@ func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> voi
 			continue
 		culture["hungry_nights"] = 0
 		slots["culture"] = culture
-		var left := int(bed.get("fertiliser_nights_left", 0))
+		# BONE MEAL is eaten like the feed: one a fed night, and that night counts double.
 		var fertiliser: Dictionary = Dictionary(slots.get("fertiliser", {})).duplicate(true)
-		if left <= 0 and int(fertiliser.get("quantity", 0)) > 0:
+		var fertilised := int(fertiliser.get("quantity", 0)) > 0
+		if fertilised:
 			fertiliser["quantity"] = int(fertiliser.get("quantity", 0)) - 1
 			slots["fertiliser"] = {} if int(fertiliser.get("quantity", 0)) <= 0 else fertiliser
-			left = int(rules.get("fertiliser_lasts", 3))
-		var fertilised := left > 0
-		if fertilised:
-			left -= 1
-		bed["fertiliser_nights_left"] = left
 		var done := int(bed.get("tank_nights", 0)) + 1
 		if done >= MachineRulesData.nights_needed("mushroom_bed", fertilised):
 			done = 0
@@ -6385,7 +6381,6 @@ func _normalize_saved_crafted_cards(cards: Array) -> Array:
 			"tank_nights": maxi(int(entry.get("tank_nights", 0)), 0),
 			"feed_nights_left": maxi(int(entry.get("feed_nights_left", 0)), 0),
 			"tank_slots": MachineRulesData.normalize_slots(result_type, Dictionary(entry.get("tank_slots", {}))),
-			"fertiliser_nights_left": maxi(int(entry.get("fertiliser_nights_left", 0)), 0),
 			"captive_enemy": _normalize_saved_captive_enemy(Dictionary(entry.get("captive_enemy", {}))),
 	})
 	return result
@@ -7485,7 +7480,7 @@ func _get_bed_batch(bed: Dictionary, into_day: float) -> Dictionary:
 	var slots := MachineRulesData.normalize_slots("mushroom_bed", Dictionary(bed.get("tank_slots", {})))
 	if Dictionary(slots.get("culture", {})).is_empty() or not _get_bed_feed_warning(bed).is_empty():
 		return {}
-	var fertilised := int(bed.get("fertiliser_nights_left", 0)) > 0 or int(Dictionary(slots.get("fertiliser", {})).get("quantity", 0)) > 0
+	var fertilised := int(Dictionary(slots.get("fertiliser", {})).get("quantity", 0)) > 0
 	var needed := MachineRulesData.nights_needed("mushroom_bed", fertilised)
 	var done := mini(int(bed.get("tank_nights", 0)), needed - 1)
 	return {

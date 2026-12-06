@@ -180,7 +180,7 @@ func _get_material_research_definition(material_type: String) -> Dictionary:
 				"subject_kind": "material",
 				"subject_type": material_type,
 				"title": "BONE MEAL",
-				"description": "Ground bone: a fertiliser. In a MUSHROOM BED one makes it fruit every night instead of every 2, for 3 nights.",
+				"description": "Ground bone: a fertiliser. A MUSHROOM BED eats one a night, like its WASTE, and fruits every night it has some instead of every 2.",
 				"recipes": _get_loaded_research_recipes(subject_key),
 			}
 		"hide":
@@ -728,7 +728,7 @@ const HOW_IT_WORKS := {
 	"charge": "Stack a drone and the operator on the CHARGE MACHINE. The operator winds the drone's spring: it costs energy and makes heat and noise.",
 	"trash": "Drop a card here to throw it away. It is gone for good.",
 	"tank": "Drop a CULTURE, its FEED and the matching BLUEPRINT on the tank. The culture eats every night; fed, it works toward its output, which lands next to the tank. Two hungry nights kill it. Double-click the tank to take everything back.",
-	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. Every night it eats one WASTE or BIOMASS from its slot, or else one WASTE from the table, and every 2 fed nights it gives MUSHROOMS. BONE MEAL fertilises it: a flush every night, one lasts 3 nights. Two hungry nights kill the spawn. Double-click to take everything back.",
+	"mushroom_bed": "Drop MUSHROOMS on the bed once as spawn. Every night it eats one WASTE or BIOMASS from its slot, or else one WASTE from the table, and every 2 fed nights it gives MUSHROOMS. BONE MEAL fertilises it: it eats one a night beside the feed and fruits that night. Two hungry nights kill the spawn. Double-click to take everything back.",
 	"leak_detector": "Keep it on the table: it shows how much trace, noise, waste and heat the shelter is giving off. It makes none itself.",
 	"brood_cage": "Drop a creature on the cage to hold it, then feed it to tame it. A tamed animal fights beside the operator. A caged creature can be studied on the JOURNAL.",
 	"archive_shelf": "Click it to open the shelf. Cards kept there are off the table but not lost.",

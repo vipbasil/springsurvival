@@ -14,8 +14,8 @@ const MACHINES := {
 		"slots": ["culture", "feed", "recipe"],
 	},
 	## A steel crate of compost. Mushroom spawn eats scraps (WASTE) or
-	## biomass every night and fruits every 2 fed nights; BONE MEAL fertilises
-	## it to fruit every night (one lasts 3 nights). Quiet, leaves no waste.
+	## biomass every night and fruits every 2 fed nights; it also eats one
+	## BONE MEAL a night while it has some, and fruits that night. Quiet, leaves no waste.
 	## Without the slot fed, it takes its night's WASTE from the table.
 	"mushroom_bed": {
 		"label": "MUSHROOM BED",
@@ -28,7 +28,6 @@ const MACHINES := {
 		"output_quantity": 1,
 		"nights": 2,
 		"fertilised_nights": 1,
-		"fertiliser_lasts": 3,
 		"leaves_waste": 0,
 	},
 }

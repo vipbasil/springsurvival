@@ -1596,7 +1596,7 @@ static func _get_bed_meta_text(card_data: Dictionary) -> String:
 	parts.append("SPAWN" if not culture.is_empty() else "NO SPAWN")
 	if not feed.is_empty():
 		parts.append("%s%d" % ["WST" if str(feed.get("type", "")) == "waste" else "BIO", int(feed.get("quantity", 1))])
-	if not fertiliser.is_empty() or int(card_data.get("fertiliser_nights_left", 0)) > 0:
+	if not fertiliser.is_empty():
 		parts.append("BM%d" % int(fertiliser.get("quantity", 0)))
 	return " ".join(parts)
 
