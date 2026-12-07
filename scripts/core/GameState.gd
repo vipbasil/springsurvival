@@ -4934,7 +4934,9 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 const CAMPAIGN_PAGE_KEY := "__goals__"
 
 func _default_campaign() -> Dictionary:
-	return {"done": [], "act_logged": -1, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION}
+	# A new run starts its day-1 baselines at 0, so a trip on day 1 opens
+	# night 1 (a migrated save without them is judged from its first night).
+	return {"done": [], "act_logged": -1, "stats": {"day_start_trips": 0, "day_start_launches": 0}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION}
 
 ## 2: the campaign in three acts. Runs saved with the first list keep the
 ## goals they had done, mapped by id. 3: FIND THE FACILITY added as goal 3.
