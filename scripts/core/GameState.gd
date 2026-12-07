@@ -1664,6 +1664,7 @@ func launch_bot(bot_index: int) -> bool:
 	bot_loadouts[bot_index]["mission_pickup_attempts"] = 0
 	bot_loadouts[bot_index]["mission_encounters"] = 0
 	_append_bot_log_entry(bot_loadouts[bot_index], "launch", "Launched from shelter")
+	bump_campaign_stat("drone_launches")  # a drone out opens the night (closed nights)
 	_refresh_bot_predictions()
 	save_programmed_cartridges()
 	EventBus.bot_loadouts_changed.emit(bot_loadouts)
@@ -5257,6 +5258,7 @@ func _resolve_steeping_night(lines: Array[String], new_cards: Array) -> void:
 	if jars <= 0:
 		return
 	consume_material_type_quantity("steeping_jar", jars)
+	bump_campaign_stat("bark_tea_made", jars)
 	var tea := _add_material_to_stack("bark_tea", jars)
 	if not tea.is_empty():
 		new_cards.append({"id": str(tea.get("id", "")), "near": "operator"})
@@ -5269,14 +5271,36 @@ func _eat_meal(meals: Array) -> Dictionary:
 			return meal
 	return {}
 
+## Closed nights (#13 goals): a night is closed when that day nobody went out
+## (no trip on foot, forage or garden visit: operator_trips; no drone launch),
+## and that night everyone ate and no culture starved. The streak and the
+## best streak are campaign stats, so they survive saves.
+var _night_culture_starved := false
+
+func _record_closed_night(everyone_fed: bool) -> void:
+	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
+	var trips := int(stats.get("operator_trips", 0))
+	var launches := int(stats.get("drone_launches", 0))
+	var went_out := trips > int(stats.get("day_start_trips", trips)) or launches > int(stats.get("day_start_launches", launches))
+	var streak := 0 if went_out or not everyone_fed or _night_culture_starved else int(stats.get("closed_streak", 0)) + 1
+	stats["closed_streak"] = streak
+	stats["closed_nights_best"] = maxi(int(stats.get("closed_nights_best", 0)), streak)
+	stats["day_start_trips"] = trips
+	stats["day_start_launches"] = launches
+	campaign["stats"] = stats
+	_night_culture_starved = false
+
 func _resolve_night() -> Dictionary:
 	var day := get_day()
 	var lines: Array[String] = []
+	_night_culture_starved = false
+	var everyone_fed := true
 	var operator_name := str(operator_state.get("display_name", "OPERATOR"))
 	var was_sick := is_operator_sick()
 	var waste_left_out := _get_total_material_quantity("waste")
 	var operator_meal := _eat_meal(OPERATOR_MEALS)
 	var operator_hungry := operator_meal.is_empty()
+	everyone_fed = not operator_hungry
 	if operator_hungry:
 		operator_state["hp"] = maxi(int(operator_state.get("hp", 0)) - 1, 0)
 		lines.append("%s had nothing to eat: -1 HP" % operator_name)
@@ -5300,6 +5324,7 @@ func _resolve_night() -> Dictionary:
 		var dog_name := str(dog_card.get("display_name", "DOG"))
 		var dog_meal := _eat_meal(DOG_MEALS)
 		if dog_meal.is_empty():
+			everyone_fed = false
 			dog_card["hp"] = maxi(int(dog_card.get("hp", 0)) - 1, 0)
 			if int(dog_card.get("hp", 0)) <= 0:
 				dog_cards.remove_at(dog_index)
@@ -5329,6 +5354,7 @@ func _resolve_night() -> Dictionary:
 	if waste_on_table > 0:
 		_add_day_leaks({"waste": float(waste_on_table) * WASTE_SMELL_PER_UNIT})
 	_resolve_operator_illness_night(lines, new_cards, operator_meal, was_sick, waste_left_out)
+	_record_closed_night(everyone_fed)
 	var visitor := _roll_night_visitor()
 	if not visitor.is_empty():
 		lines.append("In the night: %s came to the shelter, drawn by %s" % [str(visitor.get("display_name", "something")).to_upper(), str(visitor.get("drawn_by", "the noise")).to_upper()])
@@ -5392,6 +5418,7 @@ func _resolve_tanks_night(lines: Array[String], new_cards: Array) -> int:
 			if hunger >= TankProcessRulesData.STARVE_NIGHTS:
 				slots["culture"] = {}
 				tank["tank_nights"] = 0
+				_night_culture_starved = true
 				alert = "The %s starved: %d nights without %s." % [culture_name, hunger, _default_material_display_name(diet).to_upper()]
 			else:
 				culture["hungry_nights"] = hunger
@@ -5472,6 +5499,7 @@ func _resolve_mushroom_beds_night(lines: Array[String], new_cards: Array) -> voi
 			if hunger >= MachineRulesData.STARVE_NIGHTS:
 				slots["culture"] = {}
 				bed["tank_nights"] = 0
+				_night_culture_starved = true
 				alert = "The mushroom spawn died: %d nights without WASTE or BIOMASS." % hunger
 			else:
 				culture["hungry_nights"] = hunger
