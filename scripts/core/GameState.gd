@@ -143,7 +143,7 @@ var card_rooms: Dictionary = {}
 var operator_room := ""
 var operator_state: Dictionary = {}
 var shelter_leaks: Dictionary = {}
-## The run's campaign: {"goal_index", "stats", "unread"}. See CampaignGoals.
+## The run's campaign: {"done", "act_logged", "stats", "unread", ...}. See CampaignGoals.
 var campaign: Dictionary = {}
 ## LOGBOOK lines of every deployment; kept in the Ark archive, across runs.
 var story_log: Array = []
@@ -675,12 +675,10 @@ func _add_journal_links(entry: Dictionary, known: Dictionary, learned: Dictionar
 					if str(Dictionary(enemy).get("type", "")) == type:
 						seen.append("location_%s" % str(place_type))
 			links["SEEN AT"] = _journal_link_list(seen, known)
-	var goal_index := int(campaign.get("goal_index", 0)) if has_active_run() else -1
-	var all_goals: Array = CampaignGoalsData.all_goals()
-	if goal_index >= 0 and goal_index < all_goals.size():
-		var goal: Dictionary = all_goals[goal_index]
-		if subject_key in Array(goal.get("see", [])):
-			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true}]
+	if has_active_run():
+		var goal := get_open_goal_for_subject(subject_key)
+		if not goal.is_empty():
+			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true, "goal": str(goal.get("id", "")), "act": int(goal.get("act", 0))}]
 	for manual_title in ProgrammingManualData.SEE.keys():
 		if subject_key in Array(ProgrammingManualData.SEE[manual_title]):
 			links["MANUAL"] = [{"key": ProgrammingManualData.page_key(str(manual_title)), "label": str(manual_title).trim_prefix("MANUAL: "), "known": true, "kind": "manual"}]
@@ -702,14 +700,25 @@ func journal_links_for(keys: Array) -> Array:
 func get_goal_see_links() -> Array:
 	if not has_active_run():
 		return []
-	var goal_index := int(campaign.get("goal_index", 0))
-	var all_goals: Array = CampaignGoalsData.all_goals()
-	if goal_index < 0 or goal_index >= all_goals.size():
+	var goal := get_first_open_goal()
+	if goal.is_empty():
 		return []
 	var known := {}
 	for journal_entry in journal_entries:
 		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
-	return _journal_link_list(Array(Dictionary(all_goals[goal_index]).get("see", [])), known)
+	return _journal_link_list(Array(goal.get("see", [])), known)
+
+## The goal a subject's page points at: the first open goal of the current
+## act whose subjects include it ({} when none).
+func get_open_goal_for_subject(subject_key: String) -> Dictionary:
+	var done := _campaign_done()
+	var current := get_current_act()
+	for goal in CampaignGoalsData.all_goals():
+		if int(Dictionary(goal).get("act", 0)) != current or done.has(str(Dictionary(goal).get("id", ""))):
+			continue
+		if subject_key in Array(Dictionary(goal).get("see", [])):
+			return Dictionary(goal)
+	return {}
 
 func _journal_link_list(keys: Array, known: Dictionary) -> Array:
 	var result: Array = []
@@ -4925,29 +4934,32 @@ func simulate_tape_rows(rows: Array) -> Dictionary:
 const CAMPAIGN_PAGE_KEY := "__goals__"
 
 func _default_campaign() -> Dictionary:
-	return {"goal_index": 0, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION, "side_done": []}
+	return {"done": [], "act_logged": -1, "stats": {}, "unread": true, "goals_version": CAMPAIGN_GOALS_VERSION}
 
 ## 2: the campaign in three acts. Runs saved with the first list keep the
 ## goals they had done, mapped by id. 3: FIND THE FACILITY added as goal 3.
 ## 4: MAKE MEDICINE added at the end of Act 1 (index 8).
-const CAMPAIGN_GOALS_VERSION := 4
+## 5: goals in resources/goals.json; a list of done goals instead of one index
+## (acts open in order, any order inside the open act).
+const CAMPAIGN_GOALS_VERSION := 5
 
 func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	if entry.is_empty():
 		# Runs saved before the campaign existed start it now, unread.
 		return _default_campaign()
-	var goal_index := int(entry.get("goal_index", 0))
 	var saved_version := int(entry.get("goals_version", 1))
-	if saved_version < 2:
-		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
-	elif saved_version == 2 and goal_index >= 2:
-		goal_index += 1  # past goal 2 in v2: FIND THE FACILITY counts as done
-	if saved_version >= 2 and saved_version < 4 and goal_index >= 8:
-		goal_index += 1  # already in Act 2: MAKE MEDICINE counts as done
+	var done: Array = []
+	var act_logged := int(entry.get("act_logged", -1))
+	if saved_version >= 5:
+		done = Array(entry.get("done", [])).duplicate()
+	else:
+		var migrated := _migrate_campaign_done(entry, saved_version)
+		done = Array(migrated.get("done", []))
+		act_logged = int(migrated.get("act_logged", 0))
 	return {
 		"goals_version": CAMPAIGN_GOALS_VERSION,
-		"side_done": Array(entry.get("side_done", [])).duplicate(),
-		"goal_index": clampi(goal_index, 0, CampaignGoalsData.all_goals().size()),
+		"done": done,
+		"act_logged": act_logged,
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
@@ -4956,6 +4968,40 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 		"day": maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1),
 		"clock": maxf(float(entry.get("clock", -1.0)), 0.0) if entry.has("clock") else float(maxi(int(entry.get("day", 1 + int(Dictionary(entry.get("stats", {})).get("sorties", 0)))), 1) - 1) * DAY_LENGTH_SECONDS,
 	}
+
+## A save from before v5 kept one index into the old goal order. The old
+## adjustments give its v4 index; every goal before it is done, and every goal
+## of the acts before the save's act too (new ones included: a player never
+## goes back an act). A finished campaign stays finished. No rewards, no lines.
+func _migrate_campaign_done(entry: Dictionary, saved_version: int) -> Dictionary:
+	var goal_index := int(entry.get("goal_index", 0))
+	if saved_version < 2:
+		goal_index = CampaignGoalsData.migrate_legacy_index(goal_index)
+	elif saved_version == 2 and goal_index >= 2:
+		goal_index += 1  # past goal 2 in v2: FIND THE FACILITY counts as done
+	if saved_version >= 2 and saved_version < 4 and goal_index >= 8:
+		goal_index += 1  # already in Act 2: MAKE MEDICINE counts as done
+	var v4: Array = CampaignGoalsData.V4_GOAL_IDS
+	var done: Array = []
+	for index in range(mini(goal_index, v4.size())):
+		done.append(str(v4[index]))
+	for side_id in Array(entry.get("side_done", [])):
+		if not done.has(str(side_id)):
+			done.append(str(side_id))
+	var all_goals: Array = CampaignGoalsData.all_goals()
+	var save_act := CampaignGoalsData.acts().size() - 1
+	if goal_index < v4.size():
+		save_act = 0
+		for act_index in range(CampaignGoalsData.V4_ACT_STARTS.size()):
+			if goal_index >= int(CampaignGoalsData.V4_ACT_STARTS[act_index]):
+				save_act = act_index
+	for goal in all_goals:
+		var goal_id := str(Dictionary(goal).get("id", ""))
+		if done.has(goal_id):
+			continue
+		if goal_index >= v4.size() or int(Dictionary(goal).get("act", 0)) < save_act:
+			done.append(goal_id)
+	return {"done": done, "act_logged": save_act}
 
 func bump_campaign_stat(key: String, amount: int = 1) -> void:
 	if campaign.is_empty():
@@ -4966,6 +5012,11 @@ func bump_campaign_stat(key: String, amount: int = 1) -> void:
 
 func _is_campaign_goal_done(goal: Dictionary) -> bool:
 	var check: Dictionary = Dictionary(goal.get("check", {}))
+	if check.has("any"):
+		for option in Array(check.get("any", [])):
+			if _is_campaign_goal_done({"check": option}):
+				return true
+		return false
 	if check.has("locations"):
 		return location_cards.size() >= int(check.get("locations", 1))
 	if check.has("place_type"):
@@ -4976,28 +5027,108 @@ func _is_campaign_goal_done(goal: Dictionary) -> bool:
 	var stats: Dictionary = Dictionary(campaign.get("stats", {}))
 	return int(stats.get(str(check.get("stat", "")), 0)) >= int(check.get("at_least", 1))
 
-## Completes every goal that now holds, in order: pays its reward onto the
-## table and opens the next one. Returns the goals just completed.
+func _campaign_done() -> Array:
+	return Array(campaign.get("done", []))
+
+func is_campaign_complete() -> bool:
+	var done := _campaign_done()
+	for goal in CampaignGoalsData.all_goals():
+		if not done.has(str(Dictionary(goal).get("id", ""))):
+			return false
+	return true
+
+## The act the run is in: the first act with an open goal (a "last" goal
+## counts only when nothing else is open); the last act when all are done.
+func get_current_act() -> int:
+	var done := _campaign_done()
+	var all_acts := CampaignGoalsData.acts()
+	var last_open := -1
+	for act_index in range(all_acts.size()):
+		for goal in Array(Dictionary(all_acts[act_index]).get("goals", [])):
+			if done.has(str(Dictionary(goal).get("id", ""))):
+				continue
+			if bool(Dictionary(goal).get("last", false)):
+				if last_open == -1:
+					last_open = act_index
+				continue
+			return act_index
+	return last_open if last_open != -1 else maxi(all_acts.size() - 1, 0)
+
+## The goal NOW shows: the first open goal of the current act, in list order
+## (a "last" goal only when nothing else is open); {} when all are done.
+func get_first_open_goal() -> Dictionary:
+	var done := _campaign_done()
+	var last_goal := {}
+	for goal in CampaignGoalsData.all_goals():
+		if done.has(str(Dictionary(goal).get("id", ""))):
+			continue
+		if bool(Dictionary(goal).get("last", false)):
+			if last_goal.is_empty():
+				last_goal = Dictionary(goal)
+			continue
+		return Dictionary(goal)
+	return last_goal
+
+func _only_last_goals_open() -> bool:
+	var done := _campaign_done()
+	for goal in CampaignGoalsData.all_goals():
+		if not done.has(str(Dictionary(goal).get("id", ""))) and not bool(Dictionary(goal).get("last", false)):
+			return false
+	return true
+
+## Writes the opening lines of every act up to the current one not yet written.
+func _log_opened_acts() -> void:
+	var current := get_current_act()
+	var all_acts := CampaignGoalsData.acts()
+	var logged := int(campaign.get("act_logged", -1))
+	while logged < current:
+		logged += 1
+		_ensure_story_deploy_entry()
+		for line in Array(Dictionary(all_acts[logged]).get("opened_log", [])):
+			_add_story_entry(str(Dictionary(line).get("author", "")), str(Dictionary(line).get("text", "")))
+	campaign["act_logged"] = logged
+
+## Ticks every goal of the open act whose check holds, in any order: pays its
+## reward, writes its logbook lines. When the act is complete the next one
+## opens (its opening line is written) and is checked in the same call, so a
+## goal of a later act done early ticks the moment its act opens. Future acts
+## are never ticked. Returns the goals ticked.
 func update_campaign() -> Array:
 	if campaign.is_empty():
 		campaign = _default_campaign()
 	var completed: Array = []
-	var goals: Array = CampaignGoalsData.all_goals()
-	while int(campaign.get("goal_index", 0)) < goals.size():
-		var goal: Dictionary = goals[int(campaign.get("goal_index", 0))]
-		if not _is_campaign_goal_done(goal):
+	_log_opened_acts()
+	var all_acts := CampaignGoalsData.acts()
+	var guard := 0
+	while guard < all_acts.size() + 2:
+		guard += 1
+		var act_index := get_current_act()
+		var done := _campaign_done()
+		for goal_variant in Array(Dictionary(all_acts[act_index]).get("goals", [])):
+			var goal: Dictionary = Dictionary(goal_variant).duplicate(true)
+			goal["act"] = act_index
+			var goal_id := str(goal.get("id", ""))
+			if done.has(goal_id):
+				continue
+			if bool(goal.get("last", false)) and not _only_last_goals_open():
+				continue
+			if not _is_campaign_goal_done(goal):
+				continue
+			done.append(goal_id)
+			campaign["done"] = done
+			for reward_variant in Array(goal.get("reward", [])):
+				var reward: Dictionary = reward_variant
+				_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
+			campaign["unread"] = true
+			campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
+			completed.append(goal)
+			_ensure_story_deploy_entry()
+			for line_variant in Array(goal.get("log", [])):
+				var line: Dictionary = line_variant
+				_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+		if get_current_act() == act_index:
 			break
-		for reward_variant in Array(goal.get("reward", [])):
-			var reward: Dictionary = reward_variant
-			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
-		campaign["goal_index"] = int(campaign.get("goal_index", 0)) + 1
-		campaign["unread"] = true
-		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
-		completed.append(goal.duplicate(true))
-		_ensure_story_deploy_entry()
-		for line_variant in Array(goal.get("log", [])):
-			var line: Dictionary = line_variant
-			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
+		_log_opened_acts()  # the next act opened: write its line and check it now
 	if not completed.is_empty():
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
@@ -5013,17 +5144,45 @@ func _grant_material(material_type: String, quantity: int) -> void:
 			return
 	_add_material_card({"type": material_type, "quantity": quantity})
 
-## For the journal's GOALS page.
+## For the journal's GOALS and NOW pages: the opened acts only (future acts
+## stay hidden), with their goals and how many are done.
 func get_campaign_view() -> Dictionary:
 	if campaign.is_empty():
 		campaign = _default_campaign()
+	var done := _campaign_done()
+	var current := get_current_act()
+	var all_acts := CampaignGoalsData.acts()
+	var acts_view: Array = []
+	for act_index in range(mini(current + 1, all_acts.size())):
+		var goals: Array = []
+		var done_count := 0
+		for goal in Array(Dictionary(all_acts[act_index]).get("goals", [])):
+			var entry: Dictionary = Dictionary(goal).duplicate(true)
+			entry["act"] = act_index
+			entry["done"] = done.has(str(entry.get("id", "")))
+			if bool(entry["done"]):
+				done_count += 1
+			goals.append(entry)
+		acts_view.append({"index": act_index, "title": str(Dictionary(all_acts[act_index]).get("title", "")), "goals": goals, "done_count": done_count, "total": goals.size(), "opened": true})
+	var first_open := get_first_open_goal()
+	var all_goals: Array = CampaignGoalsData.all_goals()
+	var first_index := all_goals.size()
+	for index in range(all_goals.size()):
+		if str(Dictionary(all_goals[index]).get("id", "")) == str(first_open.get("id", "")):
+			first_index = index
 	return {
-		"goal_index": int(campaign.get("goal_index", 0)),
-		"goals": CampaignGoalsData.all_goals(),
-		"side_goals": [],
-		"side_done": Array(campaign.get("side_done", [])).duplicate(),
+		"acts": acts_view,
+		"current_act": current,
+		"done": done.duplicate(),
+		"first_open": first_open,
+		"complete": is_campaign_complete(),
 		"unread": bool(campaign.get("unread", false)),
 		"done_unseen": int(campaign.get("done_unseen", 0)),
+		# Until the journal draws acts (task 4): the old single-list fields.
+		"goal_index": first_index,
+		"goals": all_goals,
+		"side_goals": [],
+		"side_done": [],
 	}
 
 # --- Logbook -----------------------------------------------------------------
