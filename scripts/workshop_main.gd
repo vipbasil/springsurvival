@@ -4235,12 +4235,9 @@ func _get_current_journal_subject_key() -> String:
 	return str(_journal_nav.current_entry(_get_journal_display_entries()).get("subject_key", ""))
 
 func _get_journal_display_entries() -> Array:
-	var front_pages: Array = [_build_journal_goals_entry()]
+	var front_pages: Array = JournalPagesData.build_goals_pages()
 	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
 	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
-
-func _build_journal_goals_entry() -> Dictionary:
-	return JournalPagesData.build_goals_page()
 
 func _draw_run_end_overlay():
 	var overlay_rect := Rect2(Vector2.ZERO, size)

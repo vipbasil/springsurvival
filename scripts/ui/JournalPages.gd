@@ -22,26 +22,65 @@ static func assemble(given_front_pages: Array, entries: Array) -> Array:
 	pages.append_array(entries)
 	return pages
 
-## The GOALS page of the current run (shelter table and bench).
-static func build_goals_page() -> Dictionary:
+## GOALS (#13 goals in acts): one spread per opened act, continued on further
+## spreads when its rows do not fit. Rows: a done goal takes one line, an open
+## goal its title and one line of how. Future acts have no pages.
+const GOAL_ROW_DONE_H := 20.0
+const GOAL_ROW_OPEN_H := 38.0
+const GOAL_ROWS_BUDGET := 400.0
+
+static func build_goals_pages() -> Array:
 	var view := GameState.get_campaign_view()
-	return {
-		"subject_key": GameState.CAMPAIGN_PAGE_KEY,
-		"subject_kind": "goals",
-		"subject_type": "goals",
-		"title": "GOALS",
-		"locked": false,
-		"unread": bool(view.get("unread", false)),
-		"badge": "goal_done" if int(view.get("done_unseen", 0)) > 0 else "goal_new",
-		"attempts": 0,
-		"recipes": [],
-		"recipe_ids": [],
-		"goal_index": int(view.get("goal_index", 0)),
-		"goals": Array(view.get("goals", [])),
-		"side_goals": Array(view.get("side_goals", [])),
-		"side_done": Array(view.get("side_done", [])),
-		"see": GameState.get_goal_see_links(),
-	}
+	var pages: Array = []
+	var current_act := int(view.get("current_act", 0))
+	for act_variant in Array(view.get("acts", [])):
+		var act: Dictionary = Dictionary(act_variant)
+		var parts: Array = []
+		var part_rows: Array = []
+		var used := 0.0
+		var act_rows: Array = []
+		for goal_variant in Array(act.get("goals", [])):
+			var linked: Dictionary = Dictionary(goal_variant).duplicate(true)
+			linked["see_links"] = GameState.journal_links_for(Array(linked.get("see", [])))
+			act_rows.append(linked)
+		for row_variant in act_rows:
+			var row: Dictionary = Dictionary(row_variant)
+			var height := GOAL_ROW_DONE_H if bool(row.get("done", false)) else GOAL_ROW_OPEN_H
+			if used + height > GOAL_ROWS_BUDGET and not part_rows.is_empty():
+				parts.append(part_rows)
+				part_rows = []
+				used = 0.0
+			part_rows.append(row)
+			used += height
+		parts.append(part_rows)
+		for part_index in range(parts.size()):
+			pages.append({
+				"subject_key": GameState.CAMPAIGN_PAGE_KEY,
+				"subject_kind": "goals",
+				"subject_type": "goals",
+				"title": "GOALS",
+				"locked": false,
+				"unread": bool(view.get("unread", false)),
+				"badge": "goal_done" if int(view.get("done_unseen", 0)) > 0 else "goal_new",
+				"attempts": 0,
+				"recipes": [],
+				"recipe_ids": [],
+				"act": int(act.get("index", 0)),
+				"act_title": str(act.get("title", "")),
+				"done_count": int(act.get("done_count", 0)),
+				"total": int(act.get("total", 0)),
+				"part": part_index,
+				"parts": parts.size(),
+				"spread": pages.size(),
+				"current": int(act.get("index", 0)) == current_act and part_index == 0,
+				"rows": parts[part_index],
+				"act_goals": act_rows,
+				"first_open": Dictionary(view.get("first_open", {})),
+				"current_act": current_act,
+				"complete": bool(view.get("complete", false)),
+				"see": GameState.get_goal_see_links(),
+			})
+	return pages
 
 ## One spread per LOG_LINES_PER_SIDE * 2 lines of GameState.get_story_log_view().
 static func build_logbook_pages(view: Dictionary) -> Array:

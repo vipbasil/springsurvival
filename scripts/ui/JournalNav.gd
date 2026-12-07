@@ -40,6 +40,8 @@ var history: Array = []
 var note := ""
 ## Grid filter: "all", "new" or "make" (subjects that can be made right now).
 var filter := "all"
+## GOALS: the goal shown on the left page ("" = the act's first open goal).
+var goal_pick := ""
 
 static func section_def(section_id: String) -> Dictionary:
 	for spec in SECTIONS:
@@ -130,6 +132,8 @@ func current_entry(entries: Array) -> Dictionary:
 		var found := find_entry(entries, key)
 		if str(found.get("subject_kind", "")) == "logbook":
 			found = _logbook_spread_entry(entries, sub)
+		elif str(found.get("subject_kind", "")) == "goals":
+			found = _goals_spread_entry(entries, sub)
 		if not found.is_empty():
 			if not bool(found.get("locked", false)) or is_text_section(section):
 				return found
@@ -143,7 +147,35 @@ func current_entry(entries: Array) -> Dictionary:
 		var newest := _logbook_spread_entry(entries, 0)
 		if not newest.is_empty():
 			return newest
+	if section == "goals":
+		# The GOALS tab and ALL GOALS land on the current act's spread.
+		for page in pages:
+			if bool(Dictionary(page).get("current", false)):
+				return Dictionary(page)
 	return Dictionary(pages[0])
+
+## A GOALS spread by number (0..n-1); out of range = the current act's.
+static func _goals_spread_entry(entries: Array, spread: int) -> Dictionary:
+	var current := {}
+	for entry_variant in entries:
+		if typeof(entry_variant) != TYPE_DICTIONARY:
+			continue
+		var page: Dictionary = Dictionary(entry_variant)
+		if str(page.get("subject_kind", "")) != "goals":
+			continue
+		if int(page.get("spread", -1)) == spread:
+			return page
+		if bool(page.get("current", false)):
+			current = page
+	return current
+
+static func _spread_of(page: Dictionary) -> int:
+	match str(page.get("subject_kind", "")):
+		"logbook":
+			return int(page.get("log_spread", 0))
+		"goals":
+			return int(page.get("spread", 0))
+	return 0
 
 ## A LOGBOOK spread by number (1..n); 0 or out of range = the newest.
 static func _logbook_spread_entry(entries: Array, spread: int) -> Dictionary:
@@ -166,10 +198,10 @@ func stepping(entries: Array) -> Dictionary:
 		return {"pages": [], "index": -1}
 	var pages := readable_entries(entries, section)
 	var current_key := str(current.get("subject_key", ""))
-	var spread := int(current.get("log_spread", 0))
+	var spread := _spread_of(current)
 	for index in range(pages.size()):
 		var page: Dictionary = Dictionary(pages[index])
-		if str(page.get("subject_key", "")) == current_key and int(page.get("log_spread", 0)) == spread:
+		if str(page.get("subject_key", "")) == current_key and _spread_of(page) == spread:
 			return {"pages": pages, "index": index}
 	return {"pages": pages, "index": -1}
 
@@ -189,7 +221,8 @@ func step(entries: Array, direction: int) -> void:
 		return
 	var page: Dictionary = Dictionary(pages[target])
 	key = str(page.get("subject_key", ""))
-	sub = int(page.get("log_spread", 0)) if str(page.get("subject_kind", "")) == "logbook" else 0
+	sub = _spread_of(page)
+	goal_pick = ""
 
 func can_step(entries: Array, direction: int) -> bool:
 	var current := current_entry(entries)
@@ -206,6 +239,17 @@ func grid_sheet_count(entries: Array) -> int:
 ## Opens a subject's page (from a link, a tile, or a card on the table).
 ## Unknown subjects have no page: nothing happens and false comes back.
 func open_subject(entries: Array, subject_key: String, push: bool = true) -> bool:
+	# A goal link ("__goals__#<goal id>"): that goal's act spread, the goal picked.
+	if subject_key.contains("#"):
+		var goal_id := subject_key.get_slice("#", 1)
+		var goals_key := subject_key.get_slice("#", 0)
+		for page in section_entries(entries, "goals"):
+			for row in Array(Dictionary(page).get("rows", [])):
+				if str(Dictionary(row).get("id", "")) == goal_id:
+					go("goals", goals_key, int(Dictionary(page).get("spread", 0)), push)
+					goal_pick = goal_id
+					return true
+		return false
 	var entry := find_entry(entries, subject_key)
 	if entry.is_empty() or bool(entry.get("locked", false)):
 		return false

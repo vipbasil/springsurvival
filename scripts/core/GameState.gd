@@ -678,7 +678,7 @@ func _add_journal_links(entry: Dictionary, known: Dictionary, learned: Dictionar
 	if has_active_run():
 		var goal := get_open_goal_for_subject(subject_key)
 		if not goal.is_empty():
-			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true, "goal": str(goal.get("id", "")), "act": int(goal.get("act", 0))}]
+			links["GOAL"] = [{"key": "%s#%s" % [CAMPAIGN_PAGE_KEY, str(goal.get("id", ""))], "label": str(goal.get("title", "")), "known": true}]
 	for manual_title in ProgrammingManualData.SEE.keys():
 		if subject_key in Array(ProgrammingManualData.SEE[manual_title]):
 			links["MANUAL"] = [{"key": ProgrammingManualData.page_key(str(manual_title)), "label": str(manual_title).trim_prefix("MANUAL: "), "known": true, "kind": "manual"}]
@@ -5165,11 +5165,6 @@ func get_campaign_view() -> Dictionary:
 			goals.append(entry)
 		acts_view.append({"index": act_index, "title": str(Dictionary(all_acts[act_index]).get("title", "")), "goals": goals, "done_count": done_count, "total": goals.size(), "opened": true})
 	var first_open := get_first_open_goal()
-	var all_goals: Array = CampaignGoalsData.all_goals()
-	var first_index := all_goals.size()
-	for index in range(all_goals.size()):
-		if str(Dictionary(all_goals[index]).get("id", "")) == str(first_open.get("id", "")):
-			first_index = index
 	return {
 		"acts": acts_view,
 		"current_act": current,
@@ -5178,11 +5173,6 @@ func get_campaign_view() -> Dictionary:
 		"complete": is_campaign_complete(),
 		"unread": bool(campaign.get("unread", false)),
 		"done_unseen": int(campaign.get("done_unseen", 0)),
-		# Until the journal draws acts (task 4): the old single-list fields.
-		"goal_index": first_index,
-		"goals": all_goals,
-		"side_goals": [],
-		"side_done": [],
 	}
 
 # --- Logbook -----------------------------------------------------------------
