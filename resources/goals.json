@@ -1,0 +1,693 @@
+{
+  "_note": "Last Spring campaign: three acts open in order; inside the open act goals tick in any order; future acts are hidden but their checks keep counting. A goal with \"last\": true ticks only when every other goal is done. check: {stat, at_least} | {locations} | {place_type} | {any: [check...]}. log: logbook lines written when the goal ticks; opened_log: when the act opens.",
+  "acts": [
+    {
+      "title": "SURVIVE THE FIRST WEEK",
+      "opened_log": [
+        {
+          "author": "",
+          "text": "First the body: food, warmth, mending. The rest can wait."
+        }
+      ],
+      "goals": [
+        {
+          "id": "step_outside",
+          "title": "STEP OUTSIDE",
+          "how": "Put the operator on the ROUTE TABLE to go out on foot. Each trip costs energy and leaves tracks. You may find a place, a scrap of food, or something that follows you home.",
+          "check": {
+            "stat": "operator_trips",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "dry_rations",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "machine_route"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Went out on foot. Cold, wet, quiet. My tracks lead straight back to the door."
+            }
+          ]
+        },
+        {
+          "id": "drone_scan",
+          "title": "SEND A DRONE INSTEAD",
+          "how": "Load the BUTTERFLY with a tape that scans (SCN) and send it from the ROUTE TABLE. A drone leaves no tracks and eats nothing.",
+          "check": {
+            "stat": "drone_places",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "power_unit",
+              "quantity": 50
+            }
+          ],
+          "see": [
+            "drone_butterfly",
+            "machine_route"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Butterfly back. A place charted without leaving a footprint."
+            }
+          ]
+        },
+        {
+          "id": "find_facility",
+          "title": "FIND THE FACILITY",
+          "how": "Somewhere near the shelter stands an old FACILITY: tanks, tools and metal. Find it on foot or with the BUTTERFLY. Its card is needed to build a TANK.",
+          "check": {
+            "place_type": "facility"
+          },
+          "reward": [
+            {
+              "type": "metal",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "location_facility"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Found the old facility. Tanks, pipes, cold metal. HALE's notes said it was here."
+            }
+          ]
+        },
+        {
+          "id": "bring_home",
+          "title": "BRING SOMETHING HOME",
+          "how": "Drop a blank tape on the BENCH and punch a walk for the SPIDER: out to a known place, pick up there (PCK), and home. Watch it on the bench map before you send it.",
+          "check": {
+            "stat": "salvage_hauls",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "paper",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "drone_spider"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Spider back with salvage. Walked out and home on a tape I punched."
+            }
+          ]
+        },
+        {
+          "id": "learn_recipe",
+          "title": "LEARN A RECIPE",
+          "how": "Stack a card you found and the operator on the JOURNAL and let them study. Each step costs energy: keep food at hand.",
+          "check": {
+            "stat": "recipes_learned",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "dry_rations",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "machine_journal"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "First recipe worked out from what the drones found. Written down."
+            }
+          ]
+        },
+        {
+          "id": "growth_medium",
+          "title": "MAKE GROWTH MEDIUM",
+          "how": "Study BIOMASS until it teaches GROWTH MEDIUM, then stack the blueprint, the operator and the parts. Cultures grow on it.",
+          "check": {
+            "stat": "crafted_growth_medium",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "mushrooms",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "material_growth_medium",
+            "material_biomass",
+            "material_fiber"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Growth medium made. Something can live here besides me."
+            }
+          ]
+        },
+        {
+          "id": "tank",
+          "title": "BUILD A TANK",
+          "how": "Study the FACILITY for the TANK blueprint: a mechanism that keeps a living culture.",
+          "check": {
+            "stat": "crafted_tank",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "mealworms",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "mechanism_tank",
+            "location_facility",
+            "material_metal",
+            "material_hide"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Tank built. It is warm. Warm things are seen."
+            }
+          ]
+        },
+        {
+          "id": "grow_food",
+          "title": "GROW FOOD",
+          "how": "Study the TANK on the JOURNAL to learn its processes, then COPY the DRY RATIONS one. Load the TANK with MEALWORMS, BIOMASS and that blueprint: it makes a ration from each biomass.",
+          "check": {
+            "stat": "tank_dry_rations",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "biomass",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "mechanism_tank",
+            "material_mealworms",
+            "material_biomass",
+            "material_dry_rations"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Rations out of the tank. Food that did not come from the Ark. The first week is over."
+            }
+          ]
+        },
+        {
+          "id": "make_medicine",
+          "title": "MAKE MEDICINE",
+          "how": "Only MEDICINE heals the operator. Study BIOMASS until it teaches MEDICINE, then stack the blueprint, the operator, BIOMASS x2, FIBER and BONE. Drop medicine on the operator to heal.",
+          "check": {
+            "stat": "crafted_medicine",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "bone",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "material_medicine",
+            "material_bacteria",
+            "material_bone"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Made medicine from what grows here. I can feed myself and mend myself. Now I can stay."
+            }
+          ]
+        },
+        {
+          "id": "get_well",
+          "title": "GET WELL",
+          "how": "There are other ways to heal than crafted MEDICINE. Steep willow bark (FIBER) in a STEEPING JAR overnight into BARK TEA, or grow MEDICINE in a TANK with BACTERIA on BIOMASS or MOULD on GROWTH MEDIUM.",
+          "check": {
+            "any": [
+              {
+                "stat": "bark_tea_made",
+                "at_least": 1
+              },
+              {
+                "stat": "tank_medicine",
+                "at_least": 1
+              }
+            ]
+          },
+          "reward": [
+            {
+              "type": "medicine",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "material_bark_tea",
+            "material_mould",
+            "mechanism_tank"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Fever broke in the night. The tea is bitter. I am still here."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "GO QUIET",
+      "opened_log": [
+        {
+          "author": "",
+          "text": "I can live here. Now I must live here without being heard."
+        }
+      ],
+      "goals": [
+        {
+          "id": "survive_visit",
+          "title": "SURVIVE A VISIT",
+          "how": "Tracks, heat and noise lead creatures home, and drones bring some back. Stack the operator on one to fight it.",
+          "check": {
+            "stat": "enemies_defeated",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "hide",
+              "quantity": 1
+            }
+          ],
+          "see": [],
+          "log": [
+            {
+              "author": "",
+              "text": "Something came to the shelter and I won. Hands still shaking."
+            }
+          ]
+        },
+        {
+          "id": "arm",
+          "title": "ARM THE OPERATOR",
+          "how": "Craft a piece of equipment: a KNIFE, a BOW or a MACHETE from metal, bone and hide.",
+          "check": {
+            "stat": "equipment_crafted",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "medicine",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "equipment_knife",
+            "equipment_bow",
+            "equipment_machete"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Made a weapon. It hangs by the door."
+            }
+          ]
+        },
+        {
+          "id": "leaks",
+          "title": "WATCH FOR LEAKS",
+          "how": "Heat, noise, waste and tracks draw machines to the shelter. Build a LEAK DETECTOR at the FACILITY to see them.",
+          "check": {
+            "stat": "crafted_leak_detector",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "power_unit",
+              "quantity": 50
+            }
+          ],
+          "see": [
+            "mechanism_leak_detector"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Leak detector up. The needle moves when I work. Working in the dark now."
+            }
+          ]
+        },
+        {
+          "id": "tame",
+          "title": "A DOG AT THE DOOR",
+          "how": "Study a NEST for the BROOD CAGE, catch a creature in it and tame it with BONE. A dog fights beside the operator, and eats every night.",
+          "check": {
+            "stat": "tamed",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "bone",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "structure_brood_cage",
+            "location_nest"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "The animal from the cage eats from my hand now. One more mouth, one more guard."
+            }
+          ]
+        },
+        {
+          "id": "map_area",
+          "title": "MAP THE VALLEY",
+          "how": "Know six places. Every kind of place gives different salvage and teaches different recipes. The tower stands to the north.",
+          "check": {
+            "locations": 6
+          },
+          "reward": [
+            {
+              "type": "paper",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "drone_butterfly"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Six places on the map. The tower stands to the north. Not going near it yet."
+            }
+          ]
+        },
+        {
+          "id": "records",
+          "title": "KEEP RECORDS",
+          "how": "Study a RUIN for the ARCHIVE SHELF, so what this operator learns outlasts them.",
+          "check": {
+            "stat": "crafted_archive_shelf",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "paper",
+              "quantity": 4
+            }
+          ],
+          "see": [
+            "structure_archive_shelf",
+            "location_ruin"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Archive shelf built. Read HALE, ORSA, KASPAR and NIN all night. I am not the first to get this far."
+            }
+          ]
+        },
+        {
+          "id": "bed_flush",
+          "title": "A BED IN THE DARK",
+          "how": "Build a MUSHROOM BED, give it MUSHROOMS as spawn and let it eat the shelter's WASTE. It fruits every couple of nights, quietly.",
+          "check": {
+            "stat": "bed_flushes",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "fertiliser",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "mechanism_mushroom_bed",
+            "material_waste",
+            "material_mushrooms"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Mushrooms came up in the crate. They grew on what I threw away."
+            }
+          ]
+        },
+        {
+          "id": "first_harvest",
+          "title": "FIRST HARVEST",
+          "how": "Take the operator onto a known FIELD with SEEDS and a KNIFE or TOOL KIT: it becomes a GARDEN. Harvest the VEGETABLES when they are ripe.",
+          "check": {
+            "stat": "gardens_harvested",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "seeds",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "location_garden",
+            "material_seeds",
+            "material_vegetables"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Pulled the first cabbage. Kept the seeds. HALE never got this far."
+            }
+          ]
+        },
+        {
+          "id": "put_food_by",
+          "title": "PUT FOOD BY",
+          "how": "Make a FERMENTING JAR, give it a BACTERIA starter and VEGETABLES or MUSHROOMS: overnight they become PRESERVES that keep.",
+          "check": {
+            "stat": "jar_batches",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "bacteria",
+              "quantity": 1
+            }
+          ],
+          "see": [
+            "mechanism_fermenting_jar",
+            "material_preserves"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Jars on the shelf. Food that will still be food next month."
+            }
+          ]
+        },
+        {
+          "id": "dig_room",
+          "title": "DIG A ROOM",
+          "how": "Study METAL for the SHOVEL, make it and put it on the operator, then dig a ROOM: half a day of loud work, and a new table under the shelter.",
+          "check": {
+            "stat": "crafted_room",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "fiber",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "equipment_shovel",
+            "structure_room"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Dug a room into the earth under the shelter. More dark. More quiet."
+            }
+          ]
+        },
+        {
+          "id": "quiet_week",
+          "title": "A QUIET WEEK",
+          "how": "Three closed nights in a row: no trip on foot, no foraging or garden visit, no drone sent out, everyone fed and no culture starved.",
+          "check": {
+            "stat": "closed_nights_best",
+            "at_least": 3
+          },
+          "reward": [
+            {
+              "type": "dry_rations",
+              "quantity": 3
+            }
+          ],
+          "see": [],
+          "log": [
+            {
+              "author": "",
+              "text": "Three nights and the door stayed shut. Nothing came. Nothing needed to."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "BREAK THE WATCH",
+      "opened_log": [
+        {
+          "author": "",
+          "text": "The shelter keeps itself. Time to look at the tower."
+        }
+      ],
+      "goals": [
+        {
+          "id": "mantis",
+          "title": "BUILD A MANTIS",
+          "how": "An assault drone that fights with ATK. Its frame comes from the FACILITY.",
+          "check": {
+            "stat": "crafted_mantis_drone",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "power_unit",
+              "quantity": 100
+            }
+          ],
+          "see": [
+            "drone_mantis",
+            "location_facility"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Mantis built. Our first machine that fights."
+            }
+          ]
+        },
+        {
+          "id": "rifle",
+          "title": "ARM FOR THE TOWER",
+          "how": "Study the TOWER for the RIFLE pattern.",
+          "check": {
+            "stat": "crafted_rifle",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "metal",
+              "quantity": 3
+            }
+          ],
+          "see": [
+            "equipment_rifle",
+            "location_tower"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Rifle made from the tower pattern."
+            }
+          ]
+        },
+        {
+          "id": "watchers",
+          "title": "BREAK THE WATCH",
+          "how": "Surveillance drones hunt for signal. Defeat one.",
+          "check": {
+            "stat": "defeated_surveillance_drone",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "medicine",
+              "quantity": 2
+            }
+          ],
+          "see": [
+            "enemy_surveillance_drone"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "Surveillance drone down. No pilot inside. Only an old punched tape, very like ours."
+            }
+          ]
+        },
+        {
+          "id": "hold_out",
+          "title": "HOLD OUT",
+          "how": "Seven closed nights in a row. Before you go for the tower, the shelter must keep itself: food, medicine and its machines, with no help from the valley.",
+          "check": {
+            "stat": "closed_nights_best",
+            "at_least": 7
+          },
+          "reward": [
+            {
+              "type": "medicine",
+              "quantity": 2
+            }
+          ],
+          "see": [],
+          "log": [
+            {
+              "author": "",
+              "text": "A week sealed in. The shelter keeps itself. Now I can look north."
+            }
+          ]
+        },
+        {
+          "id": "warden",
+          "title": "FACE THE WARDEN",
+          "how": "While the WARDEN stands, the sky sees this valley. Prepare the operator, the animals and the drones, then defeat it.",
+          "check": {
+            "stat": "defeated_warden",
+            "at_least": 1
+          },
+          "reward": [
+            {
+              "type": "power_unit",
+              "quantity": 200
+            }
+          ],
+          "see": [
+            "enemy_warden",
+            "location_tower"
+          ],
+          "log": [
+            {
+              "author": "",
+              "text": "WARDEN down."
+            },
+            {
+              "author": "ARK",
+              "text": "No orbital scan over the valley since the WARDEN fell. Doctrine changed: preparing a deployment of many."
+            }
+          ],
+          "last": true
+        }
+      ]
+    }
+  ]
+}

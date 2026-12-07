@@ -34,30 +34,7 @@ const DEPLOY_ENTRIES := {
 const DEPLOY_ENTRY_DEFAULT := "Deployed. Shelter intact. Two drones in the cabinet."
 
 ## Lines written when a campaign goal is done. author "" = the operator.
-const GOAL_ENTRIES := {
-	"step_outside": [{"author": "", "text": "Went out on foot. Cold, wet, quiet. My tracks lead straight back to the door."}],
-	"drone_scan": [{"author": "", "text": "Butterfly back. A place charted without leaving a footprint."}],
-	"find_facility": [{"author": "", "text": "Found the old facility. Tanks, pipes, cold metal. HALE's notes said it was here."}],
-	"bring_home": [{"author": "", "text": "Spider back with salvage. Walked out and home on a tape I punched."}],
-	"learn_recipe": [{"author": "", "text": "First recipe worked out from what the drones found. Written down."}],
-	"growth_medium": [{"author": "", "text": "Growth medium made. Something can live here besides me."}],
-	"tank": [{"author": "", "text": "Tank built. It is warm. Warm things are seen."}],
-	"grow_food": [{"author": "", "text": "Rations out of the tank. Food that did not come from the Ark. The first week is over."}],
-	"make_medicine": [{"author": "", "text": "Made medicine from what grows here. I can feed myself and mend myself. Now I can stay."}],
-	"survive_visit": [{"author": "", "text": "Something came to the shelter and I won. Hands still shaking."}],
-	"arm": [{"author": "", "text": "Made a weapon. It hangs by the door."}],
-	"leaks": [{"author": "", "text": "Leak detector up. The needle moves when I work. Working in the dark now."}],
-	"tame": [{"author": "", "text": "The animal from the cage eats from my hand now. One more mouth, one more guard."}],
-	"map_area": [{"author": "", "text": "Six places on the map. The tower stands to the north. Not going near it yet."}],
-	"records": [{"author": "", "text": "Archive shelf built. Read HALE, ORSA, KASPAR and NIN all night. I am not the first to get this far."}],
-	"mantis": [{"author": "", "text": "Mantis built. Our first machine that fights."}],
-	"rifle": [{"author": "", "text": "Rifle made from the tower pattern."}],
-	"watchers": [{"author": "", "text": "Surveillance drone down. No pilot inside. Only an old punched tape, very like ours."}],
-	"warden": [
-		{"author": "", "text": "WARDEN down."},
-		{"author": "ARK", "text": "No orbital scan over the valley since the WARDEN fell. Doctrine changed: preparing a deployment of many."},
-	],
-}
+## The goals' logbook lines live with the goals, in resources/goals.json.
 
 static func deploy_text(profile_id: String) -> String:
 	return str(DEPLOY_ENTRIES.get(profile_id, DEPLOY_ENTRY_DEFAULT))

@@ -676,9 +676,10 @@ func _add_journal_links(entry: Dictionary, known: Dictionary, learned: Dictionar
 						seen.append("location_%s" % str(place_type))
 			links["SEEN AT"] = _journal_link_list(seen, known)
 	var goal_index := int(campaign.get("goal_index", 0)) if has_active_run() else -1
-	if goal_index >= 0 and goal_index < CampaignGoalsData.GOALS.size():
-		var goal: Dictionary = CampaignGoalsData.GOALS[goal_index]
-		if subject_key in Array(CampaignGoalsData.GOAL_SEE.get(str(goal.get("id", "")), [])):
+	var all_goals: Array = CampaignGoalsData.all_goals()
+	if goal_index >= 0 and goal_index < all_goals.size():
+		var goal: Dictionary = all_goals[goal_index]
+		if subject_key in Array(goal.get("see", [])):
 			links["GOAL"] = [{"key": CAMPAIGN_PAGE_KEY, "label": str(goal.get("title", "")), "known": true}]
 	for manual_title in ProgrammingManualData.SEE.keys():
 		if subject_key in Array(ProgrammingManualData.SEE[manual_title]):
@@ -702,12 +703,13 @@ func get_goal_see_links() -> Array:
 	if not has_active_run():
 		return []
 	var goal_index := int(campaign.get("goal_index", 0))
-	if goal_index < 0 or goal_index >= CampaignGoalsData.GOALS.size():
+	var all_goals: Array = CampaignGoalsData.all_goals()
+	if goal_index < 0 or goal_index >= all_goals.size():
 		return []
 	var known := {}
 	for journal_entry in journal_entries:
 		known[str(Dictionary(journal_entry).get("subject_key", ""))] = true
-	return _journal_link_list(Array(CampaignGoalsData.GOAL_SEE.get(str(Dictionary(CampaignGoalsData.GOALS[goal_index]).get("id", "")), [])), known)
+	return _journal_link_list(Array(Dictionary(all_goals[goal_index]).get("see", [])), known)
 
 func _journal_link_list(keys: Array, known: Dictionary) -> Array:
 	var result: Array = []
@@ -4944,7 +4946,7 @@ func _normalize_campaign(entry: Dictionary) -> Dictionary:
 	return {
 		"goals_version": CAMPAIGN_GOALS_VERSION,
 		"side_done": Array(entry.get("side_done", [])).duplicate(),
-		"goal_index": clampi(goal_index, 0, CampaignGoalsData.GOALS.size()),
+		"goal_index": clampi(goal_index, 0, CampaignGoalsData.all_goals().size()),
 		"stats": Dictionary(entry.get("stats", {})).duplicate(true),
 		"unread": bool(entry.get("unread", false)),
 		"log_year": int(entry.get("log_year", 0)),
@@ -4979,7 +4981,7 @@ func update_campaign() -> Array:
 	if campaign.is_empty():
 		campaign = _default_campaign()
 	var completed: Array = []
-	var goals: Array = CampaignGoalsData.GOALS
+	var goals: Array = CampaignGoalsData.all_goals()
 	while int(campaign.get("goal_index", 0)) < goals.size():
 		var goal: Dictionary = goals[int(campaign.get("goal_index", 0))]
 		if not _is_campaign_goal_done(goal):
@@ -4992,28 +4994,9 @@ func update_campaign() -> Array:
 		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
 		completed.append(goal.duplicate(true))
 		_ensure_story_deploy_entry()
-		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(str(goal.get("id", "")), [])):
+		for line_variant in Array(goal.get("log", [])):
 			var line: Dictionary = line_variant
 			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
-	# Optional goals: done whenever they hold, in any order.
-	var side_done: Array = Array(campaign.get("side_done", []))
-	for side_variant in CampaignGoalsData.SIDE_GOALS:
-		var side_goal: Dictionary = side_variant
-		var side_id := str(side_goal.get("id", ""))
-		if side_done.has(side_id) or not _is_campaign_goal_done(side_goal):
-			continue
-		for reward_variant in Array(side_goal.get("reward", [])):
-			var reward: Dictionary = reward_variant
-			_grant_material(str(reward.get("type", "")), int(reward.get("quantity", 1)))
-		side_done.append(side_id)
-		campaign["unread"] = true
-		campaign["done_unseen"] = int(campaign.get("done_unseen", 0)) + 1
-		completed.append(side_goal.duplicate(true))
-		_ensure_story_deploy_entry()
-		for line_variant in Array(StoryLogData.GOAL_ENTRIES.get(side_id, [])):
-			var line: Dictionary = line_variant
-			_add_story_entry(str(line.get("author", "")), str(line.get("text", "")))
-	campaign["side_done"] = side_done
 	if not completed.is_empty():
 		save_programmed_cartridges()
 		EventBus.outside_world_changed.emit()
@@ -5035,8 +5018,8 @@ func get_campaign_view() -> Dictionary:
 		campaign = _default_campaign()
 	return {
 		"goal_index": int(campaign.get("goal_index", 0)),
-		"goals": CampaignGoalsData.GOALS.duplicate(true),
-		"side_goals": CampaignGoalsData.SIDE_GOALS.duplicate(true),
+		"goals": CampaignGoalsData.all_goals(),
+		"side_goals": [],
 		"side_done": Array(campaign.get("side_done", [])).duplicate(),
 		"unread": bool(campaign.get("unread", false)),
 		"done_unseen": int(campaign.get("done_unseen", 0)),
