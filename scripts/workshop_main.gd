@@ -661,7 +661,20 @@ func _process(delta: float):
 	_campaign_check_cooldown -= delta
 	if _campaign_check_cooldown <= 0.0:
 		_campaign_check_cooldown = 1.0
-		for goal in GameState.update_campaign():
+		var act_before := GameState.get_current_act()
+		var ticked_goals := GameState.update_campaign()
+		var act_after := GameState.get_current_act()
+		if act_after != act_before:
+			# A new act opened: announce it above the JOURNAL.
+			_floating_announcements.append({
+				"position": Rect2(_table_journal_position, CARD_SIZE).get_center() + Vector2(0.0, -70.0),
+				"text": "ACT %d" % (act_after + 1),
+				"subtext": str(Dictionary(CampaignGoals.acts()[act_after]).get("title", "")),
+				"timer": DISCOVERY_BANNER_DURATION * 1.5,
+				"duration": DISCOVERY_BANNER_DURATION * 1.5,
+			})
+			EventBus.log_message.emit("ACT %d OPENS: %s" % [act_after + 1, str(Dictionary(CampaignGoals.acts()[act_after]).get("title", ""))])
+		for goal in ticked_goals:
 			EventBus.log_message.emit("GOAL DONE: %s. Reward: %s" % [str(goal.get("title", "")), CampaignGoals.reward_text(goal)])
 			_floating_announcements.append({
 				"position": Rect2(_table_journal_position, CARD_SIZE).get_center() + Vector2(0.0, -40.0),
@@ -4222,12 +4235,9 @@ func _get_current_journal_subject_key() -> String:
 	return str(_journal_nav.current_entry(_get_journal_display_entries()).get("subject_key", ""))
 
 func _get_journal_display_entries() -> Array:
-	var front_pages: Array = [_build_journal_goals_entry()]
+	var front_pages: Array = JournalPagesData.build_goals_pages()
 	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
 	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
-
-func _build_journal_goals_entry() -> Dictionary:
-	return JournalPagesData.build_goals_page()
 
 func _draw_run_end_overlay():
 	var overlay_rect := Rect2(Vector2.ZERO, size)

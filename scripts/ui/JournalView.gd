@@ -65,7 +65,7 @@ func _entries() -> Array:
 	var front_pages: Array = []
 	# In a run (the programming bench) the run's GOALS lead, as on the table.
 	if GameState.has_active_run():
-		front_pages.append(JournalPagesData.build_goals_page())
+		front_pages.append_array(JournalPagesData.build_goals_pages())
 	front_pages.append_array(JournalPagesData.build_logbook_pages(GameState.get_story_log_view()))
 	return JournalPagesData.assemble(front_pages, GameState.get_journal_display_entries())
 

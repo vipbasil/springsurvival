@@ -2,6 +2,7 @@ extends RefCounted
 
 class_name WorkshopOverlayRuntime
 
+const JournalPagesData := preload("res://scripts/ui/JournalPages.gd")
 const WorkshopArtData := preload("res://scripts/ui/WorkshopArt.gd")
 
 static func draw_storage_overlay(
@@ -178,12 +179,15 @@ static func draw_bot_log_overlay(
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(page_rect.position.x, page_rect.end.y - 18.0), "PAGE %d / %d" % [clamped_page_index + 1, page_count], HORIZONTAL_ALIGNMENT_CENTER, page_rect.size.x, font_size_card_meta + 2, steel_dark)
 	return result
 
-## GOALS: the current goal with how to do it and its reward on the left; the
-## campaign list on the right - done goals ticked, the next ones by title.
+## GOALS: one spread per opened act. Right page: the act's header and its
+## goals, done ones as one ticked line, open ones with a line of how; each row
+## can be clicked. Left page: the picked goal (or the act's first open one),
+## its how, its reward and what it is about.
 static func _draw_journal_goals_page(
 	canvas: Control,
 	left_page: Rect2,
 	right_page: Rect2,
+	nav: RefCounted,
 	entry: Dictionary,
 	panel_border: Color,
 	steel_dark: Color,
@@ -194,78 +198,76 @@ static func _draw_journal_goals_page(
 	font_size_card_meta: int,
 	wrap_text: Callable,
 	draw_outlined_text: Callable
-) -> void:
+) -> Array:
+	var hits: Array = []
 	var font := ThemeDB.fallback_font
-	var goals: Array = Array(entry.get("goals", []))
-	var current := int(entry.get("goal_index", 0))
 	var paper_hi := Color(0.96, 0.92, 0.84)
+	var rows: Array = Array(entry.get("rows", []))
+	var act_number := int(entry.get("act", 0)) + 1
+	var header := "ACT %d  ·  %s  ·  %d / %d" % [act_number, str(entry.get("act_title", "")), int(entry.get("done_count", 0)), int(entry.get("total", 0))]
+	if int(entry.get("parts", 1)) > 1:
+		header += "  ·  %d/%d" % [int(entry.get("part", 0)) + 1, int(entry.get("parts", 1))]
 	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), "GOALS", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, paper_hi)
-	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), "CAMPAIGN  %d / %d" % [mini(current, goals.size()), goals.size()], HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_banner, steel_dark, paper_hi)
+	draw_outlined_text.call(Vector2(right_page.position.x, right_page.position.y + 4.0), header, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_card_value + 2, steel_dark, paper_hi)
+	# The picked goal: nav.goal_pick if it is in this act, else the act's first open goal, else its last.
+	var picked := {}
+	var act_goals: Array = Array(entry.get("act_goals", rows))
+	for goal in act_goals:
+		if str(Dictionary(goal).get("id", "")) == str(nav.get("goal_pick")):
+			picked = Dictionary(goal)
+	if picked.is_empty():
+		for goal in act_goals:
+			if not bool(Dictionary(goal).get("done", false)) and not bool(Dictionary(goal).get("last", false)):
+				picked = Dictionary(goal)
+				break
+	if picked.is_empty():
+		for goal in act_goals:
+			if not bool(Dictionary(goal).get("done", false)):
+				picked = Dictionary(goal)
+				break
+	if picked.is_empty() and not act_goals.is_empty():
+		picked = Dictionary(act_goals[-1])
 	var y := left_page.position.y + 44.0
-	if current >= goals.size():
-		canvas.draw_string(font, Vector2(left_page.position.x, y), "Every goal is done.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_value + 2, steel_dark)
-	else:
-		var goal: Dictionary = Dictionary(goals[current])
-		canvas.draw_string(font, Vector2(left_page.position.x, y), "NOW  -  " + CampaignGoals.act_title(goal), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+	if not picked.is_empty():
+		var state := "DONE" if bool(picked.get("done", false)) else ("NOW" if str(Dictionary(entry.get("first_open", {})).get("id", "")) == str(picked.get("id", "")) else "OPEN")
+		canvas.draw_string(font, Vector2(left_page.position.x, y), "%s  -  ACT %d" % [state, act_number], HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
 		var card := Rect2(Vector2(left_page.position.x, y + 8.0), Vector2(left_page.size.x - 8.0, 0.0))
-		var how_lines := Array(wrap_text.call(str(goal.get("how", "")), card.size.x - 20.0, font_size_card_value + 1, 8))
+		var how_lines := Array(wrap_text.call(str(picked.get("how", "")), card.size.x - 20.0, font_size_card_value + 1, 8))
 		card.size.y = 44.0 + float(how_lines.size()) * 18.0 + 48.0
 		canvas.draw_rect(card, JN_PANEL)
-		canvas.draw_rect(Rect2(card.position, Vector2(4.0, card.size.y)), JN_OCHRE)
-		canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 26.0), str(goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_banner, steel_dark)
+		canvas.draw_rect(Rect2(card.position, Vector2(4.0, card.size.y)), JN_OCHRE if state != "DONE" else panel_border)
+		canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 26.0), str(picked.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_banner, steel_dark)
 		for line_index in range(how_lines.size()):
 			canvas.draw_string(font, Vector2(card.position.x + 10.0, card.position.y + 50.0 + float(line_index) * 18.0), str(how_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, steel_dark)
 		var reward_y := card.end.y - 16.0
 		canvas.draw_line(Vector2(card.position.x + 10.0, reward_y - 22.0), Vector2(card.end.x - 10.0, reward_y - 22.0), tape_shade, 1.0)
-		canvas.draw_string(font, Vector2(card.position.x + 10.0, reward_y), "REWARD  " + CampaignGoals.reward_text(goal), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, accent_dim)
-		# Optional goals still open, under the current one.
-		var side_y := card.end.y + 24.0
-		var side_done: Array = Array(entry.get("side_done", []))
-		for side_variant in Array(entry.get("side_goals", [])):
-			var side_goal: Dictionary = side_variant
-			if side_done.has(str(side_goal.get("id", ""))):
-				continue
-			canvas.draw_string(font, Vector2(left_page.position.x, side_y), "ALSO, IF YOU WANT:  " + str(side_goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
-			var side_lines := Array(wrap_text.call(str(side_goal.get("how", "")), left_page.size.x - 8.0, font_size_card_value, 3))
-			for side_line_index in range(side_lines.size()):
-				canvas.draw_string(font, Vector2(left_page.position.x, side_y + 18.0 + float(side_line_index) * 16.0), str(side_lines[side_line_index]), HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x - 8.0, font_size_card_value, Color(steel_dark, 0.75))
-			side_y += 26.0 + float(side_lines.size()) * 16.0
-	canvas.draw_string(font, Vector2(left_page.position.x, left_page.end.y - 10.0), "Goals tick themselves; rewards land on the table.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
-	# Campaign list: last done goals, the current one, then what comes next.
-	var row_height := 22.0
-	var max_rows := int((right_page.size.y - 44.0) / row_height)
-	var first := clampi(current - 4, 0, maxi(goals.size() - max_rows, 0))
+		canvas.draw_string(font, Vector2(card.position.x + 10.0, reward_y), "REWARD  " + CampaignGoals.reward_text(picked), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 20.0, font_size_card_value + 1, accent_dim)
+		hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, left_page.end.y - 84.0), left_page.end.x, "ABOUT", Array(picked.get("see_links", [])), panel_border, steel_dark, tape_shade, font_size_card_meta))
+	canvas.draw_string(font, Vector2(left_page.position.x, left_page.end.y - 10.0), "Any order inside an act; the next act opens when this one is done.", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_card_meta + 2, tape_shade)
+	# The act's rows.
 	var row_y := right_page.position.y + 40.0
-	var last_act := -1
-	var rows_used := 0
-	for goal_index in range(first, goals.size()):
-		var goal: Dictionary = Dictionary(goals[goal_index])
-		var goal_act := int(goal.get("act", -1))
-		if goal_act != last_act:
-			last_act = goal_act
-			if rows_used + 2 > max_rows:
-				break
-			canvas.draw_string(font, Vector2(right_page.position.x, row_y), CampaignGoals.act_title(goal), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x, font_size_card_meta + 2, accent_dim)
-			row_y += row_height
-			rows_used += 1
-		if rows_used >= max_rows:
-			break
-		rows_used += 1
+	for row_variant in rows:
+		var row: Dictionary = Dictionary(row_variant)
+		var done := bool(row.get("done", false))
+		var height: float = JournalPagesData.GOAL_ROW_DONE_H if done else JournalPagesData.GOAL_ROW_OPEN_H
+		var row_rect := Rect2(Vector2(right_page.position.x - 4.0, row_y - 15.0), Vector2(right_page.size.x - 4.0, height))
+		if str(row.get("id", "")) == str(picked.get("id", "")):
+			canvas.draw_rect(row_rect, JN_PANEL)
 		var box := Rect2(Vector2(right_page.position.x, row_y - 12.0), Vector2(13.0, 13.0))
-		var title := str(goal.get("title", ""))
-		if goal_index < current:
+		if done:
 			canvas.draw_rect(box, panel_border, false, 1.5)
 			canvas.draw_line(box.position + Vector2(2.0, 7.0), box.position + Vector2(5.5, 11.0), steel_dark, 2.0)
 			canvas.draw_line(box.position + Vector2(5.5, 11.0), box.position + Vector2(12.0, 1.0), steel_dark, 2.0)
-			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, tape_shade)
-		elif goal_index == current:
-			canvas.draw_rect(Rect2(Vector2(right_page.position.x - 4.0, row_y - 16.0), Vector2(right_page.size.x - 4.0, row_height)), JN_PANEL)
-			canvas.draw_rect(box, steel_dark, false, 2.0)
-			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value + 1, steel_dark)
+			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), str(row.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, tape_shade)
 		else:
-			canvas.draw_rect(box, tape_shade, false, 1.0)
-			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), title, HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value, Color(steel_dark, 0.55))
-		row_y += row_height
+			canvas.draw_rect(box, steel_dark, false, 2.0)
+			canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y), str(row.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_value + 1, steel_dark)
+			var how_line := Array(wrap_text.call(str(row.get("how", "")), right_page.size.x - 30.0, font_size_card_meta + 2, 1))
+			if not how_line.is_empty():
+				canvas.draw_string(font, Vector2(box.end.x + 8.0, row_y + 16.0), str(how_line[0]), HORIZONTAL_ALIGNMENT_LEFT, right_page.size.x - 30.0, font_size_card_meta + 2, Color(steel_dark, 0.65))
+		hits.append({"rect": row_rect, "action": "goal_pick", "arg": str(row.get("id", ""))})
+		row_y += height
+	return hits
 
 ## LOGBOOK: dated lines in order, left page then right page. The Ark's lines
 ## are in the accent ink; the current operator's lines are marked in the margin.
@@ -542,8 +544,7 @@ static func draw_journal_book(
 			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 			return hits
 		"goals":
-			_draw_journal_goals_page(canvas, left_page, right_page, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text)
-			hits.append_array(_draw_journal_chip_line(canvas, Vector2(left_page.position.x, left_page.end.y - 84.0), left_page.end.x, "ABOUT", Array(entry.get("see", [])), panel_border, steel_dark, tape_shade, font_size_card_meta))
+			hits.append_array(_draw_journal_goals_page(canvas, left_page, right_page, nav, entry, panel_border, steel_dark, tape_shade, accent_dim, font_size_banner, font_size_card_value, font_size_card_meta, wrap_text, draw_outlined_text))
 			_draw_journal_note(canvas, page_rect, nav, font_size_card_meta)
 			return hits
 		"now":
@@ -607,7 +608,8 @@ static func _draw_journal_now_page(canvas: Control, left_page: Rect2, right_page
 		var other: Dictionary = Dictionary(other_variant)
 		var kind := str(other.get("subject_kind", ""))
 		if kind == "goals":
-			goals_entry = other
+			if goals_entry.is_empty() or bool(other.get("current", false)):
+				goals_entry = other
 			continue
 		if kind in ["now", "manual", "logbook"] or bool(other.get("locked", false)):
 			continue
@@ -626,22 +628,17 @@ static func _draw_journal_now_page(canvas: Control, left_page: Rect2, right_page
 	draw_outlined_text.call(Vector2(left_page.position.x, left_page.position.y + 4.0), "NOW", HORIZONTAL_ALIGNMENT_LEFT, left_page.size.x, font_size_banner, steel_dark, JOURNAL_PAPER_HI)
 	var y := left_page.position.y + 30.0
 	if not goals_entry.is_empty():
-		var goals: Array = Array(goals_entry.get("goals", []))
-		var goal_index := int(goals_entry.get("goal_index", 0))
+		var goal: Dictionary = Dictionary(goals_entry.get("first_open", {}))
 		var box := Rect2(Vector2(left_page.position.x, y), Vector2(left_page.size.x - 8.0, 150.0))
 		canvas.draw_rect(box, JN_PANEL)
-		if goal_index < goals.size():
-			var goal: Dictionary = Dictionary(goals[goal_index])
-			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 16.0), "GOAL  %d / %d" % [goal_index + 1, goals.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_card_meta + 2, tape_shade)
+		if not goal.is_empty():
+			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 16.0), CampaignGoals.act_title(goal), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 100.0, font_size_card_meta + 2, tape_shade)
 			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 34.0), str(goal.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_value + 4, steel_dark)
 			var how_lines := Array(wrap_text.call(str(goal.get("how", "")), box.size.x - 20.0, font_size_card_meta + 3, 5))
 			for line_index in range(how_lines.size()):
 				canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 52.0 + float(line_index) * 13.0), str(how_lines[line_index]), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_meta + 3, steel_dark)
-			var next_titles: Array = []
-			for next_index in range(goal_index + 1, mini(goal_index + 3, goals.size())):
-				next_titles.append(str(Dictionary(goals[next_index]).get("title", "")))
-			if not next_titles.is_empty():
-				canvas.draw_string(font, Vector2(box.position.x + 10.0, box.end.y - 10.0), "NEXT: " + "  ·  ".join(next_titles), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_meta + 2, tape_shade)
+			var open_left := int(goals_entry.get("total", 0)) - int(goals_entry.get("done_count", 0))
+			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.end.y - 10.0), "%d goal%s of this act still open, in any order" % [open_left, "" if open_left == 1 else "s"], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_meta + 2, tape_shade)
 		else:
 			canvas.draw_string(font, Vector2(box.position.x + 10.0, box.position.y + 34.0), "Every goal is done.", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 20.0, font_size_card_value + 2, steel_dark)
 		var all_goals := Rect2(Vector2(box.end.x - 78.0, box.position.y + 6.0), Vector2(72.0, 18.0))
@@ -1063,6 +1060,9 @@ static func apply_journal_hit(nav: RefCounted, hit: Dictionary, entries: Array) 
 			nav.step(entries, 1)
 		"tab":
 			nav.open_section(str(hit.get("arg", "")))
+			nav.goal_pick = ""
+		"goal_pick":
+			nav.goal_pick = str(hit.get("arg", ""))
 		"open":
 			nav.open_subject(entries, str(hit.get("arg", "")))
 		"filter":
