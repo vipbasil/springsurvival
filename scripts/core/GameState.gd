@@ -7004,17 +7004,24 @@ func _load_enemy_loot_catalog():
 		return
 	enemy_loot_catalog = Dictionary(parsed)
 
+## A subject's recipes, the ones filed under it first: studying METAL teaches
+## the SHOVEL before the long list of things made with metal.
 func _get_loaded_research_recipes(subject_key: String) -> Array:
-	var loaded: Array = []
+	var own: Array = []
+	var related: Array = []
 	if subject_key.is_empty() or recipe_catalog.is_empty():
-		return loaded
+		return own
 	for recipe_variant in _get_all_loaded_research_recipes():
 		if typeof(recipe_variant) != TYPE_DICTIONARY:
 			continue
 		var recipe: Dictionary = Dictionary(recipe_variant)
-		if subject_key in _get_recipe_related_subject_keys(recipe):
-			loaded.append(recipe.duplicate(true))
-	return loaded
+		if not subject_key in _get_recipe_related_subject_keys(recipe):
+			continue
+		if str(recipe.get("subject_key", "")) == subject_key:
+			own.append(recipe.duplicate(true))
+		else:
+			related.append(recipe.duplicate(true))
+	return own + related
 
 func _get_loaded_enemy_loot_table(enemy_type: String) -> Array:
 	if enemy_loot_catalog.is_empty():
