@@ -19,6 +19,18 @@
 - Web build keeps working (user:// on the web is IndexedDB; only `FileAccess`/`DirAccess` calls already used by the game may be relied on, plus `DirAccess.rename_absolute`/`copy_absolute`).
 - Branch `rework-safety-net`; one commit per task; merge only when the owner says so.
 
+## Plan review (Astra + Fable, 2026-12-07) — folded in, binding for the builder
+
+1. **Archive guard.** `archive_damaged` like `run_damaged`: when `ark_archive.json` and its `.bak` both fail, the bad file is moved aside to `ark_archive.damaged_<stamp>.json` (kept, never deleted) before the archive is written again, and a log line says so. A test covers it.
+2. **Damage flags.** `continue_run` failure sets `active_run_id = ""`. `run_damaged` is cleared at the top of every `load_programmed_cartridges` and in `deploy_new_run`. Test: damaged A → deploy B → B saves and continues.
+3. **Isolation.** `tests/run.sh` creates an absolute temp folder (`mktemp -d`) per test and passes it as `LASTSPRING_SAVE_ROOT` (absolute path, ending in `/`); every test file starts by failing immediately if `GameState.SAVE_ROOT == "user://"`. The runner never deletes anything under the real `user://`.
+4. **Backup rotation.** `SaveStore.write(path, data, rotate_backup: bool = false)`: the current main file is copied to `.bak` only when `rotate_backup` is true **and** the main file parses as a JSON object. GameState rotates once per successful load or deploy (first save after it), not on every save. No re-read after writing: check `FileAccess.get_error()` and that the file length equals the written length.
+5. **Missing main, backup present.** `SaveStore.read()` falls back to `.bak` when the main file is missing too. `continue_run` and `get_saved_runs` treat a run with only a `.bak` as present. `get_saved_runs` returns damaged runs with `"status": "damaged"` instead of hiding them (the Ark card shows DAMAGED; continuing it gives "Deployment failed."). `shred_run` and `wipe_ark_archive` move `.bak`/`.tmp` siblings with the main file.
+6. **Write failures propagate.** `_migrate_legacy_save` renames the legacy file only after its writes succeed; `deploy_new_run` returns "" if the first save fails.
+7. **Runner.** Portable per-test time limit (background process + kill after 180 s); a missing `FAILS:` line counts as a failure.
+8. **RNG test.** Compare what is deterministic (valley site types/positions, visitor types, loot types) — never ids built from the clock; seeded scenarios use different operator profiles so run files do not collide within one second.
+9. **CI.** `mkdir -p build/web` before the export.
+
 ## Review Focus
 
 - An interrupted write (crash between writing the temp file and replacing the save) — expected: the previous save (or its `.bak`) still loads. → Task 2 test `interrupted_write_keeps_old_save`.
