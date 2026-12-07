@@ -40,6 +40,11 @@ const ARCHIVE_VERSION := 1
 ## True while the active run's file (and its .bak) cannot be read: nothing is
 ## saved over it. Cleared on every load and every new deployment.
 var run_damaged := false
+## All game-rule randomness (#23): tests seed it for repeatable runs.
+var rng := RandomNumberGenerator.new()
+
+func seed_rng(seed_value: int) -> void:
+	rng.seed = seed_value
 ## True while ark_archive.json (and its .bak) cannot be read: the damaged file
 ## is moved aside before a new archive is written.
 var archive_damaged := false
@@ -200,6 +205,7 @@ static var EQUIPMENT_TYPE_SPECS: Dictionary = BalanceData.table("equipment.types
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
 func _ready():
+	rng.randomize()
 	_load_recipe_catalog()
 	_load_enemy_loot_catalog()
 	_migrate_legacy_save()
@@ -1113,7 +1119,7 @@ func save_programmed_cartridge(label: String, rows: Array) -> Dictionary:
 
 	var normalized_rows := _duplicate_rows(rows)
 	var cartridge := {
-		"id": str(Time.get_unix_time_from_system()) + "_" + str(randi()),
+		"id": str(Time.get_unix_time_from_system()) + "_" + str(rng.randi()),
 		"label": trimmed_label,
 		"rows": normalized_rows,
 		"slot_index": programmed_cartridges.size(),
@@ -3002,7 +3008,7 @@ func resolve_enemy_cage_capture(cage_id: String, enemy_id: String) -> Dictionary
 	var success_chance := clampf(float(capture.base) + float(operator_energy) * float(capture.per_energy) - float(enemy_hp) * float(capture.per_enemy_hp) - float(enemy_attack) * float(capture.per_enemy_attack), float(capture.min), float(capture.max))
 	if get_operator_specialization() == "military":
 		success_chance = clampf(success_chance + float(capture.military_bonus), float(capture.min), float(capture.military_max))
-	if randf() <= success_chance:
+	if rng.randf() <= success_chance:
 		var capture_result := capture_enemy_in_cage(cage_id, enemy_id)
 		capture_result["success"] = true
 		capture_result["chance"] = success_chance
@@ -3054,7 +3060,7 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 		removed_material = true
 	else:
 		material_cards[material_index]["quantity"] = quantity
-	if randf() <= success_chance:
+	if rng.randf() <= success_chance:
 		cage_card["captive_enemy"] = {}
 		crafted_cards[cage_index] = cage_card
 		var dog_entry := {
@@ -3515,8 +3521,8 @@ func study_journal_subject_step(subject: Dictionary) -> Dictionary:
 		accident_chance = 0.0
 	elif _is_operator_specialist_for(kind, type):
 		accident_chance *= BalanceData.num("specializations.specialist_accident_factor")
-	if accident_chance > 0.0 and randf() < accident_chance:
-		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
+	if accident_chance > 0.0 and rng.randf() < accident_chance:
+		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and rng.randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
 		var penalty := _apply_operator_research_penalty(0, hp_loss)
 		accident = {"text": str(STUDY_ACCIDENT_TEXT.get(kind, "something went wrong")), "hp_loss": int(penalty.get("hp_loss", hp_loss)), "collapsed": bool(penalty.get("collapsed", false))}
 	if int(operator_state.get("energy", 0)) <= 0 and str(operator_state.get("status", "")) != "dead":
@@ -3973,7 +3979,7 @@ func resolve_operator_scan() -> Dictionary:
 	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
 	bump_campaign_stat("operator_trips")
 	var found := {}
-	var roll := randf()
+	var roll := rng.randf()
 	for find_variant in OPERATOR_TRIP_FINDS:
 		var find: Dictionary = find_variant
 		var chance := float(find.get("chance", 0.0))
@@ -3985,22 +3991,22 @@ func resolve_operator_scan() -> Dictionary:
 	var result := {"kind": "nothing"}
 	var shelter := get_shelter_position()
 	var follower := {}
-	if randf() < OPERATOR_TRIP_ENEMY_CHANCE:
+	if rng.randf() < OPERATOR_TRIP_ENEMY_CHANCE:
 		var inhabited: Array = []
 		for site_variant in _sites_within(shelter, OPERATOR_WALK_RADIUS, true) + _sites_within(shelter, OPERATOR_WALK_RADIUS, false):
 			var site: Dictionary = site_variant
 			if int(site.get("residents", 0)) > 0:
 				inhabited.append(site)
 		if not inhabited.is_empty():
-			var home: Dictionary = inhabited[randi() % inhabited.size()]
+			var home: Dictionary = inhabited[rng.randi() % inhabited.size()]
 			follower = _take_site_resident(str(home.get("id", "")), "operator_trip:%s" % str(home.get("id", "")))
 	if not follower.is_empty():
 		enemy_cards.append(follower)
 		result = {"kind": "enemy", "card": follower.duplicate(true)}
 	else:
 		var unknown := _sites_within(shelter, OPERATOR_WALK_RADIUS, false)
-		if not unknown.is_empty() and randf() < OPERATOR_TRIP_PLACE_CHANCE:
-			var site: Dictionary = unknown[randi() % unknown.size()]
+		if not unknown.is_empty() and rng.randf() < OPERATOR_TRIP_PLACE_CHANCE:
+			var site: Dictionary = unknown[rng.randi() % unknown.size()]
 			var location_card := _site_card(site, "operator_scan", 2)
 			location_cards.append(location_card)
 			_mark_site_discovered(str(site.get("id", "")))
@@ -4396,7 +4402,7 @@ func _build_enemy_scan_card(source: String = "operator_scan") -> Dictionary:
 	if get_day() < STRONG_VISITOR_MIN_DAY:
 		for strong_type in STRONG_RESIDENTS:
 			enemy_types.erase(strong_type)
-	var enemy_type: String = str(enemy_types[randi() % enemy_types.size()])
+	var enemy_type: String = str(enemy_types[rng.randi() % enemy_types.size()])
 	return _build_enemy_card_for_type(enemy_type, source)
 
 func _build_enemy_drop_card(enemy_type: String) -> Dictionary:
@@ -4435,7 +4441,7 @@ func _build_enemy_drop_card(enemy_type: String) -> Dictionary:
 		"id": "material_%d_%d" % [int(Time.get_unix_time_from_system()), material_cards.size()],
 		"type": material_type,
 		"display_name": material_type.replace("_", " ").capitalize(),
-		"quantity": randi_range(quantity_min, quantity_max),
+		"quantity": rng.randi_range(quantity_min, quantity_max),
 		"source_enemy_type": enemy_type,
 	}
 
@@ -4453,7 +4459,7 @@ func _roll_weighted_material_drop_entry(drop_table: Array) -> Dictionary:
 		total_weight += maxi(int(entry.get("weight", 0)), 0)
 	if total_weight <= 0:
 		return {}
-	var roll := randi_range(1, total_weight)
+	var roll := rng.randi_range(1, total_weight)
 	var running_weight := 0
 	for entry in drop_table:
 		if typeof(entry) != TYPE_DICTIONARY:
@@ -4470,15 +4476,15 @@ func _generate_random_location_position() -> Vector2:
 		occupied[_serialize_vector(_vector_from_variant(location_card.get("position", {}), Vector2.ZERO))] = true
 	for _attempt in range(128):
 		var candidate := Vector2(
-			randi_range(0, int(grid_size.x) - 1),
-			randi_range(0, int(grid_size.y) - 1)
+			rng.randi_range(0, int(grid_size.x) - 1),
+			rng.randi_range(0, int(grid_size.y) - 1)
 		)
 		if occupied.has(_serialize_vector(candidate)):
 			continue
 		return candidate
 	return Vector2(
-		randi_range(0, int(grid_size.x) - 1),
-		randi_range(0, int(grid_size.y) - 1)
+		rng.randi_range(0, int(grid_size.x) - 1),
+		rng.randi_range(0, int(grid_size.y) - 1)
 	)
 
 func _apply_operator_loss(loss: int, cause: String = ""):
@@ -5334,7 +5340,7 @@ func _roll_night_visitor() -> Dictionary:
 			strongest_amount = weighted
 			strongest = str(channel)
 	chance = clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
-	if strongest.is_empty() or randf() >= chance:
+	if strongest.is_empty() or rng.randf() >= chance:
 		return {}
 	var capped := {}
 	for channel in day_leaks.keys():
@@ -5390,7 +5396,7 @@ static var MOULD_NIGHTS: int = BalanceData.count("illness.mould_nights")
 var illness_roll_override := -1.0
 
 func _illness_roll() -> float:
-	return illness_roll_override if illness_roll_override >= 0.0 else randf()
+	return illness_roll_override if illness_roll_override >= 0.0 else rng.randf()
 
 func is_operator_sick() -> bool:
 	return bool(operator_state.get("sick", false))
@@ -5938,7 +5944,7 @@ func _queue_butterfly_scan_findings(state: Dictionary):
 		var distance := _site_position(site).distance_to(center)
 		if distance > BUTTERFLY_SCAN_RADIUS:
 			continue
-		if randf() >= butterfly_scan_chance(distance):
+		if rng.randf() >= butterfly_scan_chance(distance):
 			continue
 		pending_cards.append(_site_card(site, "butterfly_scan", 1))
 	state["pending_location_cards"] = pending_cards
@@ -5960,7 +5966,7 @@ func _ensure_valley() -> Array:
 			"display_name": str(card.get("display_name", "")),
 			"image_seed": int(card.get("image_seed", 0)),
 		})
-	var raw := ValleyRulesData.generate(randi(), grid_size, get_shelter_position(), keep)
+	var raw := ValleyRulesData.generate(rng.randi(), grid_size, get_shelter_position(), keep)
 	for entry_variant in raw:
 		var entry: Dictionary = entry_variant
 		var site_type := str(entry.get("type", "field"))
@@ -5971,7 +5977,7 @@ func _ensure_valley() -> Array:
 			site_name = _generate_markov_name(LOCATION_NAME_CORPUS, true)
 		var site_seed := int(entry.get("image_seed", 0))
 		if site_seed == 0:
-			site_seed = randi()
+			site_seed = rng.randi()
 		var residents := int(ValleyRulesData.RESIDENTS.get(site_type, 1))
 		valley_sites.append({
 			"id": site_id if not site_id.is_empty() else "site_%d_%d" % [int(position.x), int(position.y)],
@@ -6232,7 +6238,7 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 	var success_chance := clampf(base_chance - attempt_penalty, float(scavenge.min_chance), float(scavenge.max_chance))
 	if forced_chance >= 0.0:
 		success_chance = forced_chance
-	if randf() > success_chance:
+	if rng.randf() > success_chance:
 		return {}
 	var drop_entry := _roll_weighted_material_drop_entry(drop_table)
 	if drop_entry.is_empty():
@@ -6274,7 +6280,7 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 		"kind": "material",
 		"type": material_type,
 		"display_name": material_type.replace("_", " ").capitalize(),
-		"quantity": randi_range(quantity_min, quantity_max),
+		"quantity": rng.randi_range(quantity_min, quantity_max),
 		"source_location_type": location_type,
 	}
 
@@ -6282,7 +6288,7 @@ func _roll_location_encounter_card(location_type: String, location_id: String, b
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(location_type, {}))
 	if encounter_def.is_empty():
 		return {}
-	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
+	if rng.randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
 		return {}
 	if _find_site_index(location_id) >= 0:
 		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
@@ -6651,7 +6657,7 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"id": str(entry.get("id", "")),
 			"type": location_type,
 			"display_name": str(entry.get("display_name", _default_location_display_name(location_type))),
-			"image_seed": int(entry.get("image_seed", entry.get("seed", randi()))),
+			"image_seed": int(entry.get("image_seed", entry.get("seed", rng.randi()))),
 			"position": _serialize_vector(_vector_from_variant(entry.get("position", {}), Vector2.ZERO)),
 			"survey_level": maxi(int(entry.get("survey_level", 1)), 1),
 			"source": str(entry.get("source", "operator_scan")),
@@ -8358,7 +8364,7 @@ func _get_enemy_type_definition(enemy_type: String) -> Dictionary:
 
 func _generate_markov_name(corpus: Array, allow_two_words: bool) -> String:
 	var base_name := _generate_markov_token(corpus)
-	if allow_two_words and randf() < 0.28:
+	if allow_two_words and rng.randf() < 0.28:
 		return "%s %s" % [base_name, _generate_markov_token(corpus)]
 	return base_name
 
@@ -8385,7 +8391,7 @@ func _generate_markov_token(corpus: Array) -> String:
 		var options: Array = starters if current == "^" else chain.get(current, [])
 		if options.is_empty():
 			break
-		var next_char := str(options[randi() % options.size()])
+		var next_char := str(options[rng.randi() % options.size()])
 		if next_char == "$":
 			if token.length() >= min_length:
 				break
