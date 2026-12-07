@@ -292,3 +292,13 @@ These systems are partially defined but not fully live yet:
   - visual language
 - [CARD_UX.md](/Users/vasilibraga/springsurvival/CARD_UX.md)
   - card UI notes
+
+## Tests
+
+Headless tests live in `tests/` (see `tests/README.md`):
+
+```sh
+GODOT=/path/to/godot tests/run.sh
+```
+
+They run with their own temporary save folder and never touch real saves.

@@ -27,10 +27,13 @@ const START_FACING := "north"
 const SHELTER_MARKER := "shelter"
 # Saves: one file per deployment in RUNS_DIR. ARK_ARCHIVE_PATH holds what the
 # Ark keeps across deployments: the journal and the fallen operators.
-const RUNS_DIR := "user://runs"
-const RUN_BACKUP_DIR := "user://runs/backup"
-const ARK_ARCHIVE_PATH := "user://ark_archive.json"
-const LEGACY_SAVE_PATH := "user://programmed_cartridges.json"
+# SAVE_ROOT is user:// for players; tests/run.sh points it at a temporary
+# folder (LASTSPRING_SAVE_ROOT, ending in "/") so tests never touch real saves.
+static var SAVE_ROOT: String = OS.get_environment("LASTSPRING_SAVE_ROOT") if not OS.get_environment("LASTSPRING_SAVE_ROOT").is_empty() else "user://"
+static var RUNS_DIR: String = SAVE_ROOT + "runs"
+static var RUN_BACKUP_DIR: String = SAVE_ROOT + "runs/backup"
+static var ARK_ARCHIVE_PATH: String = SAVE_ROOT + "ark_archive.json"
+static var LEGACY_SAVE_PATH: String = SAVE_ROOT + "programmed_cartridges.json"
 static var PROGRAMMED_CARTRIDGE_CAPACITY: int = BalanceData.count("tapes.programmed_capacity")
 static var BLANK_CARTRIDGE_SLOT_COUNT: int = BalanceData.count("tapes.blank_slots")
 static var BOT_POWER_CAPACITY: int = BalanceData.count("drones.power_capacity")
@@ -361,7 +364,7 @@ func shred_run(run_id: String) -> bool:
 	_save_ark_archive()
 	return true
 
-const ARCHIVE_BACKUP_DIR := "user://backup"
+static var ARCHIVE_BACKUP_DIR: String = SAVE_ROOT + "backup"
 
 ## A fresh campaign: the Ark archive (journal, logbook, fallen) and every
 ## deployment move to ARCHIVE_BACKUP_DIR/archive_<time>, never deleted.
