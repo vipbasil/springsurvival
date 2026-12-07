@@ -559,8 +559,12 @@ func _save_ark_archive() -> void:
 	_ark_archive_journal = journal_entries.duplicate(true)
 	_ark_archive_loaded = true
 	if archive_damaged:
-		var kept := SaveStoreData.move_aside(ARK_ARCHIVE_PATH, "damaged")
-		push_warning("Damaged Ark archive kept as %s" % kept)
+		if FileAccess.file_exists(ARK_ARCHIVE_PATH):
+			var kept := SaveStoreData.move_aside(ARK_ARCHIVE_PATH, "damaged")
+			if kept.is_empty():
+				push_error("Damaged Ark archive could not be moved aside: not overwriting it.")
+				return
+			push_warning("Damaged Ark archive kept as %s" % kept)
 		archive_damaged = false
 	var result := SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}, not _archive_backup_rotated)
 	if bool(result.get("ok", false)):
@@ -590,11 +594,13 @@ func _migrate_legacy_save() -> void:
 		meta["deployed_at"] = modified_iso
 	meta["last_played"] = modified_iso
 	data["run_meta"] = meta
-	# The legacy file is retired only once its copies are safely written.
-	if not bool(SaveStoreData.write(_get_run_save_path(run_id), data).get("ok", false)):
-		push_error("Legacy save not migrated: could not write the run file.")
-		return
-	if not FileAccess.file_exists(ARK_ARCHIVE_PATH):
+	# The legacy file is retired only once its copies are safely written, and
+	# a run already there (a retry after a failed rename) is never overwritten.
+	if not SaveStoreData.exists(_get_run_save_path(run_id)):
+		if not bool(SaveStoreData.write(_get_run_save_path(run_id), data).get("ok", false)):
+			push_error("Legacy save not migrated: could not write the run file.")
+			return
+	if not SaveStoreData.exists(ARK_ARCHIVE_PATH):
 		if not bool(SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}).get("ok", false)):
 			push_error("Legacy save not migrated: could not write the archive.")
 			return
@@ -4056,6 +4062,12 @@ func load_programmed_cartridges():
 		return
 	if bool(read_result.get("from_backup", false)):
 		push_warning("Run %s was damaged: loaded its .bak instead." % active_run_id)
+	var load_problem := _save_load_problem(Dictionary(read_result.get("data", {})))
+	if not load_problem.is_empty():
+		run_damaged = true
+		push_warning("Run %s not loaded (%s): it will not be overwritten." % [active_run_id, load_problem])
+		_refresh_bot_predictions()
+		return
 	_rotate_run_backup = true
 	var parsed: Variant = read_result.get("data", {})
 
@@ -4206,6 +4218,28 @@ func load_programmed_cartridges():
 	if normalized_bot_states or normalized_legacy_power_units or normalized_legacy_table_cards:
 		save_programmed_cartridges()
 	EventBus.operator_state_changed.emit(get_operator_state())
+
+## The top-level keys of a run save and their types: a save whose keys have
+## other types (or that comes from a newer version of the game) is not loaded.
+const SAVE_KEY_TYPES := {
+	"cartridges": TYPE_ARRAY, "blank_cartridge_slots": TYPE_ARRAY, "power_unit_slots": TYPE_ARRAY,
+	"bot_loadouts": TYPE_ARRAY, "outside_objects": TYPE_ARRAY, "location_cards": TYPE_ARRAY,
+	"valley_sites": TYPE_ARRAY, "enemy_cards": TYPE_ARRAY, "dog_cards": TYPE_ARRAY,
+	"material_cards": TYPE_ARRAY, "blueprint_cards": TYPE_ARRAY, "crafted_cards": TYPE_ARRAY,
+	"structure_cards": TYPE_ARRAY, "mechanism_cards": TYPE_ARRAY, "equipment_cards": TYPE_ARRAY,
+	"journal_entries": TYPE_ARRAY, "shelter_leaks": TYPE_DICTIONARY, "campaign": TYPE_DICTIONARY,
+	"workshop_layout": TYPE_DICTIONARY, "card_rooms": TYPE_DICTIONARY, "operator_state": TYPE_DICTIONARY,
+	"run_meta": TYPE_DICTIONARY,
+}
+
+## Why a run save cannot be loaded safely, or "".
+func _save_load_problem(data: Dictionary) -> String:
+	if int(data.get("save_version", 1)) > SAVE_VERSION:
+		return "made by a newer version of the game (save_version %d)" % int(data.get("save_version", 1))
+	for key in SAVE_KEY_TYPES.keys():
+		if data.has(key) and typeof(data[key]) != int(SAVE_KEY_TYPES[key]):
+			return "\"%s\" has the wrong type" % key
+	return ""
 
 ## Saves the whole run (and the Ark archive). Returns false when nothing was
 ## written: no active run, a damaged run (never overwritten), or a failed write.

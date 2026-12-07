@@ -8,6 +8,10 @@ func check(label: String, ok: bool, detail: String = "") -> void:
 func listing(dir: String) -> Array:
 	return Array(DirAccess.get_files_at(dir)) if DirAccess.dir_exists_absolute(dir) else []
 func _initialize() -> void:
+	if str(root.get_node("GameState").get("SAVE_ROOT")) == "user://":
+		print("FAILS: 1  (refusing to run against real saves: use tests/run.sh)")
+		quit()
+		return
 	await process_frame
 	var gs = root.get_node("GameState")
 	var env := OS.get_environment("LASTSPRING_SAVE_ROOT")

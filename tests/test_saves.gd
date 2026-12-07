@@ -96,5 +96,31 @@ func _initialize() -> void:
 		if f.begins_with("ark_archive.damaged_") and FileAccess.get_file_as_string(gs.SAVE_ROOT + f) == "{broken archive": aside = true
 	check("a damaged archive is kept aside before a new one is written", aside)
 	check("... and a valid archive exists again", typeof(parsed(gs.ARK_ARCHIVE_PATH)) == TYPE_DICTIONARY)
+	# wrong_shape_object_is_damaged: an object whose keys have the wrong types
+	var d: String = gs.deploy_new_run("vega")
+	var path_d: String = gs._get_run_save_path(d)
+	put(path_d, '{"cartridges": "oops", "material_cards": 5}')
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path_d + ".bak"))
+	check("wrong-shape save: continue fails", not gs.continue_run(d))
+	gs.save_programmed_cartridges()
+	check("... and it is not overwritten", text_of(path_d) == '{"cartridges": "oops", "material_cards": 5}')
+	# newer_version_is_not_downgraded
+	var e: String = gs.deploy_new_run("mira")
+	var path_e: String = gs._get_run_save_path(e)
+	var newer := Dictionary(parsed(path_e))
+	newer["save_version"] = 99
+	newer["from_the_future"] = true
+	put(path_e, JSON.stringify(newer))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path_e + ".bak"))
+	check("a save from a newer version is not loaded", not gs.continue_run(e))
+	gs.save_programmed_cartridges()
+	check("... and keeps its version and keys", int(Dictionary(parsed(path_e)).get("save_version", 0)) == 99 and Dictionary(parsed(path_e)).has("from_the_future"))
+	# legacy_migration_never_overwrites_a_run
+	put(gs.LEGACY_SAVE_PATH, JSON.stringify({"operator_state": {"profile_id": "lera"}, "run_meta": {}}))
+	var stamp_iso := Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(gs.LEGACY_SAVE_PATH))
+	var legacy_id := "lera_%s" % stamp_iso.replace(":", "").replace("-", "").replace("T", "_")
+	put(gs._get_run_save_path(legacy_id), '{"save_version": 2, "played_since": true}')
+	gs._migrate_legacy_save()
+	check("a retried legacy migration leaves the existing run alone", Dictionary(parsed(gs._get_run_save_path(legacy_id))).has("played_since"))
 	print("FAILS: %d" % fails)
 	quit()

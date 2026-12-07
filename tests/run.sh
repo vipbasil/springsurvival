@@ -26,10 +26,15 @@ for name in $names; do
 	fails=$(grep -E '^FAIL ' "$log" | head -5)
 	echo "$name: ${line:-NO FAILS LINE} $err"
 	[ -n "$fails" ] && echo "$fails"
+	ok=1
 	case "$line" in
-		"FAILS: 0"|"FAILS 0") [ -z "$err" ] || bad=1 ;;
-		*) bad=1 ;;
+		"FAILS: 0"|"FAILS 0") [ -z "$err" ] || ok=0 ;;
+		*) ok=0 ;;
 	esac
+	if [ "$ok" -eq 0 ]; then
+		bad=1
+		echo "----- $name: full log -----"; cat "$log"; echo "----- end of $name -----"
+	fi
 	rm -rf "$root"
 done
 exit $bad
