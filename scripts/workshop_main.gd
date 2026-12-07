@@ -171,6 +171,8 @@ var _floating_numbers := []
 var _floating_announcements := []
 ## Feedback bubbles (one per card): {key, anchor, title, text, kind, timer, box}.
 var _bubbles: Array = []
+## Set when a click closed the journal or a panel: its release is eaten too.
+var _swallow_release := false
 const BUBBLE_DURATION := 4.0
 var _journal_open := false
 ## Day timer: Space pauses, the speed button cycles x1/x2/x3. Time also stops
@@ -2242,6 +2244,8 @@ func _parse_material_requirement(part: String) -> Dictionary:
 	}
 
 func _input(event: InputEvent):
+	# An open book or panel takes every click and key, including the one that
+	# closes it: nothing may fall through onto the table underneath.
 	if _journal_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var modal_click: InputEventMouseButton = event
@@ -2250,18 +2254,32 @@ func _input(event: InputEvent):
 		elif event is InputEventKey and event.pressed and not event.echo:
 			_handle_journal_key(event as InputEventKey)
 			queue_redraw()
+		if event is InputEventMouseButton or event is InputEventKey:
+			get_viewport().set_input_as_handled()
+			_swallow_release = event is InputEventMouseButton and event.pressed
 		return
 	if _bot_log_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var log_click: InputEventMouseButton = event
 			_handle_bot_log_modal_click(log_click.position)
 			queue_redraw()
+		if event is InputEventMouseButton:
+			get_viewport().set_input_as_handled()
+			_swallow_release = event.pressed
 		return
 	if _storage_open:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var storage_click: InputEventMouseButton = event
 			_handle_storage_modal_click(storage_click.position)
 			queue_redraw()
+		if event is InputEventMouseButton:
+			get_viewport().set_input_as_handled()
+			_swallow_release = event.pressed
+		return
+	# The button release of the click that closed a book belongs to that click.
+	if _swallow_release and event is InputEventMouseButton and not event.pressed:
+		_swallow_release = false
+		get_viewport().set_input_as_handled()
 		return
 	if not GameState.is_run_active():
 		return

@@ -477,6 +477,8 @@ static func draw_journal_book(
 		var is_open := section_id == str(nav.section)
 		if is_open:
 			open_tab = tab
+			# The open tab is clickable too: it goes back to this section's index.
+			hits.append({"rect": tab, "action": "tab", "arg": section_id})
 			continue
 		canvas.draw_rect(tab, JOURNAL_TAB_IDLE)
 		canvas.draw_rect(tab, panel_border, false, 1.0)
