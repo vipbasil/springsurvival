@@ -1,6 +1,7 @@
 extends Node
 
 const BalanceData := preload("res://scripts/data/Balance.gd")
+const SaveStoreData := preload("res://scripts/core/SaveStore.gd")
 
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
@@ -33,6 +34,18 @@ static var SAVE_ROOT: String = OS.get_environment("LASTSPRING_SAVE_ROOT") if not
 static var RUNS_DIR: String = SAVE_ROOT + "runs"
 static var RUN_BACKUP_DIR: String = SAVE_ROOT + "runs/backup"
 static var ARK_ARCHIVE_PATH: String = SAVE_ROOT + "ark_archive.json"
+## Save format versions (#23). A run saved without "save_version" is 1.
+const SAVE_VERSION := 2
+const ARCHIVE_VERSION := 1
+## True while the active run's file (and its .bak) cannot be read: nothing is
+## saved over it. Cleared on every load and every new deployment.
+var run_damaged := false
+## True while ark_archive.json (and its .bak) cannot be read: the damaged file
+## is moved aside before a new archive is written.
+var archive_damaged := false
+## The first save after a load or deployment refreshes the .bak.
+var _rotate_run_backup := false
+var _archive_backup_rotated := false
 static var LEGACY_SAVE_PATH: String = SAVE_ROOT + "programmed_cartridges.json"
 static var PROGRAMMED_CARTRIDGE_CAPACITY: int = BalanceData.count("tapes.programmed_capacity")
 static var BLANK_CARTRIDGE_SLOT_COUNT: int = BalanceData.count("tapes.blank_slots")
@@ -294,14 +307,22 @@ func get_saved_runs() -> Array:
 	var runs: Array = []
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
 		return runs
+	var run_ids := {}
 	for file_name in DirAccess.get_files_at(RUNS_DIR):
-		if not file_name.ends_with(".json"):
-			continue
-		var run_id := file_name.get_basename()
-		var parsed: Variant = _read_json_file(_get_run_save_path(run_id))
-		if typeof(parsed) != TYPE_DICTIONARY:
-			continue
-		runs.append(_build_run_summary(run_id, Dictionary(parsed)))
+		if file_name.ends_with(".json"):
+			run_ids[file_name.get_basename()] = true
+		elif file_name.ends_with(".json.bak"):
+			run_ids[file_name.trim_suffix(".json.bak")] = true  # main file lost, backup kept
+	for run_id in run_ids.keys():
+		var result := SaveStoreData.read(_get_run_save_path(str(run_id)))
+		if bool(result.get("ok", false)):
+			runs.append(_build_run_summary(str(run_id), Dictionary(result.get("data", {}))))
+		else:
+			# Shown, not hidden: continuing it fails and leaves the file alone.
+			var damaged := _build_run_summary(str(run_id), {})
+			damaged["status"] = "damaged"
+			damaged["name"] = "DAMAGED SAVE"
+			runs.append(damaged)
 	runs.sort_custom(func(a: Dictionary, b: Dictionary): return str(a.get("last_played", "")) > str(b.get("last_played", "")))
 	return runs
 
@@ -325,10 +346,15 @@ func _build_run_summary(run_id: String, parsed: Dictionary) -> Dictionary:
 	}
 
 func continue_run(run_id: String) -> bool:
-	if not FileAccess.file_exists(_get_run_save_path(run_id)):
+	if run_id.is_empty() or not SaveStoreData.exists(_get_run_save_path(run_id)):
 		return false
 	active_run_id = run_id
 	load_programmed_cartridges()
+	if run_damaged:
+		# The file stays exactly as it is; the Ark says the deployment failed.
+		active_run_id = ""
+		run_meta = {}
+		return false
 	return true
 
 ## Starts a new deployment with this operator and returns its run id.
@@ -336,6 +362,8 @@ func deploy_new_run(profile_id: String) -> String:
 	if _get_start_operator_profile(profile_id).is_empty():
 		return ""
 	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
+	run_damaged = false
+	_rotate_run_backup = true
 	active_run_id = "%s_%s" % [profile_id, stamp]
 	run_meta = {"run_id": active_run_id, "profile_id": profile_id, "deployed_at": _now_iso()}
 	_apply_ark_archive_journal()
@@ -344,19 +372,26 @@ func deploy_new_run(profile_id: String) -> String:
 		run_meta = {}
 		return ""
 	_ensure_story_deploy_entry()
-	save_programmed_cartridges()
+	if not save_programmed_cartridges():
+		active_run_id = ""
+		run_meta = {}
+		return ""
 	return active_run_id
 
 ## Moves a deployment's save to RUN_BACKUP_DIR (never deleted outright).
 func shred_run(run_id: String) -> bool:
 	var source := _get_run_save_path(run_id)
-	if run_id.is_empty() or not FileAccess.file_exists(source):
+	if run_id.is_empty() or not SaveStoreData.exists(source):
 		return false
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUN_BACKUP_DIR))
 	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
-	var target := "%s/%s.shredded_%s.json" % [RUN_BACKUP_DIR, run_id, stamp]
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(target)) != OK:
-		return false
+	# The save and its .bak / .tmp siblings move together.
+	for suffix in ["", ".bak", ".tmp"]:
+		if not FileAccess.file_exists(source + suffix):
+			continue
+		var target := "%s/%s.shredded_%s.json%s" % [RUN_BACKUP_DIR, run_id, stamp, suffix]
+		if DirAccess.rename_absolute(ProjectSettings.globalize_path(source + suffix), ProjectSettings.globalize_path(target)) != OK:
+			return false
 	ark_layout.erase("run:%s" % run_id)
 	if run_id == active_run_id:
 		active_run_id = ""
@@ -374,13 +409,14 @@ func wipe_ark_archive() -> bool:
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(backup_dir)) != OK:
 		return false
 	var moves: Array = []
-	if FileAccess.file_exists(ARK_ARCHIVE_PATH):
-		moves.append([ARK_ARCHIVE_PATH, "%s/ark_archive.json" % backup_dir])
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(ARK_ARCHIVE_PATH + suffix):
+			moves.append([ARK_ARCHIVE_PATH + suffix, "%s/ark_archive.json%s" % [backup_dir, suffix]])
 	if FileAccess.file_exists(LEGACY_SAVE_PATH):
 		moves.append([LEGACY_SAVE_PATH, "%s/%s" % [backup_dir, LEGACY_SAVE_PATH.get_file()]])
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
 		for file_name in DirAccess.get_files_at(RUNS_DIR):
-			if file_name.ends_with(".json"):
+			if file_name.ends_with(".json") or file_name.ends_with(".json.bak") or file_name.ends_with(".json.tmp"):
 				moves.append(["%s/%s" % [RUNS_DIR, file_name], "%s/%s" % [backup_dir, file_name]])
 	for move in moves:
 		if DirAccess.rename_absolute(ProjectSettings.globalize_path(str(move[0])), ProjectSettings.globalize_path(str(move[1]))) != OK:
@@ -492,9 +528,16 @@ func _read_json_file(path: String) -> Variant:
 	return JSON.parse_string(file.get_as_text())
 
 func _load_ark_archive() -> void:
-	var parsed: Variant = _read_json_file(ARK_ARCHIVE_PATH)
-	if typeof(parsed) != TYPE_DICTIONARY:
+	var result := SaveStoreData.read(ARK_ARCHIVE_PATH)
+	if not bool(result.get("ok", false)):
+		archive_damaged = str(result.get("error", "")) == "damaged"
+		if archive_damaged:
+			push_warning("Ark archive is damaged (and has no good .bak): it will be kept aside, not overwritten.")
 		return
+	archive_damaged = false
+	if bool(result.get("from_backup", false)):
+		push_warning("Ark archive was damaged: loaded its .bak instead.")
+	var parsed: Variant = result.get("data", {})
 	_ark_archive_loaded = true
 	_ark_archive_journal = Array(Dictionary(parsed).get("journal_entries", []))
 	fallen_operators = Array(Dictionary(parsed).get("fallen_operators", []))
@@ -509,10 +552,15 @@ func _apply_ark_archive_journal() -> void:
 func _save_ark_archive() -> void:
 	_ark_archive_journal = journal_entries.duplicate(true)
 	_ark_archive_loaded = true
-	var file := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
-	if file == null:
-		return
-	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}))
+	if archive_damaged:
+		var kept := SaveStoreData.move_aside(ARK_ARCHIVE_PATH, "damaged")
+		push_warning("Damaged Ark archive kept as %s" % kept)
+		archive_damaged = false
+	var result := SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}, not _archive_backup_rotated)
+	if bool(result.get("ok", false)):
+		_archive_backup_rotated = true
+	else:
+		push_error("Ark archive not saved: %s" % str(result.get("error", "")))
 
 ## The single pre-Ark save becomes the first deployment card. The original
 ## file is kept as LEGACY_SAVE_PATH.migrated.bak.
@@ -536,17 +584,14 @@ func _migrate_legacy_save() -> void:
 		meta["deployed_at"] = modified_iso
 	meta["last_played"] = modified_iso
 	data["run_meta"] = meta
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
-	var target := FileAccess.open(_get_run_save_path(run_id), FileAccess.WRITE)
-	if target == null:
+	# The legacy file is retired only once its copies are safely written.
+	if not bool(SaveStoreData.write(_get_run_save_path(run_id), data).get("ok", false)):
+		push_error("Legacy save not migrated: could not write the run file.")
 		return
-	target.store_string(JSON.stringify(data))
-	target.close()
 	if not FileAccess.file_exists(ARK_ARCHIVE_PATH):
-		var archive := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
-		if archive != null:
-			archive.store_string(JSON.stringify({"journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}))
-			archive.close()
+		if not bool(SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}).get("ok", false)):
+			push_error("Legacy save not migrated: could not write the archive.")
+			return
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(LEGACY_SAVE_PATH), ProjectSettings.globalize_path(LEGACY_SAVE_PATH + ".migrated.bak"))
 
 func _get_start_operator_profile(profile_id: String) -> Dictionary:
@@ -3969,6 +4014,10 @@ func resolve_operator_scan() -> Dictionary:
 
 func load_programmed_cartridges():
 	invalidate_journal_cache()
+	run_damaged = false
+	dog_cards = []
+	card_rooms = {}
+	operator_room = ""
 	programmed_cartridges.clear()
 	_initialize_blank_slots()
 	_initialize_power_unit_slots()
@@ -3990,19 +4039,19 @@ func load_programmed_cartridges():
 	run_meta = {}
 	_apply_ark_archive_journal()
 	var save_path := _get_active_save_path()
-	if save_path.is_empty() or not FileAccess.file_exists(save_path):
+	if save_path.is_empty() or not SaveStoreData.exists(save_path):
 		_refresh_bot_predictions()
 		return
-
-	var file := FileAccess.open(save_path, FileAccess.READ)
-	if file == null:
+	var read_result := SaveStoreData.read(save_path)
+	if not bool(read_result.get("ok", false)):
+		run_damaged = true
+		push_warning("Run %s is damaged (no good .bak): it will not be loaded or overwritten." % active_run_id)
 		_refresh_bot_predictions()
 		return
-
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		_refresh_bot_predictions()
-		return
+	if bool(read_result.get("from_backup", false)):
+		push_warning("Run %s was damaged: loaded its .bak instead." % active_run_id)
+	_rotate_run_backup = true
+	var parsed: Variant = read_result.get("data", {})
 
 	var cartridges_data: Array = parsed.get("cartridges", [])
 	if typeof(cartridges_data) == TYPE_ARRAY:
@@ -4152,22 +4201,23 @@ func load_programmed_cartridges():
 		save_programmed_cartridges()
 	EventBus.operator_state_changed.emit(get_operator_state())
 
-func save_programmed_cartridges():
+## Saves the whole run (and the Ark archive). Returns false when nothing was
+## written: no active run, a damaged run (never overwritten), or a failed write.
+func save_programmed_cartridges() -> bool:
 	invalidate_journal_cache()
 	var save_path := _get_active_save_path()
 	if save_path.is_empty():
-		return
+		return false
+	if run_damaged:
+		return false
 	note_held_subjects()
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
-	var file := FileAccess.open(save_path, FileAccess.WRITE)
-	if file == null:
-		return
 	run_meta["run_id"] = active_run_id
 	run_meta["last_played"] = _now_iso()
 
 	var saved_structure_cards := get_structure_cards()
 	var saved_mechanism_cards := get_mechanism_cards()
 	var data := {
+		"save_version": SAVE_VERSION,
 		"selected_cartridge_id": selected_cartridge_id,
 		"cartridges": programmed_cartridges,
 		"blank_cartridge_slots": blank_cartridge_slots,
@@ -4193,9 +4243,13 @@ func save_programmed_cartridges():
 		"operator_state": operator_state,
 		"run_meta": run_meta,
 	}
-	file.store_string(JSON.stringify(data))
-	file.close()
+	var result := SaveStoreData.write(save_path, data, _rotate_run_backup)
+	if not bool(result.get("ok", false)):
+		push_error("Run not saved: %s" % str(result.get("error", "")))
+		return false
+	_rotate_run_backup = false
 	_save_ark_archive()
+	return true
 
 func _duplicate_rows(rows: Array) -> Array:
 	var normalized: Array = []
