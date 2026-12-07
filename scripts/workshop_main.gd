@@ -1340,7 +1340,7 @@ func _tick_bot_recovery(delta: float):
 		var encounter_rolls := int(_bot_recovery_process.get("encounter_rolls", 0))
 		_bot_recovery_process["encounter_rolls"] = encounter_rolls + 1
 		var encounter_chance := clampf(0.18 + float(int(_bot_recovery_process.get("distance", 0))) * 0.04 + float(encounter_rolls) * 0.08, 0.0, 0.68)
-		if randf() <= encounter_chance:
+		if GameState.rng.randf() <= encounter_chance:
 			var enemy_card := GameState.spawn_random_enemy_card("bot_recovery")
 			var enemy_id := str(enemy_card.get("id", ""))
 			if not enemy_id.is_empty():

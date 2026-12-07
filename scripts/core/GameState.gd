@@ -1,6 +1,7 @@
 extends Node
 
 const BalanceData := preload("res://scripts/data/Balance.gd")
+const SaveStoreData := preload("res://scripts/core/SaveStore.gd")
 
 const PunchEncodingData = preload("res://scripts/data/PunchEncoding.gd")
 const TapeDecoderData = preload("res://scripts/data/TapeDecoder.gd")
@@ -27,10 +28,30 @@ const START_FACING := "north"
 const SHELTER_MARKER := "shelter"
 # Saves: one file per deployment in RUNS_DIR. ARK_ARCHIVE_PATH holds what the
 # Ark keeps across deployments: the journal and the fallen operators.
-const RUNS_DIR := "user://runs"
-const RUN_BACKUP_DIR := "user://runs/backup"
-const ARK_ARCHIVE_PATH := "user://ark_archive.json"
-const LEGACY_SAVE_PATH := "user://programmed_cartridges.json"
+# SAVE_ROOT is user:// for players; tests/run.sh points it at a temporary
+# folder (LASTSPRING_SAVE_ROOT, ending in "/") so tests never touch real saves.
+static var SAVE_ROOT: String = OS.get_environment("LASTSPRING_SAVE_ROOT") if not OS.get_environment("LASTSPRING_SAVE_ROOT").is_empty() else "user://"
+static var RUNS_DIR: String = SAVE_ROOT + "runs"
+static var RUN_BACKUP_DIR: String = SAVE_ROOT + "runs/backup"
+static var ARK_ARCHIVE_PATH: String = SAVE_ROOT + "ark_archive.json"
+## Save format versions (#23). A run saved without "save_version" is 1.
+const SAVE_VERSION := 2
+const ARCHIVE_VERSION := 1
+## True while the active run's file (and its .bak) cannot be read: nothing is
+## saved over it. Cleared on every load and every new deployment.
+var run_damaged := false
+## All game-rule randomness (#23): tests seed it for repeatable runs.
+var rng := RandomNumberGenerator.new()
+
+func seed_rng(seed_value: int) -> void:
+	rng.seed = seed_value
+## True while ark_archive.json (and its .bak) cannot be read: the damaged file
+## is moved aside before a new archive is written.
+var archive_damaged := false
+## The first save after a load or deployment refreshes the .bak.
+var _rotate_run_backup := false
+var _archive_backup_rotated := false
+static var LEGACY_SAVE_PATH: String = SAVE_ROOT + "programmed_cartridges.json"
 static var PROGRAMMED_CARTRIDGE_CAPACITY: int = BalanceData.count("tapes.programmed_capacity")
 static var BLANK_CARTRIDGE_SLOT_COUNT: int = BalanceData.count("tapes.blank_slots")
 static var BOT_POWER_CAPACITY: int = BalanceData.count("drones.power_capacity")
@@ -184,6 +205,7 @@ static var EQUIPMENT_TYPE_SPECS: Dictionary = BalanceData.table("equipment.types
 const STORAGE_CRAFTED_TYPES := ["tool_chest", "archive_shelf"]
 
 func _ready():
+	rng.randomize()
 	_load_recipe_catalog()
 	_load_enemy_loot_catalog()
 	_migrate_legacy_save()
@@ -291,14 +313,22 @@ func get_saved_runs() -> Array:
 	var runs: Array = []
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
 		return runs
+	var run_ids := {}
 	for file_name in DirAccess.get_files_at(RUNS_DIR):
-		if not file_name.ends_with(".json"):
-			continue
-		var run_id := file_name.get_basename()
-		var parsed: Variant = _read_json_file(_get_run_save_path(run_id))
-		if typeof(parsed) != TYPE_DICTIONARY:
-			continue
-		runs.append(_build_run_summary(run_id, Dictionary(parsed)))
+		if file_name.ends_with(".json"):
+			run_ids[file_name.get_basename()] = true
+		elif file_name.ends_with(".json.bak"):
+			run_ids[file_name.trim_suffix(".json.bak")] = true  # main file lost, backup kept
+	for run_id in run_ids.keys():
+		var result := SaveStoreData.read(_get_run_save_path(str(run_id)))
+		if bool(result.get("ok", false)):
+			runs.append(_build_run_summary(str(run_id), Dictionary(result.get("data", {}))))
+		else:
+			# Shown, not hidden: continuing it fails and leaves the file alone.
+			var damaged := _build_run_summary(str(run_id), {})
+			damaged["status"] = "damaged"
+			damaged["name"] = "DAMAGED SAVE"
+			runs.append(damaged)
 	runs.sort_custom(func(a: Dictionary, b: Dictionary): return str(a.get("last_played", "")) > str(b.get("last_played", "")))
 	return runs
 
@@ -322,10 +352,15 @@ func _build_run_summary(run_id: String, parsed: Dictionary) -> Dictionary:
 	}
 
 func continue_run(run_id: String) -> bool:
-	if not FileAccess.file_exists(_get_run_save_path(run_id)):
+	if run_id.is_empty() or not SaveStoreData.exists(_get_run_save_path(run_id)):
 		return false
 	active_run_id = run_id
 	load_programmed_cartridges()
+	if run_damaged:
+		# The file stays exactly as it is; the Ark says the deployment failed.
+		active_run_id = ""
+		run_meta = {}
+		return false
 	return true
 
 ## Starts a new deployment with this operator and returns its run id.
@@ -333,6 +368,8 @@ func deploy_new_run(profile_id: String) -> String:
 	if _get_start_operator_profile(profile_id).is_empty():
 		return ""
 	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
+	run_damaged = false
+	_rotate_run_backup = true
 	active_run_id = "%s_%s" % [profile_id, stamp]
 	run_meta = {"run_id": active_run_id, "profile_id": profile_id, "deployed_at": _now_iso()}
 	_apply_ark_archive_journal()
@@ -341,19 +378,26 @@ func deploy_new_run(profile_id: String) -> String:
 		run_meta = {}
 		return ""
 	_ensure_story_deploy_entry()
-	save_programmed_cartridges()
+	if not save_programmed_cartridges():
+		active_run_id = ""
+		run_meta = {}
+		return ""
 	return active_run_id
 
 ## Moves a deployment's save to RUN_BACKUP_DIR (never deleted outright).
 func shred_run(run_id: String) -> bool:
 	var source := _get_run_save_path(run_id)
-	if run_id.is_empty() or not FileAccess.file_exists(source):
+	if run_id.is_empty() or not SaveStoreData.exists(source):
 		return false
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUN_BACKUP_DIR))
 	var stamp := _now_iso().replace(":", "").replace("-", "").replace("T", "_")
-	var target := "%s/%s.shredded_%s.json" % [RUN_BACKUP_DIR, run_id, stamp]
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(target)) != OK:
-		return false
+	# The save and its .bak / .tmp siblings move together.
+	for suffix in ["", ".bak", ".tmp"]:
+		if not FileAccess.file_exists(source + suffix):
+			continue
+		var target := "%s/%s.shredded_%s.json%s" % [RUN_BACKUP_DIR, run_id, stamp, suffix]
+		if DirAccess.rename_absolute(ProjectSettings.globalize_path(source + suffix), ProjectSettings.globalize_path(target)) != OK:
+			return false
 	ark_layout.erase("run:%s" % run_id)
 	if run_id == active_run_id:
 		active_run_id = ""
@@ -361,7 +405,7 @@ func shred_run(run_id: String) -> bool:
 	_save_ark_archive()
 	return true
 
-const ARCHIVE_BACKUP_DIR := "user://backup"
+static var ARCHIVE_BACKUP_DIR: String = SAVE_ROOT + "backup"
 
 ## A fresh campaign: the Ark archive (journal, logbook, fallen) and every
 ## deployment move to ARCHIVE_BACKUP_DIR/archive_<time>, never deleted.
@@ -371,13 +415,14 @@ func wipe_ark_archive() -> bool:
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(backup_dir)) != OK:
 		return false
 	var moves: Array = []
-	if FileAccess.file_exists(ARK_ARCHIVE_PATH):
-		moves.append([ARK_ARCHIVE_PATH, "%s/ark_archive.json" % backup_dir])
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(ARK_ARCHIVE_PATH + suffix):
+			moves.append([ARK_ARCHIVE_PATH + suffix, "%s/ark_archive.json%s" % [backup_dir, suffix]])
 	if FileAccess.file_exists(LEGACY_SAVE_PATH):
 		moves.append([LEGACY_SAVE_PATH, "%s/%s" % [backup_dir, LEGACY_SAVE_PATH.get_file()]])
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(RUNS_DIR)):
 		for file_name in DirAccess.get_files_at(RUNS_DIR):
-			if file_name.ends_with(".json"):
+			if file_name.ends_with(".json") or file_name.ends_with(".json.bak") or file_name.ends_with(".json.tmp"):
 				moves.append(["%s/%s" % [RUNS_DIR, file_name], "%s/%s" % [backup_dir, file_name]])
 	for move in moves:
 		if DirAccess.rename_absolute(ProjectSettings.globalize_path(str(move[0])), ProjectSettings.globalize_path(str(move[1]))) != OK:
@@ -489,9 +534,16 @@ func _read_json_file(path: String) -> Variant:
 	return JSON.parse_string(file.get_as_text())
 
 func _load_ark_archive() -> void:
-	var parsed: Variant = _read_json_file(ARK_ARCHIVE_PATH)
-	if typeof(parsed) != TYPE_DICTIONARY:
+	var result := SaveStoreData.read(ARK_ARCHIVE_PATH)
+	if not bool(result.get("ok", false)):
+		archive_damaged = str(result.get("error", "")) == "damaged"
+		if archive_damaged:
+			push_warning("Ark archive is damaged (and has no good .bak): it will be kept aside, not overwritten.")
 		return
+	archive_damaged = false
+	if bool(result.get("from_backup", false)):
+		push_warning("Ark archive was damaged: loaded its .bak instead.")
+	var parsed: Variant = result.get("data", {})
 	_ark_archive_loaded = true
 	_ark_archive_journal = Array(Dictionary(parsed).get("journal_entries", []))
 	fallen_operators = Array(Dictionary(parsed).get("fallen_operators", []))
@@ -506,10 +558,19 @@ func _apply_ark_archive_journal() -> void:
 func _save_ark_archive() -> void:
 	_ark_archive_journal = journal_entries.duplicate(true)
 	_ark_archive_loaded = true
-	var file := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
-	if file == null:
-		return
-	file.store_string(JSON.stringify({"journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}))
+	if archive_damaged:
+		if FileAccess.file_exists(ARK_ARCHIVE_PATH):
+			var kept := SaveStoreData.move_aside(ARK_ARCHIVE_PATH, "damaged")
+			if kept.is_empty():
+				push_error("Damaged Ark archive could not be moved aside: not overwriting it.")
+				return
+			push_warning("Damaged Ark archive kept as %s" % kept)
+		archive_damaged = false
+	var result := SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": journal_entries, "fallen_operators": fallen_operators, "ark_layout": ark_layout, "story_log": story_log, "story_unread": story_unread}, not _archive_backup_rotated)
+	if bool(result.get("ok", false)):
+		_archive_backup_rotated = true
+	else:
+		push_error("Ark archive not saved: %s" % str(result.get("error", "")))
 
 ## The single pre-Ark save becomes the first deployment card. The original
 ## file is kept as LEGACY_SAVE_PATH.migrated.bak.
@@ -533,17 +594,16 @@ func _migrate_legacy_save() -> void:
 		meta["deployed_at"] = modified_iso
 	meta["last_played"] = modified_iso
 	data["run_meta"] = meta
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
-	var target := FileAccess.open(_get_run_save_path(run_id), FileAccess.WRITE)
-	if target == null:
-		return
-	target.store_string(JSON.stringify(data))
-	target.close()
-	if not FileAccess.file_exists(ARK_ARCHIVE_PATH):
-		var archive := FileAccess.open(ARK_ARCHIVE_PATH, FileAccess.WRITE)
-		if archive != null:
-			archive.store_string(JSON.stringify({"journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}))
-			archive.close()
+	# The legacy file is retired only once its copies are safely written, and
+	# a run already there (a retry after a failed rename) is never overwritten.
+	if not SaveStoreData.exists(_get_run_save_path(run_id)):
+		if not bool(SaveStoreData.write(_get_run_save_path(run_id), data).get("ok", false)):
+			push_error("Legacy save not migrated: could not write the run file.")
+			return
+	if not SaveStoreData.exists(ARK_ARCHIVE_PATH):
+		if not bool(SaveStoreData.write(ARK_ARCHIVE_PATH, {"archive_version": ARCHIVE_VERSION, "journal_entries": Array(data.get("journal_entries", [])), "fallen_operators": []}).get("ok", false)):
+			push_error("Legacy save not migrated: could not write the archive.")
+			return
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(LEGACY_SAVE_PATH), ProjectSettings.globalize_path(LEGACY_SAVE_PATH + ".migrated.bak"))
 
 func _get_start_operator_profile(profile_id: String) -> Dictionary:
@@ -1065,7 +1125,7 @@ func save_programmed_cartridge(label: String, rows: Array) -> Dictionary:
 
 	var normalized_rows := _duplicate_rows(rows)
 	var cartridge := {
-		"id": str(Time.get_unix_time_from_system()) + "_" + str(randi()),
+		"id": str(Time.get_unix_time_from_system()) + "_" + str(rng.randi()),
 		"label": trimmed_label,
 		"rows": normalized_rows,
 		"slot_index": programmed_cartridges.size(),
@@ -2954,7 +3014,7 @@ func resolve_enemy_cage_capture(cage_id: String, enemy_id: String) -> Dictionary
 	var success_chance := clampf(float(capture.base) + float(operator_energy) * float(capture.per_energy) - float(enemy_hp) * float(capture.per_enemy_hp) - float(enemy_attack) * float(capture.per_enemy_attack), float(capture.min), float(capture.max))
 	if get_operator_specialization() == "military":
 		success_chance = clampf(success_chance + float(capture.military_bonus), float(capture.min), float(capture.military_max))
-	if randf() <= success_chance:
+	if rng.randf() <= success_chance:
 		var capture_result := capture_enemy_in_cage(cage_id, enemy_id)
 		capture_result["success"] = true
 		capture_result["chance"] = success_chance
@@ -3006,7 +3066,7 @@ func resolve_wolf_taming(cage_id: String, material_id: String) -> Dictionary:
 		removed_material = true
 	else:
 		material_cards[material_index]["quantity"] = quantity
-	if randf() <= success_chance:
+	if rng.randf() <= success_chance:
 		cage_card["captive_enemy"] = {}
 		crafted_cards[cage_index] = cage_card
 		var dog_entry := {
@@ -3467,8 +3527,8 @@ func study_journal_subject_step(subject: Dictionary) -> Dictionary:
 		accident_chance = 0.0
 	elif _is_operator_specialist_for(kind, type):
 		accident_chance *= BalanceData.num("specializations.specialist_accident_factor")
-	if accident_chance > 0.0 and randf() < accident_chance:
-		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
+	if accident_chance > 0.0 and rng.randf() < accident_chance:
+		var hp_loss := BalanceData.count("study.dangerous_hp_loss") if risk == "dangerous" and rng.randf() < BalanceData.num("study.dangerous_heavy_chance") else 1
 		var penalty := _apply_operator_research_penalty(0, hp_loss)
 		accident = {"text": str(STUDY_ACCIDENT_TEXT.get(kind, "something went wrong")), "hp_loss": int(penalty.get("hp_loss", hp_loss)), "collapsed": bool(penalty.get("collapsed", false))}
 	if int(operator_state.get("energy", 0)) <= 0 and str(operator_state.get("status", "")) != "dead":
@@ -3925,7 +3985,7 @@ func resolve_operator_scan() -> Dictionary:
 	add_shelter_leaks(adjust_shelter_leak_updates_for_operator({"trace": OPERATOR_TRIP_TRACE}))
 	bump_campaign_stat("operator_trips")
 	var found := {}
-	var roll := randf()
+	var roll := rng.randf()
 	for find_variant in OPERATOR_TRIP_FINDS:
 		var find: Dictionary = find_variant
 		var chance := float(find.get("chance", 0.0))
@@ -3937,22 +3997,22 @@ func resolve_operator_scan() -> Dictionary:
 	var result := {"kind": "nothing"}
 	var shelter := get_shelter_position()
 	var follower := {}
-	if randf() < OPERATOR_TRIP_ENEMY_CHANCE:
+	if rng.randf() < OPERATOR_TRIP_ENEMY_CHANCE:
 		var inhabited: Array = []
 		for site_variant in _sites_within(shelter, OPERATOR_WALK_RADIUS, true) + _sites_within(shelter, OPERATOR_WALK_RADIUS, false):
 			var site: Dictionary = site_variant
 			if int(site.get("residents", 0)) > 0:
 				inhabited.append(site)
 		if not inhabited.is_empty():
-			var home: Dictionary = inhabited[randi() % inhabited.size()]
+			var home: Dictionary = inhabited[rng.randi() % inhabited.size()]
 			follower = _take_site_resident(str(home.get("id", "")), "operator_trip:%s" % str(home.get("id", "")))
 	if not follower.is_empty():
 		enemy_cards.append(follower)
 		result = {"kind": "enemy", "card": follower.duplicate(true)}
 	else:
 		var unknown := _sites_within(shelter, OPERATOR_WALK_RADIUS, false)
-		if not unknown.is_empty() and randf() < OPERATOR_TRIP_PLACE_CHANCE:
-			var site: Dictionary = unknown[randi() % unknown.size()]
+		if not unknown.is_empty() and rng.randf() < OPERATOR_TRIP_PLACE_CHANCE:
+			var site: Dictionary = unknown[rng.randi() % unknown.size()]
 			var location_card := _site_card(site, "operator_scan", 2)
 			location_cards.append(location_card)
 			_mark_site_discovered(str(site.get("id", "")))
@@ -3966,6 +4026,10 @@ func resolve_operator_scan() -> Dictionary:
 
 func load_programmed_cartridges():
 	invalidate_journal_cache()
+	run_damaged = false
+	dog_cards = []
+	card_rooms = {}
+	operator_room = ""
 	programmed_cartridges.clear()
 	_initialize_blank_slots()
 	_initialize_power_unit_slots()
@@ -3987,19 +4051,25 @@ func load_programmed_cartridges():
 	run_meta = {}
 	_apply_ark_archive_journal()
 	var save_path := _get_active_save_path()
-	if save_path.is_empty() or not FileAccess.file_exists(save_path):
+	if save_path.is_empty() or not SaveStoreData.exists(save_path):
 		_refresh_bot_predictions()
 		return
-
-	var file := FileAccess.open(save_path, FileAccess.READ)
-	if file == null:
+	var read_result := SaveStoreData.read(save_path)
+	if not bool(read_result.get("ok", false)):
+		run_damaged = true
+		push_warning("Run %s is damaged (no good .bak): it will not be loaded or overwritten." % active_run_id)
 		_refresh_bot_predictions()
 		return
-
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
+	if bool(read_result.get("from_backup", false)):
+		push_warning("Run %s was damaged: loaded its .bak instead." % active_run_id)
+	var load_problem := _save_load_problem(Dictionary(read_result.get("data", {})))
+	if not load_problem.is_empty():
+		run_damaged = true
+		push_warning("Run %s not loaded (%s): it will not be overwritten." % [active_run_id, load_problem])
 		_refresh_bot_predictions()
 		return
+	_rotate_run_backup = true
+	var parsed: Variant = read_result.get("data", {})
 
 	var cartridges_data: Array = parsed.get("cartridges", [])
 	if typeof(cartridges_data) == TYPE_ARRAY:
@@ -4149,22 +4219,45 @@ func load_programmed_cartridges():
 		save_programmed_cartridges()
 	EventBus.operator_state_changed.emit(get_operator_state())
 
-func save_programmed_cartridges():
+## The top-level keys of a run save and their types: a save whose keys have
+## other types (or that comes from a newer version of the game) is not loaded.
+const SAVE_KEY_TYPES := {
+	"cartridges": TYPE_ARRAY, "blank_cartridge_slots": TYPE_ARRAY, "power_unit_slots": TYPE_ARRAY,
+	"bot_loadouts": TYPE_ARRAY, "outside_objects": TYPE_ARRAY, "location_cards": TYPE_ARRAY,
+	"valley_sites": TYPE_ARRAY, "enemy_cards": TYPE_ARRAY, "dog_cards": TYPE_ARRAY,
+	"material_cards": TYPE_ARRAY, "blueprint_cards": TYPE_ARRAY, "crafted_cards": TYPE_ARRAY,
+	"structure_cards": TYPE_ARRAY, "mechanism_cards": TYPE_ARRAY, "equipment_cards": TYPE_ARRAY,
+	"journal_entries": TYPE_ARRAY, "shelter_leaks": TYPE_DICTIONARY, "campaign": TYPE_DICTIONARY,
+	"workshop_layout": TYPE_DICTIONARY, "card_rooms": TYPE_DICTIONARY, "operator_state": TYPE_DICTIONARY,
+	"run_meta": TYPE_DICTIONARY,
+}
+
+## Why a run save cannot be loaded safely, or "".
+func _save_load_problem(data: Dictionary) -> String:
+	if int(data.get("save_version", 1)) > SAVE_VERSION:
+		return "made by a newer version of the game (save_version %d)" % int(data.get("save_version", 1))
+	for key in SAVE_KEY_TYPES.keys():
+		if data.has(key) and typeof(data[key]) != int(SAVE_KEY_TYPES[key]):
+			return "\"%s\" has the wrong type" % key
+	return ""
+
+## Saves the whole run (and the Ark archive). Returns false when nothing was
+## written: no active run, a damaged run (never overwritten), or a failed write.
+func save_programmed_cartridges() -> bool:
 	invalidate_journal_cache()
 	var save_path := _get_active_save_path()
 	if save_path.is_empty():
-		return
+		return false
+	if run_damaged:
+		return false
 	note_held_subjects()
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RUNS_DIR))
-	var file := FileAccess.open(save_path, FileAccess.WRITE)
-	if file == null:
-		return
 	run_meta["run_id"] = active_run_id
 	run_meta["last_played"] = _now_iso()
 
 	var saved_structure_cards := get_structure_cards()
 	var saved_mechanism_cards := get_mechanism_cards()
 	var data := {
+		"save_version": SAVE_VERSION,
 		"selected_cartridge_id": selected_cartridge_id,
 		"cartridges": programmed_cartridges,
 		"blank_cartridge_slots": blank_cartridge_slots,
@@ -4190,9 +4283,13 @@ func save_programmed_cartridges():
 		"operator_state": operator_state,
 		"run_meta": run_meta,
 	}
-	file.store_string(JSON.stringify(data))
-	file.close()
+	var result := SaveStoreData.write(save_path, data, _rotate_run_backup)
+	if not bool(result.get("ok", false)):
+		push_error("Run not saved: %s" % str(result.get("error", "")))
+		return false
+	_rotate_run_backup = false
 	_save_ark_archive()
+	return true
 
 func _duplicate_rows(rows: Array) -> Array:
 	var normalized: Array = []
@@ -4339,7 +4436,7 @@ func _build_enemy_scan_card(source: String = "operator_scan") -> Dictionary:
 	if get_day() < STRONG_VISITOR_MIN_DAY:
 		for strong_type in STRONG_RESIDENTS:
 			enemy_types.erase(strong_type)
-	var enemy_type: String = str(enemy_types[randi() % enemy_types.size()])
+	var enemy_type: String = str(enemy_types[rng.randi() % enemy_types.size()])
 	return _build_enemy_card_for_type(enemy_type, source)
 
 func _build_enemy_drop_card(enemy_type: String) -> Dictionary:
@@ -4378,7 +4475,7 @@ func _build_enemy_drop_card(enemy_type: String) -> Dictionary:
 		"id": "material_%d_%d" % [int(Time.get_unix_time_from_system()), material_cards.size()],
 		"type": material_type,
 		"display_name": material_type.replace("_", " ").capitalize(),
-		"quantity": randi_range(quantity_min, quantity_max),
+		"quantity": rng.randi_range(quantity_min, quantity_max),
 		"source_enemy_type": enemy_type,
 	}
 
@@ -4396,7 +4493,7 @@ func _roll_weighted_material_drop_entry(drop_table: Array) -> Dictionary:
 		total_weight += maxi(int(entry.get("weight", 0)), 0)
 	if total_weight <= 0:
 		return {}
-	var roll := randi_range(1, total_weight)
+	var roll := rng.randi_range(1, total_weight)
 	var running_weight := 0
 	for entry in drop_table:
 		if typeof(entry) != TYPE_DICTIONARY:
@@ -4413,15 +4510,15 @@ func _generate_random_location_position() -> Vector2:
 		occupied[_serialize_vector(_vector_from_variant(location_card.get("position", {}), Vector2.ZERO))] = true
 	for _attempt in range(128):
 		var candidate := Vector2(
-			randi_range(0, int(grid_size.x) - 1),
-			randi_range(0, int(grid_size.y) - 1)
+			rng.randi_range(0, int(grid_size.x) - 1),
+			rng.randi_range(0, int(grid_size.y) - 1)
 		)
 		if occupied.has(_serialize_vector(candidate)):
 			continue
 		return candidate
 	return Vector2(
-		randi_range(0, int(grid_size.x) - 1),
-		randi_range(0, int(grid_size.y) - 1)
+		rng.randi_range(0, int(grid_size.x) - 1),
+		rng.randi_range(0, int(grid_size.y) - 1)
 	)
 
 func _apply_operator_loss(loss: int, cause: String = ""):
@@ -5277,7 +5374,7 @@ func _roll_night_visitor() -> Dictionary:
 			strongest_amount = weighted
 			strongest = str(channel)
 	chance = clampf(total / VISIT_LEAK_SCALE, 0.0, VISIT_MAX_CHANCE)
-	if strongest.is_empty() or randf() >= chance:
+	if strongest.is_empty() or rng.randf() >= chance:
 		return {}
 	var capped := {}
 	for channel in day_leaks.keys():
@@ -5333,7 +5430,7 @@ static var MOULD_NIGHTS: int = BalanceData.count("illness.mould_nights")
 var illness_roll_override := -1.0
 
 func _illness_roll() -> float:
-	return illness_roll_override if illness_roll_override >= 0.0 else randf()
+	return illness_roll_override if illness_roll_override >= 0.0 else rng.randf()
 
 func is_operator_sick() -> bool:
 	return bool(operator_state.get("sick", false))
@@ -5881,7 +5978,7 @@ func _queue_butterfly_scan_findings(state: Dictionary):
 		var distance := _site_position(site).distance_to(center)
 		if distance > BUTTERFLY_SCAN_RADIUS:
 			continue
-		if randf() >= butterfly_scan_chance(distance):
+		if rng.randf() >= butterfly_scan_chance(distance):
 			continue
 		pending_cards.append(_site_card(site, "butterfly_scan", 1))
 	state["pending_location_cards"] = pending_cards
@@ -5903,7 +6000,7 @@ func _ensure_valley() -> Array:
 			"display_name": str(card.get("display_name", "")),
 			"image_seed": int(card.get("image_seed", 0)),
 		})
-	var raw := ValleyRulesData.generate(randi(), grid_size, get_shelter_position(), keep)
+	var raw := ValleyRulesData.generate(rng.randi(), grid_size, get_shelter_position(), keep)
 	for entry_variant in raw:
 		var entry: Dictionary = entry_variant
 		var site_type := str(entry.get("type", "field"))
@@ -5914,7 +6011,7 @@ func _ensure_valley() -> Array:
 			site_name = _generate_markov_name(LOCATION_NAME_CORPUS, true)
 		var site_seed := int(entry.get("image_seed", 0))
 		if site_seed == 0:
-			site_seed = randi()
+			site_seed = rng.randi()
 		var residents := int(ValleyRulesData.RESIDENTS.get(site_type, 1))
 		valley_sites.append({
 			"id": site_id if not site_id.is_empty() else "site_%d_%d" % [int(position.x), int(position.y)],
@@ -6175,7 +6272,7 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 	var success_chance := clampf(base_chance - attempt_penalty, float(scavenge.min_chance), float(scavenge.max_chance))
 	if forced_chance >= 0.0:
 		success_chance = forced_chance
-	if randf() > success_chance:
+	if rng.randf() > success_chance:
 		return {}
 	var drop_entry := _roll_weighted_material_drop_entry(drop_table)
 	if drop_entry.is_empty():
@@ -6217,7 +6314,7 @@ func _roll_location_scavenge_drop(location_type: String, pickup_attempts: int = 
 		"kind": "material",
 		"type": material_type,
 		"display_name": material_type.replace("_", " ").capitalize(),
-		"quantity": randi_range(quantity_min, quantity_max),
+		"quantity": rng.randi_range(quantity_min, quantity_max),
 		"source_location_type": location_type,
 	}
 
@@ -6225,7 +6322,7 @@ func _roll_location_encounter_card(location_type: String, location_id: String, b
 	var encounter_def: Dictionary = Dictionary(LOCATION_ENCOUNTER_TABLES.get(location_type, {}))
 	if encounter_def.is_empty():
 		return {}
-	if randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
+	if rng.randf() > clampf(_get_location_encounter_chance(encounter_def) + bonus, 0.0, BalanceData.num("valley.encounter_max_chance")):
 		return {}
 	if _find_site_index(location_id) >= 0:
 		return _take_site_resident(location_id, "location_scavenge:%s:%s" % [location_type, location_id])
@@ -6594,7 +6691,7 @@ func _normalize_saved_location_cards(cards: Array) -> Array:
 			"id": str(entry.get("id", "")),
 			"type": location_type,
 			"display_name": str(entry.get("display_name", _default_location_display_name(location_type))),
-			"image_seed": int(entry.get("image_seed", entry.get("seed", randi()))),
+			"image_seed": int(entry.get("image_seed", entry.get("seed", rng.randi()))),
 			"position": _serialize_vector(_vector_from_variant(entry.get("position", {}), Vector2.ZERO)),
 			"survey_level": maxi(int(entry.get("survey_level", 1)), 1),
 			"source": str(entry.get("source", "operator_scan")),
@@ -8301,7 +8398,7 @@ func _get_enemy_type_definition(enemy_type: String) -> Dictionary:
 
 func _generate_markov_name(corpus: Array, allow_two_words: bool) -> String:
 	var base_name := _generate_markov_token(corpus)
-	if allow_two_words and randf() < 0.28:
+	if allow_two_words and rng.randf() < 0.28:
 		return "%s %s" % [base_name, _generate_markov_token(corpus)]
 	return base_name
 
@@ -8328,7 +8425,7 @@ func _generate_markov_token(corpus: Array) -> String:
 		var options: Array = starters if current == "^" else chain.get(current, [])
 		if options.is_empty():
 			break
-		var next_char := str(options[randi() % options.size()])
+		var next_char := str(options[rng.randi() % options.size()])
 		if next_char == "$":
 			if token.length() >= min_length:
 				break

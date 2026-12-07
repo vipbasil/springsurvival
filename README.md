@@ -252,9 +252,21 @@ Persistence authority is:
 
 - [GameState.gd](/Users/vasilibraga/springsurvival/scripts/core/GameState.gd)
 
-Main save file:
+Save files (all under `GameState.SAVE_ROOT`, which is `user://` for players
+and a temporary folder for tests):
 
-- `user://programmed_cartridges.json`
+- `runs/<operator>_<time>.json` — one file per deployment (`save_version` 2;
+  a file without it is version 1).
+- `ark_archive.json` — what the Ark keeps across deployments: the journal, the
+  logbook, fallen operators, the Ark layout (`archive_version` 1).
+- Every save is written atomically through `scripts/core/SaveStore.gd`: the
+  new file goes to `<file>.tmp` and then replaces the old one; the first save
+  after a load copies the previous good file to `<file>.bak`.
+- On load, a damaged file falls back to its `.bak`. A run with no readable
+  file is listed as DAMAGED and never written over; a damaged archive is kept
+  aside as `ark_archive.damaged_<time>.json` before a new one is written.
+- The old single save `programmed_cartridges.json` is migrated into the first
+  run once (kept as `.migrated.bak`).
 
 Saved state currently includes:
 
@@ -292,3 +304,13 @@ These systems are partially defined but not fully live yet:
   - visual language
 - [CARD_UX.md](/Users/vasilibraga/springsurvival/CARD_UX.md)
   - card UI notes
+
+## Tests
+
+Headless tests live in `tests/` (see `tests/README.md`):
+
+```sh
+GODOT=/path/to/godot tests/run.sh
+```
+
+They run with their own temporary save folder and never touch real saves.
